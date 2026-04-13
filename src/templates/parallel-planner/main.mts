@@ -183,7 +183,7 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     copyToSandbox,
     sandbox: docker(),
     name: "merger",
-    maxIterations: 10,
+    maxIterations: 1,
     // Sonnet is sufficient for merge conflict resolution.
     agent: sandcastle.claudeCode("claude-sonnet-4-6"),
     promptFile: "./.sandcastle/merge-prompt.md",
