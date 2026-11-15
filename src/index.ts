@@ -34,6 +34,17 @@ export type {
 } from "./createWorktree.js";
 export type { PromptArgs } from "./PromptArgumentSubstitution.js";
 export type { AgentStreamEvent } from "./AgentStreamEmitter.js";
+export { startDashboard } from "./run.js";
+export type {
+  SandcastleDashboard,
+  DashboardEvent,
+  DashboardRun,
+} from "./dashboard/server.js";
+export type {
+  JjWorkspace,
+  JjChangeInfo,
+  JjCommandRunnerOption,
+} from "./JjWorkspaceManager.js";
 export {
   transferClaudeSession,
   transferCodexSession,

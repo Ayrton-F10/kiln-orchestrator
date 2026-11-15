@@ -17,4 +17,9 @@ const dest = join(here, "..", "dist", "templates");
 rmSync(dest, { recursive: true, force: true });
 cpSync(src, dest, { recursive: true });
 
+const dashboardSource = join(here, "..", "src", "dashboard", "ui");
+const dashboardDest = join(here, "..", "dist", "dashboard", "ui");
+rmSync(dashboardDest, { recursive: true, force: true });
+cpSync(dashboardSource, dashboardDest, { recursive: true });
+
 console.log("✓ Templates copied to dist/templates");

@@ -30,6 +30,8 @@ export interface StartSandboxBindMountOptions {
   env: Record<string, string>;
   worktreeOrRepoPath: string;
   gitMounts: MountEntry[];
+  /** jj mode hides VCS metadata rather than exposing Git control files. */
+  protectGit?: boolean;
   repoDir: string;
   copyPaths?: undefined;
 }
@@ -146,6 +148,18 @@ const startNoSandbox = (
   }).pipe(Effect.map((handle) => toResult(handle)));
 
 /** `startSandbox` for a bind-mount provider, typed to its handle. */
+const bindMounts = (options: StartSandboxBindMountOptions): MountEntry[] =>
+  normalizeMounts(
+    [
+      { hostPath: options.worktreeOrRepoPath, sandboxPath: options.repoDir },
+      ...options.gitMounts,
+    ],
+    {
+      worktreeHostPath: options.worktreeOrRepoPath,
+      sandboxRepoDir: SANDBOX_REPO_DIR,
+    },
+  );
+
 export const startBindMountSandbox = (
   options: StartSandboxBindMountOptions,
 ): Effect.Effect<
@@ -153,18 +167,13 @@ export const startBindMountSandbox = (
   DockerError | WorktreeError | ContainerStartTimeoutError
 > => {
   const { worktreeOrRepoPath, provider } = options;
-  const rawMounts = [
-    { hostPath: worktreeOrRepoPath, sandboxPath: options.repoDir },
-    ...options.gitMounts,
-  ];
   // The sandbox may write the repo's objects and refs, but never the git
   // files that decide what git on the host runs.
-  return protectGitControlFiles(
-    normalizeMounts(rawMounts, {
-      worktreeHostPath: worktreeOrRepoPath,
-      sandboxRepoDir: SANDBOX_REPO_DIR,
-    }),
-    worktreeOrRepoPath,
+  const normalizedMounts = bindMounts(options);
+  return (
+    options.protectGit === false
+      ? Effect.succeed(normalizedMounts)
+      : protectGitControlFiles(normalizedMounts, worktreeOrRepoPath)
   ).pipe(
     Effect.flatMap((mounts) =>
       createClosingIfAbandoned(

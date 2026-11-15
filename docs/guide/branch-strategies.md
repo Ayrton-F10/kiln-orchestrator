@@ -16,6 +16,40 @@ const result = await run({
 console.log(result.commits); // array of { sha } for commits created
 ```
 
+## Jujutsu workspaces
+
+Set `vcs: "jj"` to use host-managed Jujutsu workspaces. Git remains the default when `vcs` is omitted. `head` edits the current working copy, `merge-to-head` gives each run a unique workspace and rebases its change onto the current working copy, and `branch` preserves the result under a named `jj` bookmark. The workspace lives under `.sandcastle/workspaces/` and is removed after a successful integration. Conflicting changes remain recorded in Jujutsu and get a `sandcastle/conflict/<workspace>` bookmark.
+
+For `merge-to-head`, pass `jjStrategy: "squash"` or `jjStrategy: "merge"` to change the integration operation. Each run works in parallel; only integration onto the shared working copy is serialized.
+
+The [agent](./glossary.md#agent) edits files in the mounted workspace while Sandcastle runs all `jj` commands on the [host](./glossary.md#host). Docker, Podman, bwrap, seatbelt, and other bind-mount providers receive the workspace directory without an extra `.git` mount. Isolated providers still need the Git bundle transfer path and cannot run in `jj` mode yet.
+
+```typescript
+const [one, two] = await Promise.all([
+  run({
+    agent,
+    sandbox,
+    cwd,
+    vcs: "jj",
+    branchStrategy: { type: "merge-to-head" },
+    prompt: "Task one",
+  }),
+  run({
+    agent,
+    sandbox,
+    cwd,
+    vcs: "jj",
+    branchStrategy: { type: "merge-to-head" },
+    prompt: "Task two",
+  }),
+]);
+console.log(one.changes, two.changes);
+```
+
+For a live view, call `startDashboard({ cwd, port: 3000 })` and launch runs with `dashboard.trackRun(options, label)`. The returned `url` serves the run switcher, agent stream, change graph, and diffs. `GET /api/state`, `GET /api/events` (SSE), `GET /api/runs/:runId/diff`, `GET /api/jj/diff?rev=…`, and `POST /api/runs/:runId/abort` are available on the same local server. See `examples/jj-parallel-ui.ts`.
+
+`run()` and `startDashboard()` accept `jjCommandRunner: { run(args, cwd) }` when an embedding application needs to supply the host command executor. The function returns a `Promise<string>` containing command output. Omitting it uses the `jj` executable on the host's `PATH`.
+
 ## How it works
 
 Sandcastle uses a **[branch strategy](./glossary.md#branch-strategy)**, chosen when you call `run()`, to control how the agent's changes relate to branches. There are three strategies:

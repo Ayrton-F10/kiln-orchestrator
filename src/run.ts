@@ -10,6 +10,11 @@ import {
 import path, { join } from "node:path";
 import { styleText } from "node:util";
 import { Effect, Layer } from "effect";
+import { startDashboardEffect } from "./dashboard/server.js";
+import type {
+  DashboardStartOptions,
+  SandcastleDashboard,
+} from "./dashboard/types.js";
 import { resolveCwd } from "./resolveCwd.js";
 import {
   assertForkSupported,
@@ -19,7 +24,11 @@ import type { AgentProvider } from "./AgentProvider.js";
 import { ClackDisplay, Display, FileDisplay } from "./Display.js";
 import type { Severity } from "./Display.js";
 import { orchestrate } from "./Orchestrator.js";
-import type { IterationResult, OrchestrateResult } from "./Orchestrator.js";
+import type {
+  IterationResult,
+  OrchestrateResult,
+  OrchestrateOptions,
+} from "./Orchestrator.js";
 import { resolvePrompt } from "./PromptResolver.js";
 import {
   WorktreeDockerSandboxFactory,
@@ -50,6 +59,15 @@ import type { PromptError } from "./errors.js";
 import { extractStructuredOutput } from "./extractStructuredOutput.js";
 import { validateTimeoutOptions } from "./validateTimeouts.js";
 import { buildContextWindowLines } from "./ContextWindow.js";
+import {
+  JjWorkspaceManager,
+  jjWorkspaceManagerLayer,
+} from "./JjWorkspaceManager.js";
+import type {
+  JjChangeInfo,
+  JjCommandRunnerOption,
+} from "./JjWorkspaceManager.js";
+import { JjSandboxFactory } from "./JjSandboxFactory.js";
 
 /**
  * Build the token-efficient feedback prompt sent to the agent when retrying
@@ -399,6 +417,21 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
   /** Branch strategy — controls how the agent's changes relate to branches.
    * Defaults to { type: "head" } for bind-mount providers and { type: "merge-to-head" } for isolated providers. */
   readonly branchStrategy?: BranchStrategy;
+  /** Select the host VCS. Defaults to Git for backwards compatibility. */
+  readonly vcs?: "jj" | "git";
+  /** Optional host command runner for jj mode, useful for tests and embedded hosts. */
+  readonly jjCommandRunner?: JjCommandRunnerOption;
+  /** Observe the name of a jj workspace as soon as it is created. */
+  readonly onWorkspaceCreated?: (workspaceName: string) => void;
+  /** How `merge-to-head` integrates a jj workspace. Defaults to `rebase`. */
+  readonly jjStrategy?: "rebase" | "squash" | "merge";
+  /** Observe iteration lifecycle and jj snapshots. Observer errors are ignored. */
+  readonly onIterationEvent?: (event: {
+    readonly type: "iteration_started" | "iteration_completed";
+    readonly iteration: number;
+    readonly changes?: readonly JjChangeInfo[];
+    readonly workspaceName?: string;
+  }) => void;
   /** Resume a prior Claude Code session by ID. The session JSONL must exist on the host. Incompatible with maxIterations > 1. */
   readonly resumeSession?: string;
   /**
@@ -465,6 +498,11 @@ export interface RunResult {
   readonly stdout: string;
   /** List of commits made by the agent during the run, each identified by its SHA. */
   readonly commits: { sha: string }[];
+  /** jj changes produced by this run. */
+  readonly changes?: JjChangeInfo[];
+  readonly bookmark?: string;
+  readonly workspaceName?: string;
+  readonly hasConflicts?: boolean;
   /** The branch name the agent worked on inside the sandbox. */
   readonly branch: string;
   /** Path to the log file, if logging was drained to a file. */
@@ -733,17 +771,22 @@ interface RunBranches {
   readonly orchestrateBranch: string | undefined;
 }
 
-const resolveRunBranches = async (
-  options: RunOptions,
-  branchStrategy: BranchStrategy,
-  hostRepoDir: string,
-): Promise<RunBranches> => {
+const resolveRunBranches = async ({
+  options,
+  branchStrategy,
+  hostRepoDir,
+  vcs,
+}: {
+  options: RunOptions;
+  branchStrategy: BranchStrategy;
+  hostRepoDir: string;
+  vcs: "jj" | "git";
+}): Promise<RunBranches> => {
   // Explicit branch when in branch mode
   const branch =
     branchStrategy.type === "branch" ? branchStrategy.branch : undefined;
-  const currentHostBranch = await Effect.runPromise(
-    getCurrentBranch(hostRepoDir),
-  );
+  const currentHostBranch =
+    vcs === "jj" ? "@" : await Effect.runPromise(getCurrentBranch(hostRepoDir));
   return {
     currentHostBranch,
     // When in merge-to-head mode, generate a temporary branch name.
@@ -778,6 +821,7 @@ interface RunSetup {
   readonly options: RunOptions;
   readonly branchStrategy: BranchStrategy;
   readonly hostRepoDir: string;
+  readonly vcs: "jj" | "git";
   readonly maxIterations: number;
   readonly branches: RunBranches;
   readonly logging: LoggingOption;
@@ -826,7 +870,9 @@ const buildRunLayer = (setup: RunSetup) => {
   const { options, hostRepoDir, branchStrategy, branches, env } = setup;
   const displayLayer = buildDisplayLayer(setup);
   const factoryLayer = Layer.provide(
-    WorktreeDockerSandboxFactory.layer,
+    setup.vcs === "jj"
+      ? JjSandboxFactory.layer
+      : WorktreeDockerSandboxFactory.layer,
     Layer.mergeAll(
       Layer.succeed(SandboxConfig, {
         env,
@@ -841,6 +887,9 @@ const buildRunLayer = (setup: RunSetup) => {
             : undefined,
         sandboxProvider: options.sandbox,
         branchStrategy,
+        vcs: setup.vcs === "jj" ? "jj" : undefined,
+        jjCommandRunner: options.jjCommandRunner,
+        onWorkspaceCreated: options.onWorkspaceCreated,
         hooks: options.hooks,
         signal: options.signal,
         timeouts: options.timeouts,
@@ -856,16 +905,40 @@ const buildRunLayer = (setup: RunSetup) => {
   );
 };
 
+const orchestrateOptions = (
+  setup: RunSetup,
+  resolvedPrompt: string,
+): OrchestrateOptions => ({
+  hostRepoDir: setup.hostRepoDir,
+  iterations: setup.maxIterations,
+  hooks: setup.options.hooks,
+  prompt:
+    setup.vcs === "jj"
+      ? `${resolvedPrompt}\n\nSandcastle manages Jujutsu workspaces on the host. Edit files in this workspace; do not run git or jj commands.`
+      : resolvedPrompt,
+  branch: setup.branches.orchestrateBranch,
+  provider: setup.options.agent,
+  completionSignal: setup.options.completionSignal,
+  idleTimeoutSeconds: setup.options.idleTimeoutSeconds,
+  completionTimeoutSeconds: setup.options.completionTimeoutSeconds,
+  name: setup.options.name,
+  resumeSession: setup.options.resumeSession,
+  forkSession: setup.options.forkSession,
+  signal: setup.options.signal,
+  skipPromptExpansion: setup.isInlinePrompt,
+  timeouts: setup.options.timeouts,
+  vcs: setup.vcs === "jj" ? "jj" : undefined,
+  branchStrategy: setup.branchStrategy,
+  jjStrategy: setup.options.jjStrategy,
+  jjCommandRunner: setup.options.jjCommandRunner,
+  onIterationEvent: setup.options.onIterationEvent,
+});
+
 /** Shows the run summary, builds the prompt, and orchestrates the iterations. */
-const runIterations = ({
-  options,
-  hostRepoDir,
-  maxIterations,
-  branches,
-  rawPrompt,
-  isInlinePrompt,
-}: RunSetup) =>
+const runIterations = (setup: RunSetup) =>
   Effect.gen(function* () {
+    const { options, maxIterations, branches, rawPrompt, isInlinePrompt } =
+      setup;
     const d = yield* Display;
     yield* d.intro(options.name ?? "sandcastle");
     const rows = buildRunSummaryRows({
@@ -885,23 +958,9 @@ const runIterations = ({
       targetBranch: branches.currentHostBranch,
     });
 
-    const orchestrateResult = yield* orchestrate({
-      hostRepoDir,
-      iterations: maxIterations,
-      hooks: options.hooks,
-      prompt: resolvedPrompt,
-      branch: branches.orchestrateBranch,
-      provider: options.agent,
-      completionSignal: options.completionSignal,
-      idleTimeoutSeconds: options.idleTimeoutSeconds,
-      completionTimeoutSeconds: options.completionTimeoutSeconds,
-      name: options.name,
-      resumeSession: options.resumeSession,
-      forkSession: options.forkSession,
-      signal: options.signal,
-      skipPromptExpansion: isInlinePrompt,
-      timeouts: options.timeouts,
-    });
+    const orchestrateResult = yield* orchestrate(
+      orchestrateOptions(setup, resolvedPrompt),
+    );
 
     yield* reportRunEnd(orchestrateResult);
     return orchestrateResult;
@@ -1018,6 +1077,22 @@ const finishRun = async ({
   );
 };
 
+const validateJjRepo = async (
+  vcs: "jj" | "git",
+  hostRepoDir: string,
+  runner?: JjCommandRunnerOption,
+): Promise<void> => {
+  if (vcs !== "jj") {
+    return;
+  }
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const jj = yield* JjWorkspaceManager;
+      yield* jj.validate(hostRepoDir);
+    }).pipe(Effect.provide(jjWorkspaceManagerLayer(runner))),
+  );
+};
+
 /** Overload: with `Output.object`, returns `RunResult` with typed `output: T`. */
 export function run<T, A extends AgentProvider>(
   options: RunOptions<A> & { output: OutputObjectDefinition<T> },
@@ -1047,18 +1122,23 @@ export async function run(
 
   const hostRepoDir = await resolveRunHostRepoDir(options, isResuming);
 
+  const vcs = options.vcs ?? "git";
+  await validateJjRepo(vcs, hostRepoDir, options.jjCommandRunner);
+
   const { rawPrompt, isInlinePrompt } = await resolveRunPrompt(options);
   const env = await resolveRunEnv(options, hostRepoDir);
-  const branches = await resolveRunBranches(
+  const branches = await resolveRunBranches({
     options,
     branchStrategy,
     hostRepoDir,
-  );
+    vcs,
+  });
   const logging = resolveRunLogging(options, hostRepoDir, branches);
   const result = await executeRun({
     options,
     branchStrategy,
     hostRepoDir,
+    vcs,
     maxIterations,
     branches,
     logging,
@@ -1069,3 +1149,9 @@ export async function run(
 
   return finishRun({ options, result, logging, outputMaxRetries });
 }
+
+/** Start the local dashboard and track one or more runs through its registry. */
+export const startDashboard = (
+  options: DashboardStartOptions,
+): Promise<SandcastleDashboard> =>
+  Effect.runPromise(startDashboardEffect(options, run));

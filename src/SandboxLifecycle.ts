@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { Display } from "./Display.js";
+import type { Display } from "./Display.js";
 import type {
   ExecError,
   HookTimeoutError,
@@ -7,25 +7,16 @@ import type {
   SyncError,
   SyncOutPathError,
 } from "./errors.js";
-import { hostGit } from "./hostGit.js";
-import {
-  collectCommitsLogged,
-  mergeTempBranch,
-  readHostCurrentBranch,
-  readHostIdentity,
-} from "./lifecycleHostGit.js";
+import { runHostHook } from "./sandboxSetup.js";
 import type { SandboxService } from "./SandboxFactory.js";
 import type { Timeouts } from "./run.js";
-import {
-  runHostHook,
-  runOnSandboxReadyHooks,
-  setUpSandboxGit,
-} from "./sandboxSetup.js";
-import { countCommitsToSync } from "./syncOut.js";
-
-const GIT_SETUP_TIMEOUT_MS = 10_000;
-const COMMIT_COLLECTION_TIMEOUT_MS = 30_000;
-const MERGE_TO_HOST_TIMEOUT_MS = 30_000;
+import type {
+  JjChangeInfo,
+  JjCommandRunnerOption,
+} from "./JjWorkspaceManager.js";
+import type { BranchStrategy } from "./SandboxProvider.js";
+import { withJjLifecycle } from "./JjSandboxLifecycle.js";
+import { withGitLifecycle } from "./GitSandboxLifecycle.js";
 
 export interface SandboxHooks {
   readonly host?: {
@@ -90,6 +81,10 @@ export interface SandboxLifecycleOptions {
    *  detach-and-delete of the source branch so the worktree handle stays usable for
    *  subsequent `wt.run()` / `wt.interactive()` calls. */
   readonly keepSourceBranch?: boolean;
+  readonly vcs?: "jj";
+  readonly branchStrategy?: BranchStrategy;
+  readonly jjStrategy?: "rebase" | "squash" | "merge";
+  readonly jjCommandRunner?: JjCommandRunnerOption;
 }
 
 export interface SandboxContext {
@@ -102,199 +97,17 @@ export interface SandboxLifecycleResult<A> {
   readonly result: A;
   readonly branch: string;
   readonly commits: { sha: string }[];
+  readonly changes?: JjChangeInfo[];
+  readonly bookmark?: string;
+  readonly workspaceName?: string;
+  readonly hasConflicts?: boolean;
 }
-
-/** One lifecycle's resolved settings, shared by its steps. */
-interface LifecycleRun {
-  readonly options: SandboxLifecycleOptions;
-  readonly sandbox: SandboxService;
-  readonly gitSetupTimeoutMs: number;
-  readonly commitCollectionTimeoutMs: number;
-  readonly mergeToHostTimeoutMs: number;
-  /** The caller's signal, or a never-aborted one so hooks can reference it
-   *  unconditionally without null-checking. */
-  readonly signal: AbortSignal;
-  /** For host-side operations: hostWorktreePath (the real path on the host)
-   *  instead of sandboxRepoDir (which may be a sandbox path like
-   *  /home/agent/workspace). */
-  readonly hostSideWorktreePath: string;
-}
-
-const resolveRun = (
-  options: SandboxLifecycleOptions,
-  sandbox: SandboxService,
-): LifecycleRun => ({
-  options,
-  sandbox,
-  // Resolve effective timeouts, falling back to the built-in defaults.
-  gitSetupTimeoutMs: options.timeouts?.gitSetupMs ?? GIT_SETUP_TIMEOUT_MS,
-  commitCollectionTimeoutMs:
-    options.timeouts?.commitCollectionMs ?? COMMIT_COLLECTION_TIMEOUT_MS,
-  mergeToHostTimeoutMs:
-    options.timeouts?.mergeToHostMs ?? MERGE_TO_HOST_TIMEOUT_MS,
-  signal: options.signal ?? new AbortController().signal,
-  hostSideWorktreePath: options.hostWorktreePath ?? options.sandboxRepoDir,
-});
-
-/**
- * Sets up git in the sandbox and runs the onSandboxReady hooks. Returns the
- * branch the sandbox's repo is on.
- */
-const setUpSandbox = (
-  run: LifecycleRun,
-  identity: { name: string; email: string },
-): Effect.Effect<string, SandboxError, Display> =>
-  Effect.gen(function* () {
-    const display = yield* Display;
-    const { sandbox, options } = run;
-    const { sandboxRepoDir, hooks } = options;
-    return yield* display.taskLog("Setting up sandbox", (message) =>
-      Effect.gen(function* () {
-        const resolvedBranch = yield* setUpSandboxGit({
-          sandbox,
-          sandboxRepoDir,
-          gitSetupTimeoutMs: run.gitSetupTimeoutMs,
-          identity,
-        });
-
-        const sandboxHooks = hooks?.sandbox?.onSandboxReady ?? [];
-        const hostHooks = hooks?.host?.onSandboxReady ?? [];
-        for (const hook of sandboxHooks) {
-          message(hook.command);
-        }
-        for (const hook of hostHooks) {
-          message(`[host] ${hook.command}`);
-        }
-
-        yield* runOnSandboxReadyHooks({
-          sandbox,
-          sandboxRepoDir,
-          hostWorktreePath: run.hostSideWorktreePath,
-          signal: run.signal,
-          sandboxHooks,
-          hostHooks,
-        });
-        return resolvedBranch;
-      }),
-    );
-  });
-
-/**
- * Syncs changes from sandbox to host worktree (isolated sandbox only).
- * The count resolves the base from the same sandbox-owned ref `syncOut`
- * uses, so on run 2+ we don't anchor to the host's `am`-rewritten HEAD
- * (which the sandbox has never seen) and silently degrade to 0.
- */
-const syncToHost = (
-  run: LifecycleRun,
-  baseHead: string,
-): Effect.Effect<void, SandboxError, Display> =>
-  Effect.gen(function* () {
-    const { applyToHost, sandboxRepoDir } = run.options;
-    if (!applyToHost) {
-      return;
-    }
-    const display = yield* Display;
-    const commitCount = yield* countCommitsToSync(
-      run.sandbox,
-      sandboxRepoDir,
-      baseHead,
-    );
-
-    yield* display.taskLog(
-      commitCount > 0
-        ? `Syncing ${commitCount} commit${commitCount === 1 ? "" : "s"} to host`
-        : "No commits to sync out",
-      () => applyToHost(),
-    );
-  });
-
-/**
- * Temp branch mode: merges the temp branch into the host's branch and
- * returns the commits now on it.
- */
-const mergeBack = (
-  run: LifecycleRun,
-  branches: {
-    readonly baseHead: string;
-    readonly tempBranch: string;
-    readonly hostBranch: string;
-  },
-): Effect.Effect<{ sha: string }[], SandboxError, Display> =>
-  Effect.gen(function* () {
-    const { baseHead } = branches;
-    // Check if there are any new commits on the temp branch
-    const hasNewCommits = yield* hostGit(
-      ["rev-list", `${baseHead}..HEAD`, "--count"],
-      run.hostSideWorktreePath,
-    ).pipe(
-      Effect.map((stdout) => Number.parseInt(stdout.trim(), 10) > 0),
-      Effect.orElseSucceed(() => false),
-    );
-    yield* mergeTempBranch({
-      sandbox: run.sandbox,
-      sandboxRepoDir: run.options.sandboxRepoDir,
-      hostRepoDir: run.options.hostRepoDir,
-      keepSourceBranch: run.options.keepSourceBranch === true,
-      mergeToHostTimeoutMs: run.mergeToHostTimeoutMs,
-      hasNewCommits,
-      tempBranch: branches.tempBranch,
-      hostBranch: branches.hostBranch,
-    });
-    // Collect the commits now on the host branch
-    return yield* collectCommitsLogged(
-      `${baseHead}..HEAD`,
-      run.options.hostRepoDir,
-      run.commitCollectionTimeoutMs,
-    );
-  });
 
 export const withSandboxLifecycle = <A>(
   options: SandboxLifecycleOptions,
   sandbox: SandboxService,
   work: (ctx: SandboxContext) => Effect.Effect<A, SandboxError, Display>,
 ): Effect.Effect<SandboxLifecycleResult<A>, SandboxError, Display> =>
-  Effect.gen(function* () {
-    const run = resolveRun(options, sandbox);
-    const { sandboxRepoDir } = options;
-
-    const hostCurrentBranch = yield* readHostCurrentBranch(options);
-    // Read host git identity before entering the sandbox
-    const identity = yield* readHostIdentity(options.hostRepoDir);
-    const resolvedBranch = yield* setUpSandbox(run, identity);
-    const targetBranch = options.branch ?? resolvedBranch;
-
-    // Record base HEAD from the host worktree (not the sandbox).
-    // For bind-mount providers, these are the same. For isolated providers,
-    // the host-side SHA is the correct baseline for git rev-list after applyToHost
-    // syncs commits back (syncOut creates new SHAs via format-patch/am).
-    const baseHead = yield* hostGit(
-      ["rev-parse", "HEAD"],
-      run.hostSideWorktreePath,
-    ).pipe(
-      Effect.map((stdout) => stdout.trim()),
-      Effect.orDie,
-    );
-
-    // Run the caller's work
-    const result = yield* work({ sandbox, sandboxRepoDir, baseHead });
-    yield* syncToHost(run, baseHead);
-
-    if (hostCurrentBranch === null) {
-      // Explicit branch: commits stay on that branch. A missing branch on
-      // the host means no commits were produced.
-      const commits = yield* collectCommitsLogged(
-        `${baseHead}..refs/heads/${targetBranch}`,
-        options.hostRepoDir,
-        run.commitCollectionTimeoutMs,
-      );
-      return { result, branch: targetBranch, commits };
-    }
-
-    const commits = yield* mergeBack(run, {
-      baseHead,
-      tempBranch: resolvedBranch,
-      hostBranch: hostCurrentBranch,
-    });
-    return { result, branch: hostCurrentBranch, commits };
-  });
+  options.vcs === "jj"
+    ? withJjLifecycle(options, sandbox, work)
+    : withGitLifecycle(options, sandbox, work);

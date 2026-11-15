@@ -32,11 +32,11 @@ A [sandbox provider](#sandbox-provider) that mounts your repo from the [host](#h
 
 ## Branch (branch strategy)
 
-The [branch strategy](#branch-strategy) that puts the agent's commits on a branch you name, in a [worktree](#worktree): `{ type: "branch", branch: "agent/fix-42" }`. See [Branch strategies](./branch-strategies.md).
+The [branch strategy](#branch-strategy) that preserves changes under a name you choose: a Git branch in a [worktree](#worktree), or a Jujutsu bookmark when `vcs: "jj"`. See [Branch strategies](./branch-strategies.md).
 
 ## Branch strategy
 
-How the agent's commits relate to your branches: [head](#head-branch-strategy), [merge-to-head](#merge-to-head-branch-strategy) or [branch](#branch-branch-strategy). You choose one per run; leave it out and the kind of [sandbox provider](#sandbox-provider) picks one. See [Branch strategies](./branch-strategies.md).
+How the agent's changes are integrated: [head](#head-branch-strategy), [merge-to-head](#merge-to-head-branch-strategy) or [branch](#branch-branch-strategy). Git mode uses branches; opt-in Jujutsu mode uses working copies and bookmarks. You choose one per run; leave it out and the kind of [sandbox provider](#sandbox-provider) picks one. See [Branch strategies](./branch-strategies.md).
 
 First explained in [Getting started](./getting-started.md).
 
@@ -82,7 +82,7 @@ The [branch strategy](#branch-strategy) where the agent works directly in your w
 
 ## Host
 
-Your machine: where Sandcastle runs and your real git repo lives, as opposed to the [sandbox](#sandbox). See [Core concepts](./core-concepts.md).
+Your machine: where Sandcastle runs and your real Git or Jujutsu repo lives, as opposed to the [sandbox](#sandbox). See [Core concepts](./core-concepts.md).
 
 First explained in [Getting started](./getting-started.md).
 
@@ -128,7 +128,7 @@ First explained in [Run logs](./run-logs.md).
 
 ## Merge-to-head (branch strategy)
 
-The [branch strategy](#branch-strategy) where Sandcastle gives the agent a temporary branch in a [worktree](#worktree), then merges its commits back into your current branch. See [Branch strategies](./branch-strategies.md).
+The [branch strategy](#branch-strategy) where Sandcastle gives the agent isolated files and integrates its changes. Git mode merges a temporary branch from a [worktree](#worktree); Jujutsu mode integrates a workspace with rebase, squash, or merge. See [Branch strategies](./branch-strategies.md).
 
 ## Native sandbox provider
 
@@ -260,6 +260,6 @@ First explained in [Run logs](./run-logs.md).
 
 ## Worktree
 
-A git worktree Sandcastle creates in `.sandcastle/worktrees/` on your [host](#host) for the [merge-to-head](#merge-to-head-branch-strategy) and [branch](#branch-branch-strategy) strategies. A bind-mount provider mounts it into the [sandbox](#sandbox); an isolated provider syncs it in and pulls the commits back to it. Create one yourself with `createWorktree()`. See [Branch strategies](./branch-strategies.md).
+A git worktree Sandcastle creates in `.sandcastle/worktrees/` on your [host](#host) for the [merge-to-head](#merge-to-head-branch-strategy) and [branch](#branch-branch-strategy) strategies in the default Git mode. A bind-mount provider mounts it into the [sandbox](#sandbox); an isolated provider syncs it in and pulls the commits back to it. Create one yourself with `createWorktree()`. Opt-in Jujutsu runs use separate Jujutsu workspaces. See [Branch strategies](./branch-strategies.md).
 
 First explained in [Core concepts](./core-concepts.md).

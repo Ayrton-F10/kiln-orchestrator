@@ -11,6 +11,7 @@ import {
 } from "./errors.js";
 import type { SandboxError, SyncError, SyncOutPathError } from "./errors.js";
 import type { Timeouts } from "./run.js";
+import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
 import * as WorktreeManager from "./WorktreeManager.js";
 import { copyToWorktree } from "./CopyToWorktree.js";
 import { Display } from "./Display.js";
@@ -207,6 +208,10 @@ export class SandboxConfig extends Context.Tag(
     readonly sandboxProvider: SandboxProvider;
     /** Branch strategy — controls how the agent's changes relate to branches. */
     readonly branchStrategy: BranchStrategy;
+    /** Use host-owned jj workspaces instead of Git worktrees. */
+    readonly vcs?: "jj";
+    readonly jjCommandRunner?: JjCommandRunnerOption;
+    readonly onWorkspaceCreated?: (workspaceName: string) => void;
     /** Lifecycle hooks grouped by execution location (host or sandbox). */
     readonly hooks?: SandboxHooks;
     /** AbortSignal threaded to lifecycle hooks so they can cooperatively cancel. */

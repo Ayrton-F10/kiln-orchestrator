@@ -17,6 +17,11 @@ import type { Timeouts } from "./run.js";
 import { TextDeltaBuffer } from "./TextDeltaBuffer.js";
 import { buildContextWindowLines } from "./ContextWindow.js";
 import type { ContextWindow } from "./ContextWindow.js";
+import type { BranchStrategy } from "./SandboxProvider.js";
+import type {
+  JjChangeInfo,
+  JjCommandRunnerOption,
+} from "./JjWorkspaceManager.js";
 
 export type { ParsedStreamEvent, IterationUsage } from "./AgentProvider.js";
 
@@ -334,7 +339,28 @@ export interface OrchestrateOptions {
   readonly timeouts?: Timeouts;
   /** Forwarded to `withSandboxLifecycle` — see `SandboxLifecycleOptions.keepSourceBranch`. */
   readonly keepSourceBranch?: boolean;
+  readonly vcs?: "jj";
+  readonly branchStrategy?: BranchStrategy;
+  readonly jjStrategy?: "rebase" | "squash" | "merge";
+  readonly jjCommandRunner?: JjCommandRunnerOption;
+  readonly onIterationEvent?: (event: {
+    readonly type: "iteration_started" | "iteration_completed";
+    readonly iteration: number;
+    readonly changes?: readonly JjChangeInfo[];
+    readonly workspaceName?: string;
+  }) => void;
 }
+
+const notifyIteration = (
+  observer: OrchestrateOptions["onIterationEvent"],
+  event: Parameters<NonNullable<OrchestrateOptions["onIterationEvent"]>>[0],
+): void => {
+  try {
+    observer?.(event);
+  } catch {
+    // Observers cannot fail the run.
+  }
+};
 
 /** Per-iteration result carrying an optional session ID. */
 export interface IterationResult {
@@ -355,6 +381,10 @@ export interface OrchestrateResult {
   readonly completionSignal?: string;
   readonly stdout: string;
   readonly commits: { sha: string }[];
+  readonly changes?: JjChangeInfo[];
+  readonly bookmark?: string;
+  readonly workspaceName?: string;
+  readonly hasConflicts?: boolean;
   readonly branch: string;
   /** Host path to the preserved worktree from the last iteration, set when the worktree was left behind due to uncommitted changes on a successful run. */
   readonly preservedWorktreePath?: string;
@@ -397,6 +427,10 @@ export const orchestrate = (
         : msg;
 
     const allCommits: { sha: string }[] = [];
+    const allChanges: JjChangeInfo[] = [];
+    let bookmark: string | undefined;
+    let workspaceName: string | undefined;
+    let hasConflicts = false;
     const allIterations: IterationResult[] = [];
     let allStdout = "";
     let resolvedBranch = "";
@@ -412,6 +446,10 @@ export const orchestrate = (
     for (let i = 1; i <= iterations; i++) {
       yield* checkAbort();
       yield* display.status(label(`Iteration ${i}/${iterations}`), "info");
+      notifyIteration(options.onIterationEvent, {
+        type: "iteration_started",
+        iteration: i,
+      });
 
       const sandboxResult = yield* factory
         .withSandbox(
@@ -430,6 +468,10 @@ export const orchestrate = (
                 signal: options.signal,
                 timeouts: options.timeouts,
                 keepSourceBranch: options.keepSourceBranch,
+                vcs: options.vcs,
+                branchStrategy: options.branchStrategy,
+                jjStrategy: options.jjStrategy,
+                jjCommandRunner: options.jjCommandRunner,
               },
               sandbox,
               (ctx) =>
@@ -653,6 +695,16 @@ export const orchestrate = (
       iterationPreservedPath = sandboxResult.preservedWorktreePath;
 
       allCommits.push(...lifecycleResult.commits);
+      allChanges.push(...(lifecycleResult.changes ?? []));
+      bookmark = lifecycleResult.bookmark ?? bookmark;
+      workspaceName = lifecycleResult.workspaceName ?? workspaceName;
+      hasConflicts ||= lifecycleResult.hasConflicts === true;
+      notifyIteration(options.onIterationEvent, {
+        type: "iteration_completed",
+        iteration: i,
+        changes: lifecycleResult.changes,
+        workspaceName: lifecycleResult.workspaceName,
+      });
       allStdout += lifecycleResult.result.stdout;
       resolvedBranch = lifecycleResult.branch;
 
@@ -673,6 +725,10 @@ export const orchestrate = (
           completionSignal: lifecycleResult.result.completionSignal,
           stdout: allStdout,
           commits: allCommits,
+          changes: allChanges,
+          bookmark,
+          workspaceName,
+          hasConflicts,
           branch: resolvedBranch,
           preservedWorktreePath: iterationPreservedPath,
         };
@@ -688,6 +744,10 @@ export const orchestrate = (
       completionSignal: undefined,
       stdout: allStdout,
       commits: allCommits,
+      changes: allChanges,
+      bookmark,
+      workspaceName,
+      hasConflicts,
       branch: resolvedBranch,
       preservedWorktreePath: iterationPreservedPath,
     };

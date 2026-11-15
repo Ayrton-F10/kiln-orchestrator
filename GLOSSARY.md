@@ -15,7 +15,7 @@ The isolation boundary around the **agent** -- a container, VM, or similar envir
 _Avoid_: "container" (too specific), "Docker sandbox" (ambiguous with Claude's built-in feature), "workspace"
 
 **Host**:
-The developer's machine where Sandcastle runs and the real git repo lives.
+The developer's machine where Sandcastle runs and the real Git or Jujutsu repo lives.
 _Avoid_: "local" (ambiguous -- the sandbox also has a local filesystem)
 
 **Agent**:
@@ -47,7 +47,7 @@ _Avoid_: "local provider", "none provider", "host provider"
 ### Branching
 
 **Branch strategy**:
-A choice the caller makes for each run or **worktree** that controls how the **agent**'s changes relate to branches. When none is given, the **sandbox provider**'s kind picks the default: **head** for **bind-mount** and **no-sandbox providers**, **merge-to-head** for **isolated sandbox providers**.
+A choice the caller makes for each run or **worktree** that controls how the **agent**'s changes are integrated. In the default Git mode it controls branches; in opt-in Jujutsu mode it controls working copies and bookmarks. When none is given, the **sandbox provider**'s kind picks the default: **head** for **bind-mount** and **no-sandbox providers**, **merge-to-head** for **isolated sandbox providers**. Jujutsu mode currently supports bind-mount and no-sandbox providers.
 _Avoid_: "worktree mode" (old name), "branch mode"
 
 **Head (branch strategy)**:
@@ -55,15 +55,15 @@ A **branch strategy** where the **agent** works directly in the **host** working
 _Avoid_: `"none"` (old name), "direct"
 
 **Merge-to-head (branch strategy)**:
-A **branch strategy** where Sandcastle creates a temporary branch, the agent works on it, and changes are merged back to HEAD.
+A **branch strategy** where Sandcastle gives the agent an isolated work area and integrates its changes into the current working copy. Git mode uses a temporary branch and merge; Jujutsu mode uses a workspace and rebase, squash, or merge.
 _Avoid_: `"temp-branch"` (old name), "auto-branch"
 
 **Branch (branch strategy)**:
-A **branch strategy** where commits land on an explicitly named branch provided by the caller.
+A **branch strategy** where changes are preserved under a caller-provided name: a Git branch or, in Jujutsu mode, a bookmark.
 _Avoid_: "named-branch"
 
 **Worktree**:
-A git worktree created in `.sandcastle/worktrees/` on the **host**, used by the **merge-to-head** and **branch** strategies. For **bind-mount sandbox providers**, the **worktree** is mounted into the **sandbox**. For **isolated sandbox providers**, the **worktree** is the sync source/destination -- commits from the **sandbox** are pulled back into the **worktree**. Created explicitly via `createWorktree()` or implicitly by `run()`/`interactive()` when using a non-**head** **branch strategy**.
+A git worktree created in `.sandcastle/worktrees/` on the **host** in the default Git mode, used by the **merge-to-head** and **branch** strategies. For **bind-mount sandbox providers**, the **worktree** is mounted into the **sandbox**. For **isolated sandbox providers**, the **worktree** is the sync source/destination -- commits from the **sandbox** are pulled back into the **worktree**. Created explicitly via `createWorktree()` or implicitly by `run()`/`interactive()` when using a non-**head** **branch strategy**. Opt-in Jujutsu `run()` uses a separate Jujutsu workspace instead.
 _Avoid_: "workspace", "branch copy", "clone"
 
 **Source branch**:
