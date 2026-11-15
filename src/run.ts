@@ -500,8 +500,11 @@ export interface RunResult {
   readonly commits: { sha: string }[];
   /** jj changes produced by this run. */
   readonly changes?: JjChangeInfo[];
+  /** Bookmark created by the jj branch strategy. */
   readonly bookmark?: string;
+  /** Name of the jj workspace used for this run. */
   readonly workspaceName?: string;
+  /** Whether a jj change produced by this run contains a conflict. */
   readonly hasConflicts?: boolean;
   /** The branch name the agent worked on inside the sandbox. */
   readonly branch: string;

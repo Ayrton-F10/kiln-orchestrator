@@ -111,12 +111,15 @@ describe.skipIf(!bwrapWorks && !ci)("a live bwrap of a world", () => {
       { env: { ...process.env, CANARY_HOST: "canary-xyz" }, stdio: "ignore" },
     );
     // Wait until the sandboxed `sleep` exists.
-    await vi.waitFor(async () => {
-      const found = await observeWorldBwraps(dir, ctx, new Set());
-      if (found.length !== 1) {
-        throw new Error("the sandboxed command isn't running yet");
-      }
-    });
+    await vi.waitFor(
+      async () => {
+        const found = await observeWorldBwraps(dir, ctx, new Set());
+        if (found.length !== 1) {
+          throw new Error("the sandboxed command isn't running yet");
+        }
+      },
+      { timeout: 5000 },
+    );
   });
 
   afterAll(async () => {

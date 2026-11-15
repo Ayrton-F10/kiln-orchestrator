@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, promises as fsPromises } from "node:fs";
 import { IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import {
   afterEach,
@@ -77,6 +77,39 @@ const openEvents = async (url: URL): Promise<IncomingMessage> => {
   return readHttpResponse(outgoing);
 };
 
+const execStreaming = async (
+  command: string,
+  cwd: string,
+  onLine?: (line: string) => void,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
+  const child = spawn(command, { cwd, shell: true });
+  let stdout = "";
+  let stderr = "";
+  let pending = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
+    pending += chunk;
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      onLine?.(line);
+    }
+  });
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const close: unknown = await once(child, "close");
+  if (!Array.isArray(close) || typeof close[0] !== "number") {
+    throw new TypeError("Shell process did not report an exit code");
+  }
+  if (pending.length > 0) {
+    onLine?.(pending);
+  }
+  return { stdout, stderr, exitCode: close[0] };
+};
+
 const stateSchema = z.object({
   runs: z.array(z.object({ runId: z.string(), events: z.array(z.unknown()) })),
   history: z.array(z.object({ runId: z.string(), type: z.string() })),
@@ -84,14 +117,15 @@ const stateSchema = z.object({
 });
 const lastMounts = (): string[] => mountSnapshots.at(-1) ?? [];
 const isGitMetadataPath = (path: string): boolean =>
-  path.endsWith("/.git") || path.endsWith("/.jj/repo");
+  path.replaceAll("\\", "/").endsWith("/.git") ||
+  path.replaceAll("\\", "/").endsWith("/.jj/repo");
 const hasUpdateForRun = (
   history: { runId: string; type: string }[],
   runId: string,
 ): boolean =>
   history.some((event) => event.type === "jj_updated" && event.runId === runId);
 const hasJj = (process.env.PATH ?? "")
-  .split(":")
+  .split(delimiter)
   .some((dir) => existsSync(join(dir, "jj")));
 const dirs: string[] = [];
 const mountSnapshots: string[][] = [];
@@ -114,17 +148,8 @@ const sandbox = createBindMountSandboxProvider({
     mountSnapshots.push(mounts.map((mount) => mount.hostPath));
     return {
       worktreePath,
-      exec: async (command, options) => {
-        const result = await execAsync("sh", ["-c", command], {
-          cwd: options?.cwd ?? worktreePath,
-        });
-        for (const line of result.stdout.trimEnd().split("\n")) {
-          if (line.length > 0) {
-            options?.onLine?.(line);
-          }
-        }
-        return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
-      },
+      exec: async (command, options) =>
+        execStreaming(command, options?.cwd ?? worktreePath, options?.onLine),
       copyFileIn: async () => undefined,
       copyFileOut: async () => undefined,
       close: async () => undefined,
@@ -137,19 +162,34 @@ const agent = (file: string): AgentProvider => ({
   env: {},
   captureSessions: false,
   buildPrintCommand: () => ({
-    command: `printf '${file}' > ${file}.txt; printf '<promise>COMPLETE</promise>\\n'`,
+    command: `node -e "require('fs').writeFileSync('${file}.txt','${file}'); console.log('<promise>COMPLETE</promise>')"`,
   }),
   parseStreamLine: (line) => [{ type: "text", text: line }],
 });
 
+const mockJjLog = (args: readonly string[]): string => {
+  const template = args.at(-1) ?? "";
+  if (template === "commit_id") {
+    return "0123456789";
+  }
+  if (template.includes("change_id ++")) {
+    return "abcdefgh\n0123456789";
+  }
+  return '"abcdefgh"\t"0123456789"\t"description"\tfalse\ttrue\t[]\t[]\n';
+};
+
 const mockJjRunner = (
   cwd: string,
   calls: string[][],
+  sourceQueries: string[],
 ): JjCommandRunnerOption => {
   let stale = true;
   return {
-    run: async (args) => {
+    run: async (args, workingDir) => {
       calls.push([...args]);
+      if (args.includes("log") && args[args.indexOf("-r") + 1] === "@") {
+        sourceQueries.push(workingDir);
+      }
       if (args.includes("root")) {
         return cwd;
       }
@@ -157,19 +197,23 @@ const mockJjRunner = (
         await fsPromises.mkdir(args[2] ?? "", { recursive: true });
         return "";
       }
-      if (args.includes("status") && stale) {
+      if (
+        args.includes("status") &&
+        args[1]?.replaceAll("\\", "/").includes("/.sandcastle/workspaces/") ===
+          true &&
+        stale
+      ) {
         stale = false;
         throw new Error("The working copy is stale");
       }
       if (args.includes("log")) {
-        const template = args.at(-1) ?? "";
-        if (template === "commit_id") {
-          return "0123456789";
+        return mockJjLog(args);
+      }
+      if (args.includes("diff") && args.includes("--stat")) {
+        if (args[args.indexOf("-r") + 1] !== "0123456789") {
+          throw new Error("Change ID is divergent");
         }
-        if (template.includes("change_id ++")) {
-          return "abcdefgh\n0123456789";
-        }
-        return '"abcdefgh"\t"0123456789"\t"description"\tfalse\ttrue\t[]\t[]\n';
+        return "conflict.txt | 1 +\n";
       }
       return "";
     },
@@ -180,9 +224,10 @@ test("uses injected jj commands, recovers stale copies, and preserves conflicts"
   const cwd = await fsPromises.mkdtemp(join(tmpdir(), "sandcastle-jj-di-"));
   dirs.push(cwd);
   const calls: string[][] = [];
+  const sourceQueries: string[] = [];
   const dashboard = await startDashboard({
     cwd,
-    jjCommandRunner: mockJjRunner(cwd, calls),
+    jjCommandRunner: mockJjRunner(cwd, calls, sourceQueries),
   });
   try {
     const result = await dashboard.trackRun({
@@ -198,7 +243,17 @@ test("uses injected jj commands, recovers stale copies, and preserves conflicts"
     expect(calls.some((args) => args.includes("--no-colocate"))).toBe(true);
     expect(calls.some((args) => args.includes("update-stale"))).toBe(true);
     expect(calls.some((args) => args.includes("rebase"))).toBe(true);
-    expect(calls.some((args) => args.includes("new"))).toBe(true);
+    const setupNew = calls.findIndex((args) => args.includes("new"));
+    expect(setupNew).toBeGreaterThanOrEqual(0);
+    expect(setupNew).toBeLessThan(
+      calls.findIndex((args) => args.includes("add")),
+    );
+    expect(calls.filter((args) => args.includes("new"))).toHaveLength(1);
+    expect(
+      sourceQueries.some((path) =>
+        path.replaceAll("\\", "/").includes("/.sandcastle/workspaces/"),
+      ),
+    ).toBe(true);
     expect(calls.some((args) => args.includes("forget"))).toBe(true);
     expect(calls.filter((args) => args.includes("bookmark"))).toHaveLength(1);
     expect(calls.find((args) => args.includes("bookmark"))?.at(2)).toMatch(
@@ -365,6 +420,15 @@ describe.skipIf(!hasJj)("jj dashboard integration", () => {
       const { stdout } = await execAsync("jj", ["bookmark", "list"], { cwd });
       expect(stdout).toContain("agent/feature");
       expect(result.workspaceName).toBeDefined();
+      const stateResponse = await httpRequest(
+        new URL("/api/state", dashboard.url),
+      );
+      const state = stateSchema.parse(JSON.parse(stateResponse.body));
+      expect(
+        state.graph.some(
+          (change) => change.changeId === result.changes?.at(-1)?.changeId,
+        ),
+      ).toBe(true);
     } finally {
       await dashboard.close();
     }

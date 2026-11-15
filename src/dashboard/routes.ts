@@ -77,7 +77,7 @@ const resolveDiffRev = (
   entry: ReturnType<DashboardRegistry["runs"]["get"]>,
 ): string | null | undefined =>
   url.pathname.startsWith("/api/runs/")
-    ? (entry?.latestChanges.at(-1)?.changeId ??
+    ? (entry?.latestChanges.at(-1)?.commitId ??
       (entry?.workspaceName === undefined ? "@" : `${entry.workspaceName}@`))
     : url.searchParams.get("rev");
 

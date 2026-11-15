@@ -62,10 +62,7 @@ const applyIntegration = (
       cwd,
     ).pipe(Effect.asVoid);
   }
-  return run(["rebase", "-s", source, "-d", target], cwd).pipe(
-    Effect.andThen(run(["new", source], cwd)),
-    Effect.asVoid,
-  );
+  return run(["rebase", "-s", source, "-d", target], cwd).pipe(Effect.asVoid);
 };
 
 const preserveConflict = (
@@ -114,15 +111,64 @@ const prepareIntegration = (
 > =>
   Effect.gen(function* () {
     yield* snapshotWorkspace(run, request.cwd);
+    yield* snapshotWorkspace(run, request.workspace.path);
     const source = `${request.workspace.name}@`;
     const target = request.options?.target ?? "@";
     const mode = request.options?.mode ?? "rebase";
     const sourceChange = yield* requireChange(run, {
-      rev: source,
-      cwd: request.cwd,
+      rev: "@",
+      cwd: request.workspace.path,
       workspaceName: request.workspace.name,
     });
     return { source, target, mode, sourceChange };
+  });
+
+const integrateChange = (
+  run: RunJjCommand,
+  request: {
+    cwd: string;
+    workspaceName: string;
+    source: string;
+    target: string;
+    mode: "rebase" | "squash" | "merge";
+    sourceChange: JjChangeInfo;
+  },
+): Effect.Effect<
+  { change: JjChangeInfo; sourceChange?: JjChangeInfo; hasConflicts: boolean },
+  JjError
+> =>
+  Effect.gen(function* () {
+    const { cwd, workspaceName, source, target, mode, sourceChange } = request;
+    yield* applyIntegration(run, {
+      source,
+      target,
+      cwd,
+      workspaceName,
+      description: sourceChange.description,
+      mode,
+    });
+    const resultRev = mode === "rebase" ? source : "@";
+    const change = yield* requireChange(run, {
+      rev: resultRev,
+      cwd,
+      workspaceName,
+    });
+    const hasConflicts = yield* preserveConflict(run, {
+      cwd,
+      workspaceName,
+      source,
+      resultRev,
+      sourceChange,
+      change,
+    });
+    if (mode === "rebase" && !hasConflicts) {
+      yield* run(["new", source], cwd);
+    }
+    return {
+      change,
+      sourceChange: mode === "merge" ? sourceChange : undefined,
+      hasConflicts,
+    };
   });
 
 const integrateUnlocked = (
@@ -145,33 +191,14 @@ const integrateUnlocked = (
     if (sourceChange.empty) {
       return { change: sourceChange, hasConflicts: false };
     }
-    yield* applyIntegration(run, {
+    return yield* integrateChange(run, {
+      cwd,
+      workspaceName: workspace.name,
       source,
       target,
-      cwd,
-      workspaceName: workspace.name,
-      description: sourceChange.description,
       mode,
-    });
-    const resultRev = mode === "rebase" ? source : "@";
-    const change = yield* requireChange(run, {
-      rev: resultRev,
-      cwd,
-      workspaceName: workspace.name,
-    });
-    const hasConflicts = yield* preserveConflict(run, {
-      cwd,
-      workspaceName: workspace.name,
-      source,
-      resultRev,
       sourceChange,
-      change,
     });
-    return {
-      change,
-      sourceChange: mode === "merge" ? sourceChange : undefined,
-      hasConflicts,
-    };
   });
 
 export const integrate = (

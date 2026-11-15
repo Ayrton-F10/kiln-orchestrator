@@ -18,11 +18,11 @@ console.log(result.commits); // array of { sha } for commits created
 
 ## Jujutsu workspaces
 
-Set `vcs: "jj"` to use host-managed Jujutsu workspaces. Git remains the default when `vcs` is omitted. `head` edits the current working copy, `merge-to-head` gives each run a unique workspace and rebases its change onto the current working copy, and `branch` preserves the result under a named `jj` bookmark. The workspace lives under `.sandcastle/workspaces/` and is removed after a successful integration. Conflicting changes remain recorded in Jujutsu and get a `sandcastle/conflict/<workspace>` bookmark.
+Set `vcs: "jj"` to use host-managed Jujutsu workspaces. Git remains the default when `vcs` is omitted. `head` edits the current working copy, `merge-to-head` gives each run a unique workspace and rebases its change onto the current working copy, and `branch` preserves the result under a named `jj` bookmark. Before creating a workspace from the current revision, Sandcastle starts a new root working-copy change so the workspace's base cannot be rewritten while an agent runs. The workspace lives under `.sandcastle/workspaces/` and is removed after a successful integration. Conflicting changes remain recorded in Jujutsu and get a `sandcastle/conflict/<workspace>` bookmark.
 
 For `merge-to-head`, pass `jjStrategy: "squash"` or `jjStrategy: "merge"` to change the integration operation. Each run works in parallel; only integration onto the shared working copy is serialized.
 
-The [agent](./glossary.md#agent) edits files in the mounted workspace while Sandcastle runs all `jj` commands on the [host](./glossary.md#host). Docker, Podman, bwrap, seatbelt, and other bind-mount providers receive the workspace directory without an extra `.git` mount. Isolated providers still need the Git bundle transfer path and cannot run in `jj` mode yet.
+The [agent](./glossary.md#agent) edits files in the mounted workspace while Sandcastle runs all `jj` commands on the [host](./glossary.md#host). Docker, Podman, bwrap, seatbelt, and other bind-mount providers receive the workspace directory without host `.git` or `.jj` metadata mounts. Empty overlays hide any metadata pointers inside the workspace. Isolated providers still need the Git bundle transfer path and cannot run in `jj` mode yet.
 
 ```typescript
 const [one, two] = await Promise.all([

@@ -43,9 +43,13 @@ export const createDashboardJj = (
       });
     }).pipe(Effect.ignore);
   const graph = service
-    .getChanges("ancestors(@, 20) | working_copies()", registry.cwd, {
-      includeDiffStat: false,
-    })
+    .getChanges(
+      "ancestors(@, 20) | working_copies() | bookmarks()",
+      registry.cwd,
+      {
+        includeDiffStat: false,
+      },
+    )
     .pipe(Effect.orElseSucceed(() => []));
   const diff = (rev: string): Effect.Effect<string, JjError> =>
     service.getDiff(rev, registry.cwd);

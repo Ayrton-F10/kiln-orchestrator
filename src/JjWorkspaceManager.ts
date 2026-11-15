@@ -17,6 +17,7 @@ export type {
 
 /** Public, Effect-free command seam for embedding or testing jj runs. */
 export interface JjCommandRunnerOption {
+  /** Run a host jj command in the given working directory and return stdout. */
   readonly run: (args: readonly string[], cwd: string) => Promise<string>;
 }
 

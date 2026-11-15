@@ -10,6 +10,7 @@ import type {
 } from "./jjWorkspaceTypes.js";
 
 export type RunJjCommand = JjCommandRunnerService["run"];
+const workspaceCreationSemaphore = Effect.unsafeMakeSemaphore(1);
 const CHANGE_TEMPLATE = String.raw`json(change_id) ++ "\t" ++ json(commit_id) ++ "\t" ++ json(description.first_line()) ++ "\t" ++ json(empty) ++ "\t" ++ json(conflict) ++ "\t" ++ json(bookmarks) ++ "\t" ++ json(working_copies) ++ "\n"`;
 const RowSchema = Schema.parseJson(
   Schema.Tuple(
@@ -99,7 +100,7 @@ export const getChanges = (
             query.includeDiffStat === false
               ? ""
               : yield* run(
-                  ["diff", "-r", change.changeId, "--stat"],
+                  ["diff", "-r", change.commitId, "--stat"],
                   query.cwd,
                 );
           return { ...change, diffStat };
@@ -133,7 +134,20 @@ export const validateRepo = (
     return { root, changeId, commitId };
   });
 
-export const createWorkspace = (
+const freezeCurrentRevision = (
+  run: RunJjCommand,
+  cwd: string,
+): Effect.Effect<string, JjError> =>
+  Effect.gen(function* () {
+    yield* run(["status"], cwd);
+    yield* run(["new", "@"], cwd);
+    return (yield* run(
+      ["log", "-r", "@-", "--no-graph", "-T", "commit_id"],
+      cwd,
+    )).trim();
+  });
+
+const createWorkspaceUnlocked = (
   run: RunJjCommand,
   cwd: string,
   options?: { name?: string; baseRev?: string },
@@ -143,11 +157,7 @@ export const createWorkspace = (
     const directory = join(cwd, ".sandcastle", "workspaces");
     const path = join(directory, name);
     const baseRev =
-      options?.baseRev ??
-      (yield* run(
-        ["log", "-r", "@", "--no-graph", "-T", "commit_id"],
-        cwd,
-      )).trim();
+      options?.baseRev ?? (yield* freezeCurrentRevision(run, cwd));
     yield* Effect.tryPromise({
       try: () => mkdir(directory, { recursive: true }),
       catch: (error) =>
@@ -168,6 +178,15 @@ export const createWorkspace = (
     );
     return { path, name, baseRev };
   });
+
+export const createWorkspace = (
+  run: RunJjCommand,
+  cwd: string,
+  options?: { name?: string; baseRev?: string },
+): Effect.Effect<JjWorkspace, JjError> =>
+  workspaceCreationSemaphore.withPermits(1)(
+    createWorkspaceUnlocked(run, cwd, options),
+  );
 
 export const forgetWorkspace = (
   run: RunJjCommand,

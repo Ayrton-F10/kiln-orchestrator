@@ -243,6 +243,36 @@ export interface CwdError extends Error {
 export const CwdError: CwdErrorConstructor;
 
 // @public
+export type DashboardEvent = {
+    readonly type: "agent";
+    readonly runId: string;
+    readonly workspaceName?: string;
+    readonly event: AgentStreamEvent;
+    readonly timestamp: Date;
+} | {
+    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "jj_updated";
+    readonly runId: string;
+    readonly workspaceName?: string;
+    readonly iteration?: number;
+    readonly timestamp: Date;
+    readonly changes?: readonly JjChangeInfo[];
+    readonly error?: string;
+};
+
+// @public
+export interface DashboardRun {
+    readonly abortController: AbortController;
+    readonly events: AgentStreamEvent[];
+    iteration: number;
+    readonly label: string;
+    latestChanges: JjChangeInfo[];
+    readonly runId: string;
+    readonly startedAt: Date;
+    status: "queued" | "running" | "completed" | "failed" | "aborted";
+    workspaceName?: string;
+}
+
+// @public
 export const encodeProjectPath: (cwd: string) => string;
 
 // @public
@@ -381,6 +411,30 @@ export interface IterationUsage {
     readonly inputTokens: number;
     // (undocumented)
     readonly outputTokens: number;
+}
+
+// @public
+export interface JjChangeInfo {
+    readonly bookmark?: string;
+    readonly changeId: string;
+    readonly commitId: string;
+    readonly conflict: boolean;
+    readonly description: string;
+    readonly diffStat: string;
+    readonly empty: boolean;
+    readonly workspaceName?: string;
+}
+
+// @public
+export interface JjCommandRunnerOption {
+    readonly run: (args: readonly string[], cwd: string) => Promise<string>;
+}
+
+// @public
+export interface JjWorkspace {
+    readonly baseRev: string;
+    readonly name: string;
+    readonly path: string;
 }
 
 // @public
@@ -590,9 +644,18 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly cwd?: string;
     readonly hooks?: SandboxHooks;
     readonly idleTimeoutSeconds?: number;
+    readonly jjCommandRunner?: JjCommandRunnerOption;
+    readonly jjStrategy?: "rebase" | "squash" | "merge";
     readonly logging?: LoggingOption;
     readonly maxIterations?: number;
     readonly name?: string;
+    readonly onIterationEvent?: (event: {
+        readonly type: "iteration_started" | "iteration_completed";
+        readonly iteration: number;
+        readonly changes?: readonly JjChangeInfo[];
+        readonly workspaceName?: string;
+    }) => void;
+    readonly onWorkspaceCreated?: (workspaceName: string) => void;
     readonly output?: OutputDefinition;
     readonly prompt?: string;
     readonly promptArgs?: PromptArgs;
@@ -601,22 +664,27 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly sandbox: SandboxProvider;
     readonly signal?: AbortSignal;
     readonly timeouts?: Timeouts;
+    readonly vcs?: "jj" | "git";
 }
 
 // @public (undocumented)
 export interface RunResult {
+    readonly bookmark?: string;
     readonly branch: string;
+    readonly changes?: JjChangeInfo[];
     readonly commits: {
         sha: string;
     }[];
     readonly completionSignal?: string;
     readonly fork?: (prompt: string, options?: ResumeRunResultOptions) => Promise<RunResult>;
+    readonly hasConflicts?: boolean;
     readonly iterations: IterationResult[];
     readonly logFilePath?: string;
     readonly preservedWorktreePath?: string;
     // Warning: (ae-forgotten-export) The symbol "ResumeRunResultOptions" needs to be exported by the entry point index.d.ts
     readonly resume?: (prompt: string, options?: ResumeRunResultOptions) => Promise<RunResult>;
     readonly stdout: string;
+    readonly workspaceName?: string;
 }
 
 // @public (undocumented)
@@ -704,6 +772,21 @@ export interface SandboxRunResult {
     readonly resume?: (prompt: string, options?: ResumeSandboxRunResultOptions) => Promise<SandboxRunResult>;
     readonly stdout: string;
 }
+
+// @public
+export interface SandcastleDashboard {
+    readonly close: () => Promise<void>;
+    readonly createLoggingBridge: (runId: string, label: string, workspaceName?: string) => LoggingOption;
+    readonly publish: (event: DashboardEvent) => void;
+    readonly runs: Map<string, DashboardRun>;
+    readonly trackRun: (options: RunOptions, label?: string) => Promise<RunResult>;
+    readonly url: string;
+}
+
+// Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const startDashboard: (options: DashboardStartOptions) => Promise<SandcastleDashboard>;
 
 // @public
 export class StructuredOutputError extends Error {
