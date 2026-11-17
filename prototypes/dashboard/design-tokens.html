@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: design tokens (dashboard)</title>
+<style>
+  /* ---------- Variant A: neutral gray + blue ---------- */
+  [data-variant="A"] {
+    --bg: #0b1020; --bg-elev: #131a2e; --fg: #e6ecf5; --fg-muted: #9aa7bf;
+    --border: #25304a; --accent: #5b9cff; --accent-fg: #0b1020;
+    --success: #3fb950; --danger: #f85149; --warn: #d29922; --radius: 8px;
+    --font: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, monospace;
+  }
+  [data-variant="A"][data-theme="light"] {
+    --bg: #f6f8fb; --bg-elev: #ffffff; --fg: #1a2233; --fg-muted: #5a6680;
+    --border: #d6dde9; --accent: #2b6cb0; --accent-fg: #ffffff;
+    --success: #2f855a; --danger: #c53030; --warn: #b7791f;
+  }
+  /* ---------- Variant B: warm slate + teal ---------- */
+  [data-variant="B"] {
+    --bg: #14131a; --bg-elev: #1e1c26; --fg: #edeaf5; --fg-muted: #a8a3b8;
+    --border: #332f40; --accent: #3ecfb2; --accent-fg: #14131a;
+    --success: #5cd6a0; --danger: #ff6b6b; --warn: #f0b429; --radius: 12px;
+    --font: "Inter", ui-sans-serif, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  [data-variant="B"][data-theme="light"] {
+    --bg: #faf9fc; --bg-elev: #ffffff; --fg: #241f31; --fg-muted: #6b6580;
+    --border: #e3dfe9; --accent: #0f8a78; --accent-fg: #ffffff;
+    --success: #2f9e7a; --danger: #d64545; --warn: #b8860b;
+  }
+  /* ---------- Variant C: high-contrast + vivid ---------- */
+  [data-variant="C"] {
+    --bg: #000000; --bg-elev: #0f0f0f; --fg: #ffffff; --fg-muted: #b0b0b0;
+    --border: #2a2a2a; --accent: #ff3366; --accent-fg: #ffffff;
+    --success: #00e676; --danger: #ff5252; --warn: #ffab00; --radius: 4px;
+    --font: ui-monospace, SFMono-Regular, monospace;
+    --mono: ui-monospace, SFMono-Regular, monospace;
+  }
+  [data-variant="C"][data-theme="light"] {
+    --bg: #ffffff; --bg-elev: #f2f2f2; --fg: #000000; --fg-muted: #4a4a4a;
+    --border: #cfcfcf; --accent: #d50047; --accent-fg: #ffffff;
+    --success: #00a85a; --danger: #c62828; --warn: #bf7f00;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font);
+    min-height: 100vh; padding: 24px;
+  }
+  .toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .btn { background: var(--bg-elev); color: var(--fg); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 6px 12px; cursor: pointer; font: inherit; }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; margin-bottom: 16px; }
+  .badge { display: inline-block; font-size: 11px; border-radius: 999px; padding: 2px 8px;
+    background: var(--border); color: var(--fg-muted); }
+  .badge.running { background: var(--accent); color: var(--accent-fg); }
+  .badge.completed { background: var(--success); color: var(--bg); }
+  .badge.failed { background: var(--danger); color: var(--bg); }
+  .badge.aborted { background: var(--warn); color: var(--bg); }
+  .muted { color: var(--fg-muted); font-size: 12px; }
+  .mono { font-family: var(--mono); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .issue { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .stream { font-family: var(--mono); font-size: 12px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; max-height: 120px; overflow: auto; }
+  .stream .meta { color: var(--fg-muted); }
+  .swim { position: relative; height: 90px; background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: var(--radius); margin-top: 8px; overflow: hidden; }
+  .swim .lane { position: absolute; left: 10%; height: 16px; border-radius: 4px;
+    background: var(--accent); opacity: .85; top: 12px; width: 40%; }
+  .swim .lane.l2 { top: 34px; width: 25%; left: 30%; background: var(--success); }
+  .swim .lane.l3 { top: 56px; width: 60%; left: 5%; background: var(--warn); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+
+  /* floating switcher */
+  .switcher { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.35); z-index: 9999; font-size: 13px; }
+  .switcher button { background: transparent; color: var(--fg); border: none; cursor: pointer;
+    padding: 2px 6px; font: inherit; }
+  .switcher .label { font-weight: 600; min-width: 120px; text-align: center; }
+</style>
+</head>
+<body data-variant="A">
+  <div class="toolbar">
+    <strong>Design tokens prototype</strong>
+    <button class="btn" id="themeBtn">Toggle theme</button>
+    <span class="muted">Variant <span id="vname">A</span> — flip with ← / → or the bar below.</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="row">
+        <span class="badge running">running</span>
+        <span class="badge completed">completed</span>
+        <span class="badge failed">failed</span>
+        <span class="badge aborted">aborted</span>
+      </div>
+      <h3 style="margin:12px 0 4px">Run card</h3>
+      <div class="muted">label: fix-login-bug · iteration 3 · elapsed 00:04:12</div>
+      <div class="muted">completed 2026-11-17 14:32 · <a class="issue" href="#">#142 Fix login redirect</a></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px">Agent stream</h3>
+      <div class="stream">
+        <div><span class="meta">14:30:01 · iter 2 · text</span> Reading auth module…</div>
+        <div><span class="meta">14:30:04 · iter 2 · toolCall</span> read_file(auth.ts)</div>
+        <div><span class="meta">14:30:09 · iter 3 · text</span> Applying fix…</div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px">Parallel runs (swimlane)</h3>
+      <div class="swim">
+        <div class="lane l1"></div>
+        <div class="lane l2"></div>
+        <div class="lane l3"></div>
+      </div>
+      <div class="muted" style="margin-top:6px">3 concurrent runs, overlapping iterations</div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px">Issue link</h3>
+      <div><a class="issue" href="#">#142 Fix login redirect on mobile</a></div>
+      <div class="muted" style="margin-top:4px">Opened by @ayrton · state: open</div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary">Abort run</button>
+        <button class="btn">View diff</button>
+        <button class="btn">Open log</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="switcher">
+    <button id="prev">◀</button>
+    <span class="label" id="label">A</span>
+    <button id="next">▶</button>
+  </div>
+
+<script>
+  const variants = ['A','B','C'];
+  const names = { A: 'Neutral + blue', B: 'Warm slate + teal', C: 'High-contrast + vivid' };
+  let current = new URLSearchParams(location.search).get('variant') || 'A';
+  if (!variants.includes(current)) current = 'A';
+
+  function apply() {
+    document.body.setAttribute('data-variant', current);
+    document.getElementById('vname').textContent = current;
+    document.getElementById('label').textContent = current + ' (' + names[current] + ')';
+    const url = new URL(location.href);
+    url.searchParams.set('variant', current);
+    history.replaceState(null, '', url);
+  }
+  apply();
+
+  document.getElementById('prev').onclick = () => { current = variants[(variants.indexOf(current)+variants.length-1)%variants.length]; apply(); };
+  document.getElementById('next').onclick = () => { current = variants[(variants.indexOf(current)+1)%variants.length]; apply(); };
+
+  document.getElementById('themeBtn').onclick = () => {
+    const html = document.documentElement;
+    html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  };
+  // sync body data-theme? we use html data-theme; variants key off body data-variant + data-theme on same element? 
+  // Make variants key off html data-theme by mirroring to body too:
+  const syncTheme = () => document.body.setAttribute('data-theme', document.documentElement.getAttribute('data-theme'));
+  new MutationObserver(syncTheme).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+  syncTheme();
+
+  document.addEventListener('keydown', (e) => {
+    const t = e.target; if (t && (t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return;
+    if (e.key === 'ArrowLeft') document.getElementById('prev').click();
+    if (e.key === 'ArrowRight') document.getElementById('next').click();
+  });
+</script>
+</body>
+</html>
