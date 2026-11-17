@@ -36,17 +36,16 @@ interface JjFinishOptions<A> {
 }
 
 const finishHead = <A>({
-  options,
+  options: _options,
   manager,
   result,
+  path,
 }: JjFinishOptions<A>): Effect.Effect<
   SandboxLifecycleResult<A>,
   SandboxError
 > =>
   Effect.gen(function* () {
-    const changes = yield* mapJjError(
-      manager.getChanges("@", options.hostRepoDir),
-    );
+    const changes = yield* mapJjError(manager.getChanges("@", path));
     return {
       result,
       branch: "@",

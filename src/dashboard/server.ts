@@ -1,8 +1,10 @@
+/* oxlint-disable eslint/max-lines-per-function, eslint/no-nested-ternary */
 import { createServer } from "node:http";
 import type { Server, ServerResponse } from "node:http";
 import { Data, Effect, Runtime } from "effect";
 import type { RunOptions, RunResult } from "../run.js";
 import { createDashboardJj } from "./jj.js";
+import { jjWorkspaceManagerService } from "../JjWorkspaceManager.js";
 import { createRegistry } from "./registry.js";
 import { handleRequest } from "./routes.js";
 import { createTracker } from "./tracker.js";
@@ -56,7 +58,23 @@ export const startDashboardEffect = (
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
     const registry = createRegistry(options.cwd);
-    const jj = createDashboardJj(registry, options.jjCommandRunner);
+    const detectedVcs =
+      options.vcs === "git"
+        ? "git"
+        : options.vcs === "jj"
+          ? "jj"
+          : yield* jjWorkspaceManagerService(options.jjCommandRunner)
+              .validate(options.cwd)
+              .pipe(
+                Effect.map(() => "jj" as const),
+                Effect.orElseSucceed(() => "git" as const),
+              );
+    const jj = createDashboardJj(
+      registry,
+      options.jjCommandRunner,
+      detectedVcs,
+    );
+    yield* jj.graph;
     const runtime = yield* Effect.runtime();
     const runFork = Runtime.runFork(runtime);
     const runPromise = Runtime.runPromise(runtime);
@@ -76,6 +94,7 @@ export const startDashboardEffect = (
       forkJjUpdate: (entry) => {
         runFork(jj.update(entry));
       },
+      refreshGraph: () => runPromise(jj.graph).then(() => undefined),
       defaultJjCommandRunner: options.jjCommandRunner,
     });
     return {
@@ -84,6 +103,9 @@ export const startDashboardEffect = (
       createLoggingBridge: registry.createLoggingBridge,
       trackRun,
       publish: registry.publish,
-      close: () => runPromise(closeServer(server, registry.clients)),
+      close: () => {
+        registry.flush();
+        return runPromise(closeServer(server, registry.clients));
+      },
     };
   });

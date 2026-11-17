@@ -3,3 +3,6 @@ dist
 .env.*
 .vercel
 .claude/settings.local.jsoncoverage
+
+.sandcastle-dashboard/
+.sandcastle/dashboard-state.json

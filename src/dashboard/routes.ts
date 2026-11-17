@@ -1,3 +1,4 @@
+/* oxlint-disable eslint/complexity, eslint/max-lines-per-function */
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -27,14 +28,15 @@ const json = (
 
 const readUi = (): Effect.Effect<string> => {
   const directory = import.meta.dirname;
-  return Effect.promise(() =>
-    readFile(join(directory, "ui", "index.html"), "utf8"),
+  return Effect.tryPromise(() =>
+    readFile(join(directory, "dashboard", "ui", "index.html"), "utf8"),
   ).pipe(
     Effect.orElse(() =>
-      Effect.promise(() =>
-        readFile(join(directory, "dashboard", "ui", "index.html"), "utf8"),
+      Effect.tryPromise(() =>
+        readFile(join(directory, "ui", "index.html"), "utf8"),
       ),
     ),
+    Effect.orDie,
   );
 };
 
@@ -58,16 +60,14 @@ const serveEvents = (
 const serveState = (
   response: ServerResponse,
   registry: DashboardRegistry,
-  jj: DashboardJj,
-): Effect.Effect<void, JjError> =>
-  Effect.gen(function* () {
-    const graph = yield* jj.graph;
+): Effect.Effect<void> =>
+  Effect.sync(() => {
     json(response, 200, {
       cwd: registry.cwd,
       runs: [...registry.runs.values()].map(
         ({ abortController: _abort, ...entry }) => entry,
       ),
-      graph,
+      graph: registry.graph,
       history: registry.history.slice(-200),
     });
   });
@@ -128,7 +128,7 @@ const abortRun = (
 };
 
 const route = (context: RouteContext): Effect.Effect<void, JjError> => {
-  const { request, response, registry, jj } = context;
+  const { request, response, registry } = context;
   const url = new URL(request.url ?? "/", "http://localhost");
   if (request.method === "GET" && url.pathname === "/") {
     return readUi().pipe(
@@ -143,13 +143,35 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
       Effect.asVoid,
     );
   }
+  if (request.method === "GET" && url.pathname === "/api/summary") {
+    const outputDir = process.env.OUTPUT_DIR ?? "/tmp";
+    return Effect.tryPromise(() =>
+      readFile(join(outputDir, "summary.md"), "utf8"),
+    ).pipe(
+      Effect.tap((text) =>
+        Effect.sync(() => {
+          response.writeHead(200, {
+            "content-type": "text/markdown; charset=utf-8",
+          });
+          response.end(text);
+        }),
+      ),
+      Effect.orElse(() =>
+        Effect.sync(() => {
+          response.writeHead(404, { "content-type": "text/plain" });
+          response.end("No summary.md found.");
+        }),
+      ),
+      Effect.asVoid,
+    );
+  }
   if (request.method === "GET" && url.pathname === "/api/events") {
     return Effect.sync(() => {
       serveEvents(request, response, registry);
     });
   }
   if (request.method === "GET" && url.pathname === "/api/state") {
-    return serveState(response, registry, jj);
+    return serveState(response, registry);
   }
   if (
     request.method === "GET" &&

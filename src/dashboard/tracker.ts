@@ -1,3 +1,4 @@
+/* oxlint-disable eslint/max-lines-per-function */
 import { randomUUID } from "node:crypto";
 import type { RunOptions, RunResult } from "../run.js";
 import type { JjCommandRunnerOption } from "../JjWorkspaceManager.js";
@@ -12,6 +13,7 @@ interface TrackContext {
   readonly defaultJjCommandRunner?: JjCommandRunnerOption;
   readonly updateJj: (entry: DashboardRun) => Promise<void>;
   readonly forkJjUpdate: (entry: DashboardRun) => void;
+  readonly refreshGraph: () => Promise<void>;
 }
 
 const onIteration = (
@@ -34,7 +36,9 @@ const onIteration = (
   });
   if (event.type === "iteration_completed") {
     if (event.changes === undefined) {
-      ctx.forkJjUpdate(entry);
+      if ((entry.vcs ?? "git") === "jj") {
+        ctx.forkJjUpdate(entry);
+      }
     } else {
       registry.publish({
         type: "jj_updated",
@@ -97,21 +101,44 @@ const finishRun = (
       changes: entry.latestChanges,
       timestamp: now(),
     });
-  }
-  const update =
-    result.changes !== undefined && result.changes.length > 0
-      ? Promise.resolve()
-      : ctx.updateJj(entry);
-  return update.then(() => {
-    entry.status = "completed";
+  } else if ((entry.vcs ?? "git") === "git" && result.commits.length > 0) {
+    entry.latestChanges = result.commits.map((commit) => ({
+      changeId: commit.sha,
+      commitId: commit.sha,
+      description: "",
+      empty: false,
+      conflict: false,
+      diffStat: "",
+    }));
     registry.publish({
-      type: "run_completed",
+      type: "jj_updated",
       runId: entry.runId,
       workspaceName: entry.workspaceName,
+      changes: entry.latestChanges,
       timestamp: now(),
     });
-    return result;
-  });
+  }
+  let update: Promise<void>;
+  if (result.changes !== undefined && result.changes.length > 0) {
+    update = Promise.resolve();
+  } else if ((entry.vcs ?? "git") === "jj") {
+    update = ctx.updateJj(entry);
+  } else {
+    update = Promise.resolve();
+  }
+  return update
+    .then(() => ctx.refreshGraph())
+    .then(() => {
+      entry.status = "completed";
+      entry.finishedAt = now();
+      registry.publish({
+        type: "run_completed",
+        runId: entry.runId,
+        workspaceName: entry.workspaceName,
+        timestamp: entry.finishedAt,
+      });
+      return result;
+    });
 };
 
 const beginRun = (
@@ -140,12 +167,13 @@ const failRun = (
   error: unknown,
 ): never => {
   entry.status = entry.abortController.signal.aborted ? "aborted" : "failed";
+  entry.finishedAt = now();
   registry.publish({
     type: "run_failed",
     runId: entry.runId,
     workspaceName: entry.workspaceName,
     error: String(error),
-    timestamp: now(),
+    timestamp: entry.finishedAt,
   });
   throw error;
 };
@@ -156,6 +184,7 @@ export const createTracker =
     readonly runTask: (options: RunOptions) => Promise<RunResult>;
     readonly updateJj: (entry: DashboardRun) => Promise<void>;
     readonly forkJjUpdate: (entry: DashboardRun) => void;
+    readonly refreshGraph: () => Promise<void>;
     readonly defaultJjCommandRunner?: JjCommandRunnerOption;
   }): ((options: RunOptions, label?: string) => Promise<RunResult>) =>
   (options, label = options.name ?? "Agent") => {
@@ -164,9 +193,12 @@ export const createTracker =
       runTask,
       updateJj,
       forkJjUpdate,
+      refreshGraph,
       defaultJjCommandRunner,
     } = request;
-    const entry = makeRun(randomUUID(), label);
+    const entry = makeRun(randomUUID(), label, {
+      vcs: options.vcs ?? "git",
+    });
     beginRun(entry, options, registry);
     const ctx: TrackContext = {
       registry,
@@ -175,6 +207,7 @@ export const createTracker =
       defaultJjCommandRunner,
       updateJj,
       forkJjUpdate,
+      refreshGraph,
     };
     return runTask(trackedOptions(ctx))
       .then((result) => finishRun(ctx, result))

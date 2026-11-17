@@ -55,6 +55,8 @@ All per-repo sandbox configuration lives in `.sandcastle/`. Run `sandcastle init
 
 Select a template during `sandcastle init` when prompted, or re-run init in a fresh repo to try a different one.
 
+Both parallel planners support selecting Git (default) or Jujutsu through one typed setting, and include `plan --issues <ids>` and `apply <plan-file>` commands for drafting and creating dependent child tasks.
+
 ## Template arguments
 
 The scaffold templates contain [template arguments](./glossary.md#template-argument), `{{KEY}}` placeholders that init replaces with your choices as it writes the files: for example, `{{ISSUE_TRACKER_TOOLS}}` in the Dockerfile becomes the setup for the issue tracker you chose. They use the same `{{KEY}}` syntax as [prompt arguments](./prompts.md#prompt-arguments-with-key), but init fills them in once, when it writes the file.

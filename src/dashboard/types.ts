@@ -50,12 +50,16 @@ export interface DashboardRun {
   readonly label: string;
   /** jj workspace name, when the run uses an isolated jj workspace. */
   workspaceName?: string;
+  /** VCS used by the run's repository. */
+  vcs?: "git" | "jj";
   /** Current lifecycle state of the run. */
   status: "queued" | "running" | "completed" | "failed" | "aborted";
   /** Most recent agent iteration. */
   iteration: number;
   /** Time the run was registered. */
   readonly startedAt: Date;
+  /** Time the run finished, when terminal. */
+  finishedAt?: Date;
   /** Controller used by the dashboard abort endpoint. */
   readonly abortController: AbortController;
   /** Most recently observed jj changes. */
@@ -95,4 +99,6 @@ export interface DashboardStartOptions {
   readonly cwd: string;
   /** Optional host jj command runner. */
   readonly jjCommandRunner?: JjCommandRunnerOption;
+  /** Override automatic VCS detection for the host repository. */
+  readonly vcs?: "git" | "jj";
 }

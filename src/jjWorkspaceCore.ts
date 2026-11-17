@@ -48,7 +48,11 @@ const decodeRow = (
         workspaceName:
           workspaceName ??
           (workspaces.map((item) => item.name).join(", ") || undefined),
-        bookmark: bookmarks.map((item) => item.name).join(", ") || undefined,
+        bookmark:
+          bookmarks
+            .map((item) => item.name)
+            .filter((name) => name.length > 0)
+            .join(", ") || undefined,
       }),
     ),
     Effect.mapError(

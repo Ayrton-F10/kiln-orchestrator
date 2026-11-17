@@ -2328,7 +2328,7 @@ describe("InitService scaffold", () => {
         );
         expect(main).not.toContain("podman()");
         expect(main).not.toMatch(/\bdocker\b/u);
-        expect(main.match(/podman\(sandboxOptions\)/gu)).toHaveLength(3);
+        expect(main.match(/podman\(sandboxOptions\)/gu)).toHaveLength(5);
         expect(main).toContain('BEADS_DIR: "/home/agent/host-beads"');
       });
 
@@ -2558,7 +2558,7 @@ describe("InitService scaffold", () => {
       );
       expect(mainTs).not.toContain("docker");
       // parallel-planner calls the factory three times
-      expect(mainTs.match(/sandbox: podman\(\)/gu)).toHaveLength(3);
+      expect(mainTs.match(/sandbox: podman\(\)/gu)).toHaveLength(5);
     });
 
     it("selecting docker leaves the main file importing and calling docker", async () => {

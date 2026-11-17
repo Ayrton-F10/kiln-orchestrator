@@ -46,7 +46,18 @@ import type {
   ExecResult,
 } from "./SandboxProvider.js";
 import { execOk } from "./sandboxSetup.js";
+import {
+  metadataOverlays,
+  removeMetadataOverlays,
+} from "./jjMetadataMounts.js";
+import { jjWorkspaceManagerService } from "./JjWorkspaceManager.js";
+import type {
+  JjChangeInfo,
+  JjCommandRunnerOption,
+  JjWorkspace,
+} from "./JjWorkspaceManager.js";
 import { startSandbox } from "./startSandbox.js";
+import type { StartSandboxResult } from "./startSandbox.js";
 import { syncOut } from "./syncOut.js";
 import * as WorktreeManager from "./WorktreeManager.js";
 import { copyToWorktree } from "./CopyToWorktree.js";
@@ -86,6 +97,10 @@ export interface CreateSandboxOptions {
   readonly copyToWorktree?: string[];
   /** Override default timeouts for built-in lifecycle steps. Unset keys keep their defaults. */
   readonly timeouts?: Timeouts;
+  /** Host VCS for this sandbox. Defaults to Git. */
+  readonly vcs?: "jj" | "git";
+  /** Optional host command runner for jj mode. */
+  readonly jjCommandRunner?: JjCommandRunnerOption;
   /** @internal Test-only overrides to bypass the sandbox provider. */
   readonly _test?: {
     readonly buildSandbox?: (sandboxDir: string) => SandboxService;
@@ -165,6 +180,16 @@ export interface SandboxRunResult {
   readonly stdout: string;
   /** List of commits made by the agent during the run. */
   readonly commits: { sha: string }[];
+  /** jj changes produced by this run. */
+  readonly changes?: JjChangeInfo[];
+  /** Unified diff for this run's jj changes. */
+  readonly diff?: string;
+  /** Bookmark created by the jj branch strategy. */
+  readonly bookmark?: string;
+  /** Name of the jj workspace used for this run. */
+  readonly workspaceName?: string;
+  /** Whether a jj change produced by this run contains a conflict. */
+  readonly hasConflicts?: boolean;
   /** Path to the log file, if logging was drained to a file. */
   readonly logFilePath?: string;
   /**
@@ -270,6 +295,25 @@ export interface Sandbox {
    * themselves (matching the contract of `BindMountSandboxHandle.exec`).
    */
   exec(command: string, options?: SandboxExecOptions): Promise<ExecResult>;
+  /** Host VCS for this sandbox. */
+  readonly vcs?: "jj" | "git";
+  /** jj workspace metadata for this sandbox, when `vcs === "jj"`. */
+  readonly workspace?: JjWorkspace;
+  readonly workspaceName?: string;
+  readonly workspacePath?: string;
+  /** Integrate this sandbox's jj changes into the host repository. */
+  integrate: (options?: {
+    readonly mode?: "rebase" | "squash" | "merge";
+    readonly target?: string;
+  }) => Promise<{
+    readonly changes: JjChangeInfo[];
+    readonly hasConflicts: boolean;
+    readonly bookmark?: string;
+  }>;
+  /** Read the jj changes for this sandbox. */
+  getChanges: () => Promise<JjChangeInfo[]>;
+  /** Read a jj diff for this sandbox. */
+  getDiff: (rev?: string) => Promise<string>;
   /** Tear down the sandbox and worktree. */
   close(): Promise<CloseResult>;
   /** Auto teardown via `await using`. */
@@ -322,6 +366,9 @@ interface SandboxHandleContext {
    *  run()/interactive() routes through the lifecycle's merge step and the
    *  worktree's source branch is preserved across calls. */
   readonly branchStrategy?: MergeToHeadBranchStrategy | NamedBranchStrategy;
+  readonly vcs?: "jj" | "git";
+  readonly jjCommandRunner?: JjCommandRunnerOption;
+  readonly jjWorkspace?: JjWorkspace;
 }
 
 /**
@@ -509,6 +556,7 @@ const buildSandboxHandle = (
   ctx: SandboxHandleContext,
   close: () => Promise<CloseResult>,
 ): Sandbox => {
+  const isJj = ctx.vcs === "jj";
   const {
     branch,
     worktreePath,
@@ -531,6 +579,10 @@ const buildSandboxHandle = (
   const sandboxHandle: Sandbox = {
     branch,
     worktreePath,
+    vcs: ctx.vcs,
+    workspace: ctx.jjWorkspace,
+    workspaceName: ctx.jjWorkspace?.name,
+    workspacePath: ctx.jjWorkspace?.path ?? (isJj ? worktreePath : undefined),
     sandboxId:
       providerHandle !== undefined && "sandboxId" in providerHandle
         ? providerHandle.sandboxId
@@ -603,8 +655,18 @@ const buildSandboxHandle = (
             const orchestrateResult = yield* orchestrate({
               hostRepoDir,
               iterations: maxIterations,
-              prompt: resolvedPrompt.text,
-              branch: mergeToHead ? undefined : branch,
+              prompt: isJj
+                ? `${resolvedPrompt.text}\n\nSandcastle manages Jujutsu workspaces on the host. Edit files in this workspace; do not run git or jj commands.`
+                : resolvedPrompt.text,
+              branch: (() => {
+                if (isJj) {
+                  return undefined;
+                }
+                if (mergeToHead) {
+                  return undefined;
+                }
+                return branch;
+              })(),
               provider,
               completionSignal: runOptions.completionSignal,
               idleTimeoutSeconds: runOptions.idleTimeoutSeconds,
@@ -615,7 +677,10 @@ const buildSandboxHandle = (
               signal: runOptions.signal,
               skipPromptExpansion: resolvedPrompt.isInline,
               timeouts,
-              keepSourceBranch: mergeToHead,
+              keepSourceBranch: isJj ? true : mergeToHead,
+              vcs: isJj ? "jj" : undefined,
+              jjCommandRunner: isJj ? ctx.jjCommandRunner : undefined,
+              branchStrategy: isJj ? { type: "head" } : ctx.branchStrategy,
             });
 
             const completion = buildCompletionMessage(
@@ -639,12 +704,29 @@ const buildSandboxHandle = (
         throw error;
       }
 
+      let runDiff: string | undefined;
+      if (isJj) {
+        try {
+          const wsPath = ctx.jjWorkspace?.path ?? ctx.worktreePath;
+          runDiff = await Effect.runPromise(
+            jjWorkspaceManagerService(ctx.jjCommandRunner).getDiff("@", wsPath),
+          );
+        } catch {
+          runDiff = undefined;
+        }
+      }
+
       return withResumeAndFork(
         {
           iterations: result.iterations,
           completionSignal: result.completionSignal,
           stdout: result.stdout,
           commits: result.commits,
+          changes: result.changes,
+          diff: runDiff,
+          bookmark: result.bookmark,
+          workspaceName: result.workspaceName,
+          hasConflicts: result.hasConflicts,
           logFilePath:
             resolvedLogging.type === "file" ? resolvedLogging.path : undefined,
         },
@@ -762,6 +844,59 @@ const buildSandboxHandle = (
     },
 
     close: async (): Promise<CloseResult> => close(),
+
+    integrate: async (integrateOptions) => {
+      if (!isJj || !ctx.jjWorkspace) {
+        throw new Error("integrate() is only available for jj sandboxes");
+      }
+      const manager = jjWorkspaceManagerService(ctx.jjCommandRunner);
+      const result = await Effect.runPromise(
+        manager.integrate(ctx.hostRepoDir, ctx.jjWorkspace, {
+          mode: integrateOptions?.mode ?? "rebase",
+          target: integrateOptions?.target,
+        }),
+      );
+      if (!result.hasConflicts) {
+        try {
+          await Effect.runPromise(
+            manager.forgetWorkspace(ctx.hostRepoDir, ctx.jjWorkspace),
+          );
+        } catch {
+          // best effort
+        }
+      }
+      const changes =
+        result.sourceChange === undefined
+          ? [result.change]
+          : [result.sourceChange, result.change];
+      return {
+        changes,
+        hasConflicts: result.hasConflicts,
+        bookmark: result.change.bookmark,
+      };
+    },
+
+    getChanges: async () => {
+      if (!isJj) {
+        return [];
+      }
+      const manager = jjWorkspaceManagerService(ctx.jjCommandRunner);
+      const path = ctx.jjWorkspace?.path ?? ctx.worktreePath;
+      return Effect.runPromise(
+        manager.getChanges("@", path, {
+          workspaceName: ctx.jjWorkspace?.name,
+        }),
+      );
+    },
+
+    getDiff: async (rev = "@") => {
+      if (!isJj) {
+        return "";
+      }
+      const manager = jjWorkspaceManagerService(ctx.jjCommandRunner);
+      const path = ctx.jjWorkspace?.path ?? ctx.worktreePath;
+      return Effect.runPromise(manager.getDiff(rev, path));
+    },
 
     [Symbol.asyncDispose]: async (): Promise<void> => {
       await sandboxHandle.close();
@@ -1221,6 +1356,177 @@ const closeSandboxAndWorktree = (target: {
     return { preservedWorktreePath: undefined };
   });
 
+const createJjSandbox = async (
+  options: CreateSandboxOptions,
+): Promise<Sandbox> => {
+  validateTimeoutOptions(options);
+  if (options.sandbox.tag === "isolated") {
+    throw new Error(
+      "jj sandboxes require a bind-mount or no-sandbox provider; isolated providers do not have a jj sync path yet",
+    );
+  }
+
+  const hostRepoDir = await Effect.runPromise(
+    resolveCwd(options.cwd).pipe(Effect.provide(NodeContext.layer)),
+  );
+  const { jjCommandRunner } = options;
+  const manager = jjWorkspaceManagerService(jjCommandRunner);
+
+  const workspace = await Effect.runPromise(
+    manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
+  );
+
+  const mountsToClean: MountEntry[] = [];
+  let providerHandle:
+    | BindMountSandboxHandle
+    | IsolatedSandboxHandle
+    | NoSandboxHandle
+    | undefined;
+  let sandbox: SandboxService;
+  let sandboxRepoDir = workspace.path;
+  let overlayDir: string | undefined;
+
+  try {
+    // Copy files into workspace if requested (bind-mount/no-sandbox only).
+    if (options.copyToWorktree && options.copyToWorktree.length > 0) {
+      await Effect.runPromise(
+        copyToWorktree(
+          options.copyToWorktree,
+          hostRepoDir,
+          workspace.path,
+          options.timeouts?.copyToWorktreeMs,
+        ),
+      );
+    }
+
+    // Host onWorktreeReady hooks.
+    const onWorktreeReady = options.hooks?.host?.onWorktreeReady;
+    if (onWorktreeReady !== undefined && onWorktreeReady.length > 0) {
+      await Effect.runPromise(runHostHooks(onWorktreeReady, workspace.path));
+    }
+
+    const resolvedEnv = await Effect.runPromise(
+      resolveEnv(hostRepoDir).pipe(Effect.provide(NodeContext.layer)),
+    );
+    const env = mergeProviderEnv({
+      resolvedEnv,
+      agentProviderEnv: {},
+      sandboxProviderEnv: options.sandbox.env,
+    });
+
+    let startResult: StartSandboxResult;
+    if (options.sandbox.tag === "bind-mount") {
+      const overlay = await Effect.runPromise(metadataOverlays(workspace.path));
+      overlayDir = overlay.dir;
+      startResult = await Effect.runPromise(
+        startSandbox({
+          provider: options.sandbox,
+          hostRepoDir,
+          env,
+          worktreeOrRepoPath: workspace.path,
+          gitMounts: overlay.mounts,
+          protectGit: false,
+          repoDir: SANDBOX_REPO_DIR,
+        }),
+      );
+    } else {
+      startResult = await Effect.runPromise(
+        startSandbox({
+          provider: options.sandbox,
+          hostRepoDir,
+          env,
+          worktreeOrRepoPath: workspace.path,
+        }),
+      );
+    }
+    const {
+      handle: startedHandle,
+      sandbox: startedSandbox,
+      worktreePath: startedPath,
+    } = startResult;
+    providerHandle = startedHandle;
+    sandbox = startedSandbox;
+    sandboxRepoDir = startedPath;
+
+    // Run onSandboxReady hooks.
+    await Effect.runPromise(
+      runOnSandboxReadyHooks({
+        sandbox,
+        sandboxRepoDir,
+        worktreePath: workspace.path,
+        hooks: options.hooks,
+      }).pipe(
+        Effect.onError(() =>
+          tearDownStartedSandbox(providerHandle, mountsToClean),
+        ),
+      ),
+    );
+  } catch (error) {
+    if (providerHandle !== undefined) {
+      try {
+        await providerHandle.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (overlayDir !== undefined) {
+      try {
+        await Effect.runPromise(removeMetadataOverlays(overlayDir));
+      } catch {
+        // ignore
+      }
+    }
+    throw error;
+  }
+
+  const unregisterShutdown = registerShutdown(() => {
+    process.stderr.write(`\nWorktree preserved at ${workspace.path}\n`);
+  });
+
+  let closed = false;
+  const doClose = async (): Promise<CloseResult> => {
+    if (closed) {
+      return { preservedWorktreePath: undefined };
+    }
+    closed = true;
+    if (providerHandle !== undefined) {
+      try {
+        await providerHandle.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (overlayDir !== undefined) {
+      try {
+        await Effect.runPromise(removeMetadataOverlays(overlayDir));
+      } catch {
+        // ignore
+      }
+    }
+    // Preserve the workspace on close (do not integrate/forget).
+    return { preservedWorktreePath: workspace.path };
+  };
+
+  const ctx: SandboxHandleContext = {
+    branch: options.branch,
+    worktreePath: workspace.path,
+    hostRepoDir,
+    sandboxRepoDir,
+    sandbox,
+    ...providerHandleFields(options.sandbox, providerHandle, workspace.path),
+    applyToHost: () => Effect.void,
+    timeouts: options.timeouts,
+    vcs: "jj",
+    jjCommandRunner,
+    jjWorkspace: workspace,
+  };
+
+  return buildSandboxHandle(ctx, async () => {
+    unregisterShutdown();
+    return doClose();
+  });
+};
+
 /**
  * Eagerly creates a git worktree on the provided explicit branch and starts
  * a sandbox with the worktree bind-mounted. Returns a Sandbox handle that
@@ -1229,6 +1535,9 @@ const closeSandboxAndWorktree = (target: {
 export const createSandbox = async (
   options: CreateSandboxOptions,
 ): Promise<Sandbox> => {
+  if (options.vcs === "jj") {
+    return createJjSandbox(options);
+  }
   const { branch } = options;
   validateTimeoutOptions(options);
   // Temp dirs behind the git mounts, removed once the sandbox is closed.

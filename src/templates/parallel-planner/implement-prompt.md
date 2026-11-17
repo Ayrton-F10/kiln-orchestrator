@@ -6,7 +6,8 @@ Pull in the issue using `{{VIEW_TASK_COMMAND}}`. If it has a parent PRD, pull th
 
 Only work on the issue specified.
 
-Work on branch {{BRANCH}}. Make commits and run tests.
+If the repository uses Git, work on branch {{BRANCH}}, make commits, and run tests.
+If the repository uses Jujutsu, edit files only in this workspace; Sandcastle manages history and integration, so do not run git or jj commands.
 
 # CONTEXT
 
@@ -14,7 +15,7 @@ Here are the last 10 commits:
 
 <recent-commits>
 
-!`git log -n 10 --format="%H%n%ad%n%B---" --date=short`
+!`git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git log -n 10 --format="%H%n%ad%n%B---" --date=short || echo "(Jujutsu mode: host supplies history; no git log)"`
 
 </recent-commits>
 
@@ -39,7 +40,7 @@ Before committing, run `npm run typecheck` and `npm run test` to ensure the test
 
 # COMMIT
 
-Make a git commit. The commit message must:
+If the repository uses Git, make a git commit. The commit message must:
 
 1. Start with `RALPH:` prefix
 2. Include task completed + PRD reference
@@ -48,6 +49,8 @@ Make a git commit. The commit message must:
 5. Blockers or notes for next iteration
 
 Keep it concise.
+
+If the repository uses Jujutsu, do not commit; leave changes for host integration.
 
 # THE ISSUE
 
