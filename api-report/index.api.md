@@ -184,7 +184,16 @@ export interface CopilotOptions {
 export const createBindMountSandboxProvider: (config: BindMountSandboxProviderConfig) => BindMountSandboxProvider;
 
 // @public
+export const createGitHubIssueTracker: (token?: string) => IssueTracker;
+
+// @public
 export const createIsolatedSandboxProvider: (config: IsolatedSandboxProviderConfig) => IsolatedSandboxProvider;
+
+// @public
+export const createIssueTracker: () => IssueTracker;
+
+// @public
+export const createMockIssueTracker: () => IssueTracker;
 
 // @public
 export const createSandbox: (options: CreateSandboxOptions) => Promise<Sandbox>;
@@ -196,8 +205,10 @@ export interface CreateSandboxOptions {
     readonly copyToWorktree?: string[];
     readonly cwd?: string;
     readonly hooks?: SandboxHooks;
+    readonly jjCommandRunner?: JjCommandRunnerOption;
     readonly sandbox: SandboxProvider;
     readonly timeouts?: Timeouts;
+    readonly vcs?: "jj" | "git";
 }
 
 // @public
@@ -263,12 +274,16 @@ export type DashboardEvent = {
 export interface DashboardRun {
     readonly abortController: AbortController;
     readonly events: AgentStreamEvent[];
+    finishedAt?: Date;
+    issue?: Issue;
+    issueRef?: string;
     iteration: number;
     readonly label: string;
     latestChanges: JjChangeInfo[];
     readonly runId: string;
     readonly startedAt: Date;
     status: "queued" | "running" | "completed" | "failed" | "aborted";
+    vcs?: "git" | "jj";
     workspaceName?: string;
 }
 
@@ -391,6 +406,20 @@ export interface IsolatedSandboxProviderConfig {
     readonly create: (options: IsolatedCreateOptions) => Promise<IsolatedSandboxHandle>;
     readonly env?: Record<string, string>;
     readonly name: string;
+}
+
+// @public
+export interface Issue {
+    readonly body?: string;
+    readonly number: number;
+    readonly state: "open" | "closed";
+    readonly title: string;
+    readonly url: string;
+}
+
+// @public
+export interface IssueTracker {
+    readonly fetchIssue: (ref: string) => Promise<Issue>;
 }
 
 // @public
@@ -544,6 +573,76 @@ export interface OpenCodeOptions {
 }
 
 // @public
+export interface OrchestrateConfig {
+    // (undocumented)
+    readonly agent: string;
+    // (undocumented)
+    readonly agents: number;
+    // (undocumented)
+    readonly issueTracker: string | undefined;
+    // (undocumented)
+    readonly maxIterations: number;
+    // (undocumented)
+    readonly model: string;
+    // (undocumented)
+    readonly port: number | undefined;
+    // (undocumented)
+    readonly sandbox: string;
+    // (undocumented)
+    readonly template: string | undefined;
+    // (undocumented)
+    readonly vcs: "git" | "jj";
+}
+
+// @public
+export interface OrchestrateFileConfig {
+    // (undocumented)
+    readonly agent?: string;
+    // (undocumented)
+    readonly issueTracker?: string;
+    // (undocumented)
+    readonly model?: string;
+    // (undocumented)
+    readonly sandboxProvider?: string;
+    // (undocumented)
+    readonly template?: string;
+}
+
+// @public
+export interface OrchestrateFlags {
+    // (undocumented)
+    readonly agent?: string;
+    // (undocumented)
+    readonly agents?: number;
+    // (undocumented)
+    readonly maxIterations?: number;
+    // (undocumented)
+    readonly model?: string;
+    // (undocumented)
+    readonly port?: number;
+    // (undocumented)
+    readonly sandbox?: string;
+    // (undocumented)
+    readonly vcs?: "git" | "jj";
+}
+
+// @public
+export interface OrchestrateTask {
+    // (undocumented)
+    readonly acceptance: readonly string[];
+    // (undocumented)
+    readonly body: string;
+    // (undocumented)
+    readonly branch: string;
+    // (undocumented)
+    readonly dependsOn: readonly string[];
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly title: string;
+}
+
+// @public
 export const Output: {
     readonly object: <Schema extends StandardSchemaV1>(opts: {
         tag: string;
@@ -596,6 +695,9 @@ export interface PiOptions {
 }
 
 // @public
+export const planOrchestrationWaves: (tasks: readonly OrchestrateTask[], cap: number) => readonly (readonly OrchestrateTask[])[];
+
+// @public
 export interface PrintCommand {
     // (undocumented)
     readonly command: string;
@@ -605,6 +707,13 @@ export interface PrintCommand {
 
 // @public
 export type PromptArgs = Record<string, string | number | boolean>;
+
+// @public
+export const resolveOrchestrateConfig: (params: {
+    readonly flags?: OrchestrateFlags;
+    readonly file?: OrchestrateFileConfig;
+    readonly detectedVcs?: "git" | "jj";
+}) => OrchestrateConfig;
 
 // @public
 export interface ResumeSandboxRunResultOptions {
@@ -644,6 +753,7 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly cwd?: string;
     readonly hooks?: SandboxHooks;
     readonly idleTimeoutSeconds?: number;
+    readonly issueRef?: string;
     readonly jjCommandRunner?: JjCommandRunnerOption;
     readonly jjStrategy?: "rebase" | "squash" | "merge";
     readonly logging?: LoggingOption;
@@ -693,9 +803,25 @@ export interface Sandbox {
     readonly branch: string;
     close(): Promise<CloseResult>;
     exec(command: string, options?: SandboxExecOptions): Promise<ExecResult>;
+    getChanges: () => Promise<JjChangeInfo[]>;
+    getDiff: (rev?: string) => Promise<string>;
+    integrate: (options?: {
+        readonly mode?: "rebase" | "squash" | "merge";
+        readonly target?: string;
+    }) => Promise<{
+        readonly changes: JjChangeInfo[];
+        readonly hasConflicts: boolean;
+        readonly bookmark?: string;
+    }>;
     interactive(options: SandboxInteractiveOptions): Promise<SandboxInteractiveResult>;
     run(options: SandboxRunOptions): Promise<SandboxRunResult>;
     readonly sandboxId?: string;
+    readonly vcs?: "jj" | "git";
+    readonly workspace?: JjWorkspace;
+    // (undocumented)
+    readonly workspaceName?: string;
+    // (undocumented)
+    readonly workspacePath?: string;
     readonly worktreePath: string;
 }
 
@@ -762,15 +888,20 @@ export interface SandboxRunOptions extends ResumeSandboxRunResultOptions {
 
 // @public (undocumented)
 export interface SandboxRunResult {
+    readonly bookmark?: string;
+    readonly changes?: JjChangeInfo[];
     readonly commits: {
         sha: string;
     }[];
     readonly completionSignal?: string;
+    readonly diff?: string;
     readonly fork?: (prompt: string, options?: ResumeSandboxRunResultOptions) => Promise<SandboxRunResult>;
+    readonly hasConflicts?: boolean;
     readonly iterations: IterationResult[];
     readonly logFilePath?: string;
     readonly resume?: (prompt: string, options?: ResumeSandboxRunResultOptions) => Promise<SandboxRunResult>;
     readonly stdout: string;
+    readonly workspaceName?: string;
 }
 
 // @public
@@ -837,6 +968,9 @@ export const transferClaudeSession: (jsonl: string, fromCwd: string, toCwd: stri
 
 // @public
 export const transferCodexSession: (jsonl: string, fromCwd: string, toCwd: string) => string;
+
+// @public
+export const withCache: (tracker: IssueTracker) => IssueTracker;
 
 // @public (undocumented)
 export interface Worktree {

@@ -18,6 +18,21 @@ See [Init](./init.md) for what [init](./glossary.md#init) asks, checks and write
 | `--build-image`           | No       | Asked interactively          | `true` / `false` — whether to build the sandbox image now (ignored with `--issue-tracker custom` or a native provider) |
 | `--install-template-deps` | No       | Asked interactively          | `true` / `false` — whether to install template [host](./glossary.md#host) deps (e.g. `zod` for the planner templates)  |
 
+## `sandcastle orchestrate <task-file.md>`
+
+Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, integrates the finished work, and keeps a live dashboard open until Ctrl+C. Flags win over `.sandcastle/config.json` (written by [init](./glossary.md#init)), which wins over the defaults: OpenCode and Bubblewrap. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard.
+
+| Option             | Required | Default                       | Description                                                        |
+| ------------------ | -------- | ----------------------------- | ------------------------------------------------------------------ |
+| `task-file.md`     | Yes      | —                             | Markdown document describing the work to orchestrate               |
+| `--agents`         | No       | `4`                           | Maximum number of concurrent [agents](./glossary.md#agent)         |
+| `--agent`          | No       | `opencode`                    | [Agent](./glossary.md#agent) to use for every phase                 |
+| `--model`          | No       | Agent's default model         | Model id for the chosen agent                                      |
+| `--sandbox`        | No       | `bwrap`                       | [Sandbox provider](./glossary.md#sandbox-provider) for each phase  |
+| `--vcs`            | No       | Auto-detected (`jj` or `git`) | Version control system for the repo                                |
+| `--port`           | No       | Next free port                | Dashboard port                                                     |
+| `--max-iterations` | No       | `10`                          | Maximum agent loops per deliverable before the reviewer checks it  |
+
 ## `sandcastle docker build-image`
 
 Rebuilds the Docker image from an existing `.sandcastle/` directory. Use this after modifying the Dockerfile. On Linux/macOS, the build automatically passes `--build-arg AGENT_UID=$(id -u)` and `AGENT_GID=$(id -g)` so the image's `agent` user matches the host UID — this prevents permission errors on image-built files without runtime chown.

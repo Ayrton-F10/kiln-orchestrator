@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { resolveOrchestrateConfig } from "@ai-hero/sandcastle";
+
+const DEFAULTS = {
+  agents: 4,
+  agent: "opencode",
+  model: "opencode/big-pickle",
+  sandbox: "bwrap",
+  vcs: "git",
+  maxIterations: 10,
+};
+
+describe("resolveOrchestrateConfig", () => {
+  it("uses opencode, bwrap, git and four agents when nothing is configured", () => {
+    expect(resolveOrchestrateConfig({})).toStrictEqual({
+      ...DEFAULTS,
+      issueTracker: undefined,
+      template: undefined,
+      port: undefined,
+    });
+  });
+
+  it("reads settings from .sandcastle/config.json", () => {
+    const config = resolveOrchestrateConfig({
+      file: {
+        agent: "claude-code",
+        model: "claude-opus-4-8",
+        sandboxProvider: "docker",
+        issueTracker: "github-issues",
+        template: "parallel-planner-with-review",
+      },
+      detectedVcs: "jj",
+    });
+
+    expect(config).toStrictEqual({
+      agents: 4,
+      agent: "claude-code",
+      model: "claude-opus-4-8",
+      sandbox: "docker",
+      issueTracker: "github-issues",
+      template: "parallel-planner-with-review",
+      vcs: "jj",
+      port: undefined,
+      maxIterations: 10,
+    });
+  });
+
+  it("lets flags override the file and the detected VCS", () => {
+    const config = resolveOrchestrateConfig({
+      flags: {
+        agents: 2,
+        agent: "opencode",
+        model: "custom-model",
+        sandbox: "no-sandbox",
+        vcs: "git",
+        port: 3000,
+        maxIterations: 3,
+      },
+      file: {
+        agent: "claude-code",
+        model: "claude-opus-4-8",
+        sandboxProvider: "docker",
+      },
+      detectedVcs: "jj",
+    });
+
+    expect(config).toStrictEqual({
+      agents: 2,
+      agent: "opencode",
+      model: "custom-model",
+      sandbox: "no-sandbox",
+      issueTracker: undefined,
+      template: undefined,
+      vcs: "git",
+      port: 3000,
+      maxIterations: 3,
+    });
+  });
+
+  it("drops the file's model when --agent selects a different agent", () => {
+    const config = resolveOrchestrateConfig({
+      flags: { agent: "opencode" },
+      file: { agent: "claude-code", model: "claude-opus-4-8" },
+    });
+
+    expect(config.agent).toBe("opencode");
+    expect(config.model).toBe("opencode/big-pickle");
+  });
+
+  it("uses a file model that has no file agent", () => {
+    const config = resolveOrchestrateConfig({
+      file: { model: "custom-model" },
+    });
+
+    expect(config.agent).toBe("opencode");
+    expect(config.model).toBe("custom-model");
+  });
+
+  it("clamps concurrency and iteration counts to at least one", () => {
+    const config = resolveOrchestrateConfig({
+      flags: { agents: 0, maxIterations: -5 },
+    });
+
+    expect(config.agents).toBe(1);
+    expect(config.maxIterations).toBe(1);
+  });
+});

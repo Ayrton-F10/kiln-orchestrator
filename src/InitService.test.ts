@@ -181,14 +181,20 @@ describe("InitService scaffold", () => {
     expect(envExample).not.toContain("GH_TOKEN=");
   });
 
-  it("does not scaffold config.json for blank template", async () => {
+  it("scaffolds config.json with the selected setup for every template", async () => {
     const dir = await makeDir();
     await runScaffold(dir);
 
-    const { access } = await import("node:fs/promises");
-    await expect(
-      access(join(dir, ".sandcastle", "config.json")),
-    ).rejects.toThrow();
+    const config = JSON.parse(
+      await readFile(join(dir, ".sandcastle", "config.json"), "utf8"),
+    );
+    expect(config).toStrictEqual({
+      agent: "claude-code",
+      model: "claude-opus-4-8",
+      sandboxProvider: "docker",
+      issueTracker: "github-issues",
+      template: "blank",
+    });
   });
 
   it("errors if .sandcastle/ already exists", async () => {

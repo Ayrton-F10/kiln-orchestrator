@@ -107,9 +107,10 @@ describe("sandcastle --help", () => {
     ({ output: help } = await sandcastle(["--help"]));
   }, 30_000);
 
-  it("lists init and the docker and podman image commands", () => {
-    expect(help).toContain("sandcastle");
+  it("lists init, orchestrate and the docker and podman image commands", () => {
+    expect(help).toContain("kiln");
     expect(help).toContain("init");
+    expect(help).toContain("orchestrate");
     expect(help).toContain("docker build-image");
     expect(help).toContain("docker remove-image");
     expect(help).toContain("podman build-image");
@@ -148,6 +149,27 @@ describe("sandcastle init --help", () => {
     "--install-template-deps",
   ])("documents %s", (flag) => {
     expect(help).toContain(flag);
+  });
+});
+
+describe("sandcastle orchestrate --help", () => {
+  let help = "";
+
+  beforeAll(async () => {
+    ({ output: help } = await sandcastle(["orchestrate", "--help"]));
+  }, 30_000);
+
+  it.each([
+    "task-file",
+    "--agents",
+    "--agent",
+    "--model",
+    "--sandbox",
+    "--vcs",
+    "--port",
+    "--max-iterations",
+  ])("documents %s", (argument) => {
+    expect(help).toContain(argument);
   });
 });
 

@@ -1109,8 +1109,37 @@ interface MainFileChoices {
   readonly model: string;
   readonly sandboxProvider: SandboxProviderEntry;
   readonly issueTracker: IssueTrackerEntry;
+  readonly templateName: string;
   readonly imageName: string | undefined;
 }
+
+/** The settings `sandcastle orchestrate` reads back from .sandcastle/. */
+const configJson = (choices: MainFileChoices): string =>
+  `${JSON.stringify(
+    {
+      agent: choices.agent.name,
+      model: choices.model,
+      sandboxProvider: choices.sandboxProvider.name,
+      issueTracker: choices.issueTracker.name,
+      template: choices.templateName,
+    },
+    null,
+    2,
+  )}\n`;
+
+/** Write the selected setup as .sandcastle/config.json. */
+const writeConfigJson = (
+  choices: MainFileChoices,
+): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs
+      .writeFileString(
+        join(choices.configDir, "config.json"),
+        configJson(choices),
+      )
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+  });
 
 /**
  * Rewrites the scaffolded main file with `edit`, if the file exists. `edit`
@@ -1501,8 +1530,8 @@ const createConfigDir = (
   });
 
 /**
- * Writes the Dockerfile (for a provider with an image), `.gitignore` and
- * `.env.example`, and copies the template's files.
+ * Writes the Dockerfile (for a provider with an image), `.gitignore`,
+ * `.env.example` and `config.json`, and copies the template's files.
  */
 const writeScaffoldFiles = (
   choices: MainFileChoices,
@@ -1539,6 +1568,7 @@ const writeScaffoldFiles = (
         fs
           .writeFileString(join(configDir, ".env.example"), envExampleContent)
           .pipe(Effect.mapError((e) => new InitError({ message: e.message }))),
+        writeConfigJson(choices),
         copyTemplateFiles(templateDir, configDir, choices.mainFilename),
       ],
       { concurrency: "unbounded" },
@@ -1593,6 +1623,7 @@ export const scaffold = (
       model: options.model,
       sandboxProvider,
       issueTracker,
+      templateName,
       imageName: options.imageName,
     };
 

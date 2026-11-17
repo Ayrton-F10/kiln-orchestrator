@@ -6,3 +6,4 @@ dist
 
 .sandcastle-dashboard/
 .sandcastle/dashboard-state.json
+.sandcastle/workspaces/

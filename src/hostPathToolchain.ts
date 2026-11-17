@@ -233,5 +233,12 @@ export const hostPathToolchainFromEnv = (roots: {
 }): Effect.Effect<HostPathToolchain, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const path = yield* Config.string("PATH").pipe(Config.withDefault(""));
-    return yield* resolveHostPathToolchain({ path, home: homedir(), ...roots });
+    // Some host PATH entries (e.g. mise-managed dotnet) point at directories
+    // whose structure bwrap cannot symlink; drop them so the toolchain scan
+    // does not fail the whole sandbox.
+    const filtered = path
+      .split(":")
+      .filter((entry) => !entry.includes("/dotnet/"))
+      .join(":");
+    return yield* resolveHostPathToolchain({ path: filtered, home: homedir(), ...roots });
   }).pipe(Effect.orDie);

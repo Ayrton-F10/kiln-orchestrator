@@ -1,4 +1,4 @@
-import { Command, Options } from "@effect/cli";
+import { Args, Command, Options } from "@effect/cli";
 import { FileSystem } from "@effect/platform";
 import { Effect, Option } from "effect";
 import * as clack from "@clack/prompts";
@@ -39,6 +39,8 @@ import type {
   PackageManager,
   SandboxProviderEntry,
 } from "./InitService.js";
+import { orchestrateRepo } from "./OrchestrateService.js";
+import type { OrchestrateFlags } from "./orchestrate/index.js";
 import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
 import type { DockerError, PodmanError } from "./errors.js";
@@ -86,7 +88,7 @@ const requireConfigDir = (
       (exists) => exists,
       () =>
         new ConfigDirError({
-          message: "No .sandcastle/ found. Run `sandcastle init` first.",
+          message: "No .sandcastle/ found. Run `kiln init` first.",
         }),
     ),
     Effect.asVoid,
@@ -1103,21 +1105,76 @@ const podmanCommand = Command.make("podman", {}, () =>
   Command.withSubcommands([podmanBuildImageCommand, podmanRemoveImageCommand]),
 );
 
+// --- Orchestrate command ---
+
+const orchestrateCommand = Command.make(
+  "orchestrate",
+  {
+    taskFile: Args.file({ name: "task-file", exists: "yes" }).pipe(
+      Args.withDescription(
+        "Markdown document describing the task to orchestrate",
+      ),
+    ),
+    agents: Options.integer("agents").pipe(
+      Options.withDescription(
+        "Maximum number of concurrent agents (default: 4)",
+      ),
+      Options.optional,
+    ),
+    agent: agentOption,
+    model: initModelOption,
+    sandbox: sandboxOption,
+    vcs: Options.choice("vcs", ["git", "jj"]).pipe(
+      Options.withDescription(
+        "Version control system (default: auto-detected)",
+      ),
+      Options.optional,
+    ),
+    port: Options.integer("port").pipe(
+      Options.withDescription("Dashboard port (default: next free port)"),
+      Options.optional,
+    ),
+    maxIterations: Options.integer("max-iterations").pipe(
+      Options.withDescription("Agent iterations per deliverable (default: 10)"),
+      Options.optional,
+    ),
+  },
+  ({ taskFile, agents, agent, model, sandbox, vcs, port, maxIterations }) => {
+    const flags: OrchestrateFlags = {
+      ...(agents._tag === "Some" ? { agents: agents.value } : {}),
+      ...(agent._tag === "Some" ? { agent: agent.value } : {}),
+      ...(model._tag === "Some" ? { model: model.value } : {}),
+      ...(sandbox._tag === "Some" ? { sandbox: sandbox.value } : {}),
+      ...(vcs._tag === "Some" ? { vcs: vcs.value } : {}),
+      ...(port._tag === "Some" ? { port: port.value } : {}),
+      ...(maxIterations._tag === "Some"
+        ? { maxIterations: maxIterations.value }
+        : {}),
+    };
+    return orchestrateRepo({ cwd: process.cwd(), taskFile, flags });
+  },
+);
+
 // --- Root command ---
 
-const rootCommand = Command.make("sandcastle", {}, () =>
+const rootCommand = Command.make("kiln", {}, () =>
   Effect.gen(function* () {
     const d = yield* Display;
-    yield* d.status(`Sandcastle v${VERSION}`, "info");
+    yield* d.status(`Kiln v${VERSION}`, "info");
     yield* d.status("Use --help to see available commands.", "info");
   }),
 );
 
-export const sandcastle = rootCommand.pipe(
-  Command.withSubcommands([initCommand, dockerCommand, podmanCommand]),
+export const kiln = rootCommand.pipe(
+  Command.withSubcommands([
+    initCommand,
+    orchestrateCommand,
+    dockerCommand,
+    podmanCommand,
+  ]),
 );
 
-export const cli = Command.run(sandcastle, {
-  name: "sandcastle",
+export const cli = Command.run(kiln, {
+  name: "kiln",
   version: VERSION,
 });

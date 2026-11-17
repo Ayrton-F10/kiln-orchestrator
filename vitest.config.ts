@@ -81,11 +81,28 @@ export default defineConfig({
           include: [...TOOLING_TESTS],
           // `sandcastle` checks out worktrees under .sandcastle/worktrees/,
           // each a full copy of the repo. Their tests are not ours.
-          exclude: [...configDefaults.exclude, ".sandcastle/worktrees/**"],
+          exclude: [
+            ...configDefaults.exclude,
+            ".sandcastle/worktrees/**",
+            ".sandcastle/workspaces/**",
+          ],
         },
       },
       {
-        test: { name: "legacy", include: ["src/**/*.test.ts"], setupFiles },
+        test: {
+          name: "legacy",
+          include: ["src/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, "src/dashboard/ui/**"],
+          setupFiles,
+        },
+      },
+      {
+        test: {
+          name: "dashboard-ui",
+          environment: "jsdom",
+          setupFiles: ["./src/dashboard/ui/vitest.setup.ts"],
+          include: ["src/dashboard/ui/src/**/*.test.ts"],
+        },
       },
     ],
   },

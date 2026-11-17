@@ -1418,6 +1418,8 @@ export interface OpenCodeOptions {
     readonly hostSessionsDir?: string;
     readonly sandboxExportDir?: string;
   };
+  /** Run opencode with a private server instead of the shared background service. Useful in sandboxes. Default: false. */
+  readonly standalone?: boolean;
 }
 
 /**
@@ -1469,6 +1471,7 @@ export const opencode = (
     const agentFlag = options?.agent
       ? ` --agent ${shellEscape(options.agent)}`
       : "";
+    const standaloneFlag = options?.standalone === true ? " --standalone" : "";
     const permissionsFlag = dangerouslySkipPermissions
       ? " --dangerously-skip-permissions"
       : "";
@@ -1479,7 +1482,7 @@ export const opencode = (
         ? ""
         : ` --session ${shellEscape(resumeSession)}${forkSession === true ? " --fork" : ""}`;
     return {
-      command: `opencode run --format json --model ${shellEscape(model)}${variantFlag}${agentFlag}${permissionsFlag}${sessionFlags} ${shellEscape(prompt)}`,
+      command: `opencode run --format json --model ${shellEscape(model)}${variantFlag}${agentFlag}${permissionsFlag}${standaloneFlag}${sessionFlags} ${shellEscape(prompt)}`,
     };
   },
 

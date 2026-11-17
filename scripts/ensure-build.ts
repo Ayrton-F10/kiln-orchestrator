@@ -28,7 +28,12 @@ const INPUTS = [
 ];
 
 /** What the build writes that the tests and lint need. */
-const OUTPUTS = ["dist/main.js", "dist/index.js", "dist/index.d.ts"];
+const OUTPUTS = [
+  "dist/main.js",
+  "dist/index.js",
+  "dist/index.d.ts",
+  "dist/dashboard/ui/index.html",
+];
 
 /** Newest mtime under `p` (a file or a directory), or 0 if absent. */
 const newestMtime = async (p: string): Promise<number> => {

@@ -22,6 +22,22 @@ export type ShutdownCallback = () => void;
 
 const teardownCallbacks = new Set<ShutdownCallback>();
 let listenersInstalled = false;
+let signalShutdownSuspended = false;
+
+/**
+ * Temporarily stop the shared signal listeners from exiting the process.
+ * Long-lived commands (e.g. the orchestration dashboard) install their own
+ * SIGINT handler and need to finish cleanup before Node exits; while suspended,
+ * teardowns still run on the eventual `exit`. The returned function restores
+ * the previous state.
+ */
+export const suspendSignalShutdown = (): (() => void) => {
+  const previous = signalShutdownSuspended;
+  signalShutdownSuspended = true;
+  return () => {
+    signalShutdownSuspended = previous;
+  };
+};
 
 const runTeardowns = (): void => {
   for (const teardown of teardownCallbacks) {
@@ -38,6 +54,9 @@ const handleExit = (): void => {
 };
 
 const handleSignal = (): void => {
+  if (signalShutdownSuspended) {
+    return;
+  }
   // Detach first so the synchronous "exit" event triggered by process.exit()
   // below does not run the same teardowns a second time.
   detachListeners();

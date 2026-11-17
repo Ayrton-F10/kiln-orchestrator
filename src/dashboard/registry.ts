@@ -55,6 +55,8 @@ const serializeRun = (run: DashboardRun): Record<string, unknown> => ({
   label: run.label,
   workspaceName: run.workspaceName,
   vcs: run.vcs,
+  issueRef: run.issueRef,
+  issue: run.issue,
   status: run.status,
   iteration: run.iteration,
   startedAt: run.startedAt.toISOString(),
@@ -105,6 +107,8 @@ const loadState = (
       if (r.finishedAt) {
         entry.finishedAt = new Date(String(r.finishedAt));
       }
+      entry.issueRef = r.issueRef as string | undefined;
+      entry.issue = r.issue as DashboardRun["issue"];
       entry.latestChanges =
         (r.latestChanges as DashboardRun["latestChanges"]) ?? [];
       const loadedEvents = (r.events as DashboardRun["events"]) ?? [];

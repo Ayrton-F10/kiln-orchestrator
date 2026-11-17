@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import type { Issue } from "./types.js";
 
 /** Pluggable issue tracker adapter contract. */
@@ -47,23 +46,23 @@ export const createMockIssueTracker = (): IssueTracker => ({
 });
 
 /** Parse "owner/repo#123" or a GitHub URL into components. */
-const parseRef = (ref: string): { owner: string; repo: string; number: number } | null => {
+const parseRef = (
+  ref: string,
+): { owner: string; repo: string; number: number } | null => {
   const hashMatch = ref.match(/^([^/]+)\/([^#]+)#(\d+)$/u);
   if (hashMatch !== null) {
     return {
-      owner: hashMatch[1],
-      repo: hashMatch[2],
-      number: Number(hashMatch[3]),
+      owner: hashMatch[1] ?? "",
+      repo: hashMatch[2] ?? "",
+      number: Number(hashMatch[3] ?? 0),
     };
   }
-  const urlMatch = ref.match(
-    /github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/u,
-  );
+  const urlMatch = ref.match(/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/u);
   if (urlMatch !== null) {
     return {
-      owner: urlMatch[1],
-      repo: urlMatch[2],
-      number: Number(urlMatch[3]),
+      owner: urlMatch[1] ?? "",
+      repo: urlMatch[2] ?? "",
+      number: Number(urlMatch[3] ?? 0),
     };
   }
   return null;
@@ -110,13 +109,11 @@ export const createGitHubIssueTracker = (token?: string): IssueTracker => ({
 
 /** Select a tracker based on environment. */
 export const createIssueTracker = (): IssueTracker => {
-  const kind = process.env.ISSUE_TRACKER ?? (process.env.GITHUB_TOKEN ? "github" : "mock");
+  const kind =
+    process.env.ISSUE_TRACKER ?? (process.env.GITHUB_TOKEN ? "github" : "mock");
   const base =
     kind === "github"
       ? createGitHubIssueTracker(process.env.GITHUB_TOKEN)
       : createMockIssueTracker();
   return withCache(base);
 };
-
-// Re-export Effect for potential future use.
-export { Effect };

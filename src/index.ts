@@ -1,4 +1,14 @@
 export { run } from "./run.js";
+export {
+  planOrchestrationWaves,
+  resolveOrchestrateConfig,
+} from "./OrchestrateService.js";
+export type {
+  OrchestrateConfig,
+  OrchestrateFileConfig,
+  OrchestrateFlags,
+  OrchestrateTask,
+} from "./OrchestrateService.js";
 export type {
   RunOptions,
   RunResult,
@@ -39,7 +49,15 @@ export type {
   SandcastleDashboard,
   DashboardEvent,
   DashboardRun,
+  Issue,
 } from "./dashboard/server.js";
+export {
+  createIssueTracker,
+  createGitHubIssueTracker,
+  createMockIssueTracker,
+  withCache,
+} from "./dashboard/issue-tracker.js";
+export type { IssueTracker } from "./dashboard/issue-tracker.js";
 export type {
   JjWorkspace,
   JjChangeInfo,

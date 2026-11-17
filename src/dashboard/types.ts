@@ -90,21 +90,27 @@ export interface DashboardRun {
 export interface SandcastleDashboard {
   /** Local URL serving the dashboard UI and API. */
   readonly url: string;
-  /** Runs currently retained by the dashboard. */
+  /** Runs currently retained by the dashboard (default workspace). */
   readonly runs: Map<string, DashboardRun>;
+  /** Known repository workspaces, keyed by absolute cwd. */
+  readonly workspaces: Map<string, { readonly cwd: string; readonly label: string }>;
   /** Attach an existing run's agent stream to the dashboard. */
   readonly createLoggingBridge: (
     runId: string,
     label: string,
     workspaceName?: string,
   ) => LoggingOption;
-  /** Run an agent while tracking its stream and jj state. */
+  /** Run an agent while tracking its stream and jj state. Resolves the workspace from options.cwd. */
   readonly trackRun: (
     options: RunOptions,
     label?: string,
   ) => Promise<RunResult>;
   /** Publish an externally produced dashboard event. */
   readonly publish: (event: DashboardEvent) => void;
+  /** Register a repository directory as a workspace. */
+  readonly addWorkspace: (cwd: string) => Promise<void>;
+  /** Remove a workspace (the default workspace cannot be removed). Returns true if removed. */
+  readonly removeWorkspace: (cwd: string) => Promise<boolean>;
   /** Close the HTTP server and connected event streams. */
   readonly close: () => Promise<void>;
 }
