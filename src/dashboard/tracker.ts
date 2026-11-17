@@ -5,6 +5,7 @@ import type { JjCommandRunnerOption } from "../JjWorkspaceManager.js";
 import { makeRun, now } from "./registry.js";
 import type { DashboardRegistry } from "./registry.js";
 import type { DashboardRun } from "./types.js";
+import { createIssueTracker } from "./issue-tracker.js";
 
 interface TrackContext {
   readonly registry: DashboardRegistry;
@@ -199,6 +200,17 @@ export const createTracker =
     const entry = makeRun(randomUUID(), label, {
       vcs: options.vcs ?? "git",
     });
+    if (options.issueRef !== undefined) {
+      entry.issueRef = options.issueRef;
+      void createIssueTracker()
+        .fetchIssue(options.issueRef)
+        .then((issue) => {
+          entry.issue = issue;
+        })
+        .catch(() => {
+          // Issue resolution is best-effort.
+        });
+    }
     beginRun(entry, options, registry);
     const ctx: TrackContext = {
       registry,

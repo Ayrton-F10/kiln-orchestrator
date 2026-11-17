@@ -5,6 +5,20 @@ import type {
 } from "../JjWorkspaceManager.js";
 import type { LoggingOption, RunOptions, RunResult } from "../run.js";
 
+/** Resolved issue metadata attached to a dashboard run. */
+export interface Issue {
+  /** Issue number. */
+  readonly number: number;
+  /** Issue title. */
+  readonly title: string;
+  /** Issue body/description. */
+  readonly body?: string;
+  /** Canonical URL. */
+  readonly url: string;
+  /** Issue state. */
+  readonly state: "open" | "closed";
+}
+
 /** An agent stream or lifecycle update published to dashboard subscribers. */
 export type DashboardEvent =
   | {
@@ -52,6 +66,10 @@ export interface DashboardRun {
   workspaceName?: string;
   /** VCS used by the run's repository. */
   vcs?: "git" | "jj";
+  /** Issue reference (e.g. "owner/repo#123" or URL) attached to this run. */
+  issueRef?: string;
+  /** Resolved issue metadata, when an issue tracker is configured. */
+  issue?: Issue;
   /** Current lifecycle state of the run. */
   status: "queued" | "running" | "completed" | "failed" | "aborted";
   /** Most recent agent iteration. */
