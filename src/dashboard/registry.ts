@@ -5,11 +5,17 @@ import { join } from "node:path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LoggingOption } from "../run.js";
 import type { JjChangeInfo } from "../JjWorkspaceManager.js";
-import type { DashboardEvent, DashboardRun } from "./types.js";
+import type {
+  DashboardEvent,
+  DashboardRun,
+  OrchestrationPlan,
+  RunMeta,
+} from "./types.js";
 
 export interface DashboardRegistry {
   readonly cwd: string;
   readonly runs: Map<string, DashboardRun>;
+  readonly plans: Map<string, OrchestrationPlan>;
   readonly clients: Set<ServerResponse>;
   readonly history: DashboardEvent[];
   readonly graph: JjChangeInfo[];
@@ -18,8 +24,14 @@ export interface DashboardRegistry {
   readonly createLoggingBridge: (
     runId: string,
     label: string,
-    workspaceName?: string,
+    meta: RunMeta,
   ) => Extract<LoggingOption, { type: "file" }>;
+  readonly createStandaloneBridge: (
+    runId: string,
+    label: string,
+  ) => Extract<LoggingOption, { type: "file" }>;
+  readonly declarePlan: (plan: OrchestrationPlan) => void;
+  readonly blockTask: (orchestrationId: string, taskKey: string) => void;
 }
 
 export const now = (): Date => DateTime.toDate(DateTime.unsafeNow());
@@ -31,12 +43,14 @@ export const makeRun = (
     abortController?: AbortController;
     workspaceName?: string;
     vcs?: "git" | "jj";
+    meta?: RunMeta;
   } = {},
 ): DashboardRun => ({
   runId,
   label,
   workspaceName: options.workspaceName,
   vcs: options.vcs,
+  meta: options.meta,
   status: "running",
   iteration: 0,
   startedAt: now(),
@@ -57,6 +71,9 @@ const serializeRun = (run: DashboardRun): Record<string, unknown> => ({
   vcs: run.vcs,
   issueRef: run.issueRef,
   issue: run.issue,
+  reportPath: run.reportPath,
+  partial: run.partial,
+  meta: run.meta,
   status: run.status,
   iteration: run.iteration,
   startedAt: run.startedAt.toISOString(),
@@ -70,6 +87,7 @@ const saveState = (registry: DashboardRegistry): void => {
     mkdirSync(join(registry.cwd, STATE_DIR), { recursive: true });
     const data = {
       runs: [...registry.runs.values()].map(serializeRun),
+      plans: [...registry.plans.values()],
       history: registry.history,
       graph: registry.graph,
     };
@@ -83,14 +101,16 @@ const loadState = (
   cwd: string,
 ): {
   runs: DashboardRun[];
+  plans: OrchestrationPlan[];
   history: DashboardEvent[];
   graph: JjChangeInfo[];
 } => {
   try {
     const p = statePath(cwd);
-    if (!existsSync(p)) return { runs: [], history: [], graph: [] };
+    if (!existsSync(p)) return { runs: [], plans: [], history: [], graph: [] };
     const raw = JSON.parse(readFileSync(p, "utf8")) as {
       runs?: Array<Record<string, unknown>>;
+      plans?: OrchestrationPlan[];
       history?: DashboardEvent[];
       graph?: JjChangeInfo[];
     };
@@ -98,6 +118,7 @@ const loadState = (
       const entry = makeRun(String(r.runId), String(r.label), {
         workspaceName: r.workspaceName as string | undefined,
         vcs: r.vcs as "git" | "jj" | undefined,
+        meta: r.meta as RunMeta | undefined,
       });
       entry.status = (r.status as DashboardRun["status"]) ?? "completed";
       entry.iteration = (r.iteration as number) ?? 0;
@@ -109,6 +130,9 @@ const loadState = (
       }
       entry.issueRef = r.issueRef as string | undefined;
       entry.issue = r.issue as DashboardRun["issue"];
+      entry.reportPath = r.reportPath as string | undefined;
+      entry.partial = r.partial as boolean | undefined;
+      entry.error = r.error as string | undefined;
       entry.latestChanges =
         (r.latestChanges as DashboardRun["latestChanges"]) ?? [];
       const loadedEvents = (r.events as DashboardRun["events"]) ?? [];
@@ -116,31 +140,37 @@ const loadState = (
       entry.events.push(...loadedEvents);
       return entry;
     });
-    return { runs, history: raw.history ?? [], graph: raw.graph ?? [] };
+    return {
+      runs,
+      plans: raw.plans ?? [],
+      history: raw.history ?? [],
+      graph: raw.graph ?? [],
+    };
   } catch {
-    return { runs: [], history: [], graph: [] };
+    return { runs: [], plans: [], history: [], graph: [] };
   }
 };
 
 const makeLoggingBridge = (
   registry: DashboardRegistry,
-  request: { runId: string; label: string; workspaceName?: string },
+  request: { runId: string; label: string; meta?: RunMeta },
 ): Extract<LoggingOption, { type: "file" }> => {
-  const { runId, label, workspaceName } = request;
+  const { runId, label, meta } = request;
   try {
     mkdirSync(join(registry.cwd, STATE_DIR, "logs"), { recursive: true });
   } catch {
     // Best-effort.
   }
   if (!registry.runs.has(runId)) {
-    const entry = makeRun(runId, label, { workspaceName });
+    const entry = makeRun(runId, label, { meta });
     registry.runs.set(runId, entry);
     registry.publish({
       type: "run_started",
       runId,
-      workspaceName,
       timestamp: entry.startedAt,
     });
+  } else if (meta !== undefined) {
+    registry.runs.get(runId)!.meta = meta;
   }
   return {
     type: "file",
@@ -157,7 +187,7 @@ const makeLoggingBridge = (
       registry.publish({
         type: "agent",
         runId,
-        workspaceName: entry?.workspaceName ?? workspaceName,
+        workspaceName: entry?.workspaceName,
         event,
         timestamp: event.timestamp,
       });
@@ -168,11 +198,15 @@ const makeLoggingBridge = (
 export const createRegistry = (cwd: string): DashboardRegistry => {
   const {
     runs: loadedRuns,
+    plans: loadedPlans,
     history: loadedHistory,
     graph: loadedGraph,
   } = loadState(cwd);
   const runs = new Map<string, DashboardRun>(
     loadedRuns.map((r) => [r.runId, r]),
+  );
+  const plans = new Map<string, OrchestrationPlan>(
+    loadedPlans.map((plan) => [plan.orchestrationId, plan]),
   );
   const clients = new Set<ServerResponse>();
   const history: DashboardEvent[] = [...loadedHistory];
@@ -206,13 +240,36 @@ export const createRegistry = (cwd: string): DashboardRegistry => {
   const registry: DashboardRegistry = {
     cwd,
     runs,
+    plans,
     clients,
     history,
     graph,
     publish,
     flush,
-    createLoggingBridge: (runId, label, workspaceName) =>
-      makeLoggingBridge(registry, { runId, label, workspaceName }),
+    createLoggingBridge: (runId, label, meta) =>
+      makeLoggingBridge(registry, { runId, label, meta }),
+    createStandaloneBridge: (runId, label) =>
+      makeLoggingBridge(registry, { runId, label }),
+    declarePlan: (plan) => {
+      plans.set(plan.orchestrationId, plan);
+      publish({
+        type: "plan_declared",
+        runId: plan.orchestrationId,
+        timestamp: now(),
+      });
+    },
+    blockTask: (orchestrationId, taskKey) => {
+      const plan = plans.get(orchestrationId);
+      const task = plan?.tasks.find((candidate) => candidate.key === taskKey);
+      if (task === undefined) return;
+      task.blocked = true;
+      publish({
+        type: "task_blocked",
+        runId: `${orchestrationId}:blocked:${taskKey}`,
+        timestamp: now(),
+        error: "A dependency failed.",
+      });
+    },
   };
 
   const flushOnExit = (): void => {

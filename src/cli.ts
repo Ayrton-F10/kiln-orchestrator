@@ -39,12 +39,14 @@ import type {
   PackageManager,
   SandboxProviderEntry,
 } from "./InitService.js";
-import { orchestrateRepo } from "./OrchestrateService.js";
+import { orchestrateRepo, openBrowser } from "./OrchestrateService.js";
 import type { OrchestrateFlags } from "./orchestrate/index.js";
 import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
 import type { DockerError, PodmanError } from "./errors.js";
 import { VERSION } from "./version.js";
+import { startDashboard } from "./run.js";
+import { suspendSignalShutdown } from "./shutdownRegistry.js";
 
 // --- Shared options ---
 
@@ -1107,6 +1109,16 @@ const podmanCommand = Command.make("podman", {}, () =>
 
 // --- Orchestrate command ---
 
+const reviewAgentOption = Options.choice("review-agent", [
+  "builtin",
+  "pr-agent",
+]).pipe(
+  Options.withDescription(
+    "Review engine for orchestration (default: pr-agent)",
+  ),
+  Options.optional,
+);
+
 const orchestrateCommand = Command.make(
   "orchestrate",
   {
@@ -1138,8 +1150,19 @@ const orchestrateCommand = Command.make(
       Options.withDescription("Agent iterations per deliverable (default: 10)"),
       Options.optional,
     ),
+    reviewAgent: reviewAgentOption,
   },
-  ({ taskFile, agents, agent, model, sandbox, vcs, port, maxIterations }) => {
+  ({
+    taskFile,
+    agents,
+    agent,
+    model,
+    sandbox,
+    vcs,
+    port,
+    maxIterations,
+    reviewAgent,
+  }) => {
     const flags: OrchestrateFlags = {
       ...(agents._tag === "Some" ? { agents: agents.value } : {}),
       ...(agent._tag === "Some" ? { agent: agent.value } : {}),
@@ -1150,9 +1173,80 @@ const orchestrateCommand = Command.make(
       ...(maxIterations._tag === "Some"
         ? { maxIterations: maxIterations.value }
         : {}),
+      ...(reviewAgent._tag === "Some"
+        ? { reviewAgent: reviewAgent.value }
+        : {}),
     };
     return orchestrateRepo({ cwd: process.cwd(), taskFile, flags });
   },
+);
+
+// --- Dashboard command ---
+
+const dashboardPortOption = Options.integer("port").pipe(
+  Options.withDescription("Dashboard port (default: next free port)"),
+  Options.optional,
+);
+
+const dashboardVcsOption = Options.choice("vcs", ["git", "jj"]).pipe(
+  Options.withDescription("Version control system (default: auto-detected)"),
+  Options.optional,
+);
+
+const openOption = Options.boolean("open").pipe(
+  Options.withDescription("Open the dashboard in your browser"),
+);
+
+const dashboardCommand = Command.make(
+  "dashboard",
+  {
+    port: dashboardPortOption,
+    vcs: dashboardVcsOption,
+    open: openOption,
+  },
+  ({ port, vcs, open }) =>
+    Effect.gen(function* () {
+      const d = yield* Display;
+      const cwd = process.cwd();
+      const restoreSignalShutdown = suspendSignalShutdown();
+      const dashboard = yield* Effect.tryPromise({
+        try: () =>
+          startDashboard({
+            cwd,
+            ...(port._tag === "Some" ? { port: port.value } : {}),
+            ...(vcs._tag === "Some" ? { vcs: vcs.value } : {}),
+          }),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catchAll((error) =>
+          Effect.gen(function* () {
+            yield* d.status(
+              `Could not start the dashboard: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+              "error",
+            );
+            return yield* Effect.sync(() => process.exit(1));
+          }),
+        ),
+      );
+      yield* d.status(`Dashboard: ${dashboard.url}`, "info");
+      if (open) {
+        yield* openBrowser(dashboard.url);
+      }
+      yield* d.status("Press Ctrl+C to close the dashboard.", "info");
+      yield* Effect.never.pipe(
+        Effect.ensuring(
+          Effect.gen(function* () {
+            yield* Effect.tryPromise({
+              try: () => dashboard.close(),
+              catch: () => undefined,
+            }).pipe(Effect.ignore);
+            yield* Effect.sync(restoreSignalShutdown);
+          }),
+        ),
+      );
+    }),
 );
 
 // --- Root command ---
@@ -1169,6 +1263,7 @@ export const kiln = rootCommand.pipe(
   Command.withSubcommands([
     initCommand,
     orchestrateCommand,
+    dashboardCommand,
     dockerCommand,
     podmanCommand,
   ]),

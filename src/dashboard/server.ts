@@ -129,7 +129,9 @@ export const startDashboardEffect = (
     const runPromise = Runtime.runPromise(runtime);
 
     // Mutable reference filled in once the dashboard object is constructed.
-    const dashboardRef: { current: SandcastleDashboard | undefined } = { current: undefined };
+    const dashboardRef: { current: SandcastleDashboard | undefined } = {
+      current: undefined,
+    };
 
     const server = createServer((request, response) => {
       runFork(
@@ -140,6 +142,8 @@ export const startDashboardEffect = (
           defaultCwd,
           dashboard: dashboardRef.current!,
           runFork,
+          ensureWorkspace: (cwd: string) =>
+            runPromise(getWorkspace(cwd)),
         }),
       );
     });
@@ -150,13 +154,19 @@ export const startDashboardEffect = (
         ? address.port
         : (options.port ?? 0);
 
-    const getWorkspace = (cwd: string): Effect.Effect<DashboardWorkspace, DashboardServerError> => {
+    const getWorkspace = (
+      cwd: string,
+    ): Effect.Effect<DashboardWorkspace, DashboardServerError> => {
       const existing = workspaces.get(cwd);
       if (existing !== undefined) {
         return Effect.succeed(existing);
       }
       return makeWorkspace(options, runTask, cwd, options.jjCommandRunner).pipe(
-        Effect.tap((ws) => Effect.sync(() => { workspaces.set(cwd, ws); })),
+        Effect.tap((ws) =>
+          Effect.sync(() => {
+            workspaces.set(cwd, ws);
+          }),
+        ),
       );
     };
 
@@ -170,16 +180,25 @@ export const startDashboardEffect = (
         return ws.trackRun(runOptions, label);
       }
       // Create workspace on demand
-      return runPromise(getWorkspace(cwd)).then((ws) => ws.trackRun(runOptions, label));
+      return runPromise(getWorkspace(cwd)).then((ws) =>
+        ws.trackRun(runOptions, label),
+      );
     };
 
     const dashboard: SandcastleDashboard = {
       url: `http://127.0.0.1:${actualPort}/`,
       runs: defaultWorkspace.registry.runs,
+      plans: defaultWorkspace.registry.plans,
       workspaces: new Map(
-        [...workspaces.entries()].map(([k, v]) => [k, { cwd: v.cwd, label: v.label }]),
+        [...workspaces.entries()].map(([k, v]) => [
+          k,
+          { cwd: v.cwd, label: v.label },
+        ]),
       ),
       createLoggingBridge: defaultWorkspace.registry.createLoggingBridge,
+      createStandaloneBridge: defaultWorkspace.registry.createStandaloneBridge,
+      declarePlan: defaultWorkspace.registry.declarePlan,
+      blockTask: defaultWorkspace.registry.blockTask,
       trackRun,
       publish: defaultWorkspace.registry.publish,
       addWorkspace: (cwd: string) =>

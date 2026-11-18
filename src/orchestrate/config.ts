@@ -14,6 +14,9 @@ export class OrchestrateError extends Data.TaggedError("OrchestrateError")<{
   readonly message: string;
 }> {}
 
+/** Which review engine guards tasks in the review phase. */
+export type ReviewAgent = "builtin" | "pr-agent";
+
 /** Flags accepted by `sandcastle orchestrate`. All are optional overrides. */
 export interface OrchestrateFlags {
   readonly agents?: number;
@@ -23,6 +26,7 @@ export interface OrchestrateFlags {
   readonly vcs?: "git" | "jj";
   readonly port?: number;
   readonly maxIterations?: number;
+  readonly reviewAgent?: ReviewAgent;
 }
 
 /** The subset of `.sandcastle/config.json` that orchestration consumes. */
@@ -32,6 +36,7 @@ export interface OrchestrateFileConfig {
   readonly sandboxProvider?: string;
   readonly issueTracker?: string;
   readonly template?: string;
+  readonly reviewAgent?: ReviewAgent;
 }
 
 /** A fully resolved configuration: flags beat file, file beats defaults. */
@@ -45,6 +50,7 @@ export interface OrchestrateConfig {
   readonly vcs: "git" | "jj";
   readonly port: number | undefined;
   readonly maxIterations: number;
+  readonly reviewAgent: ReviewAgent;
 }
 
 /** One deliverable in the planner's dependency graph. */
@@ -70,6 +76,7 @@ const DEFAULT_AGENT = "opencode";
 const DEFAULT_SANDBOX = "bwrap";
 const DEFAULT_AGENTS = 4;
 const DEFAULT_MAX_ITERATIONS = 10;
+const DEFAULT_REVIEW_AGENT: ReviewAgent = "pr-agent";
 
 const configPath = (cwd: string): string =>
   join(cwd, ".sandcastle", "config.json");
@@ -80,6 +87,7 @@ const configFileSchema = z.object({
   sandboxProvider: z.string().optional(),
   issueTracker: z.string().optional(),
   template: z.string().optional(),
+  reviewAgent: z.enum(["builtin", "pr-agent"]).optional(),
 });
 
 export const describeError = (error: unknown): string =>
@@ -132,6 +140,32 @@ const first = (
 ): string | undefined =>
   values.find((value) => value !== undefined && value !== "");
 
+const resolveAgent = (
+  flags: OrchestrateFlags,
+  file: OrchestrateFileConfig,
+): string => first(flags.agent, file.agent) ?? DEFAULT_AGENT;
+
+/**
+ * A config-file model is tied to a config-file agent. Only an explicit
+ * `--agent` that switches away from that agent should discard it; a model
+ * without an agent in the file still applies to the effective agent.
+ */
+const resolveModel = (
+  flags: OrchestrateFlags,
+  file: OrchestrateFileConfig,
+  agent: string,
+): string => {
+  const switchesAgent =
+    flags.agent !== undefined &&
+    file.agent !== undefined &&
+    flags.agent !== file.agent;
+  return (
+    first(flags.model, switchesAgent ? undefined : file.model) ??
+    getAgent(agent)?.defaultModel ??
+    "opencode/big-pickle"
+  );
+};
+
 /**
  * Resolve the effective settings. A model from the config file only applies
  * when the effective agent still matches it: overriding `--agent` on the CLI
@@ -144,18 +178,8 @@ export const resolveOrchestrateConfig = (params: {
 }): OrchestrateConfig => {
   const flags = params.flags ?? {};
   const file = params.file ?? {};
-  const agent = first(flags.agent, file.agent) ?? DEFAULT_AGENT;
-  // A config-file model is tied to a config-file agent. Only an explicit
-  // --agent that switches away from that agent should discard it; a model
-  // without an agent in the file still applies to the effective agent.
-  const switchesAgent =
-    flags.agent !== undefined &&
-    file.agent !== undefined &&
-    flags.agent !== file.agent;
-  const model =
-    first(flags.model, switchesAgent ? undefined : file.model) ??
-    getAgent(agent)?.defaultModel ??
-    "opencode/big-pickle";
+  const agent = resolveAgent(flags, file);
+  const model = resolveModel(flags, file, agent);
   return {
     agents: Math.max(1, Math.floor(flags.agents ?? DEFAULT_AGENTS)),
     agent,
@@ -169,6 +193,7 @@ export const resolveOrchestrateConfig = (params: {
       1,
       Math.floor(flags.maxIterations ?? DEFAULT_MAX_ITERATIONS),
     ),
+    reviewAgent: flags.reviewAgent ?? file.reviewAgent ?? DEFAULT_REVIEW_AGENT,
   };
 };
 

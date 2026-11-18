@@ -140,6 +140,12 @@ A [bind-mount sandbox provider](#bind-mount-sandbox-provider) that uses your ope
 
 First explained in [Core concepts](./core-concepts.md).
 
+## Orchestration
+
+One run of the CLI against a task document: a plan of parallel [tasks](#task), each with its own [worktree](#worktree) and [branch](#branch-branch-strategy), and a set of structural phases (planner, implementer, reviewer, fixer, re-reviewer, merger). See [Orchestration](./orchestration.md).
+
+First explained in [Orchestration](./orchestration.md).
+
 ## Output schema
 
 The validator, such as a Zod schema, that you pass to `Output.object()` to parse and check [structured output](#structured-output). See [Structured output](./structured-output.md).

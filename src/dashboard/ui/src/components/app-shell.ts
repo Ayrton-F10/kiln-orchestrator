@@ -3,7 +3,6 @@ import type { AppState, DashboardState } from "../types.js";
 import { defineOrchestrateForm } from "./orchestrate-form.js";
 import { defineRunDetail } from "./run-detail.js";
 import { defineRunList } from "./run-list.js";
-import { defineSwimlane } from "./swimlane.js";
 import { defineThemeToggle } from "./theme-toggle.js";
 import { defineWorkspaceTabs } from "./workspace-tabs.js";
 
@@ -24,8 +23,6 @@ const styles = `
   .columns { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; }
   aside, .detail { overflow: auto; max-height: calc(100vh - 180px); min-width: 0; }
   .detail { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 18px; }
-  .swim-panel { border-top: 1px solid var(--border); padding-top: 14px; }
-  .swim-title { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--fg-muted); margin: 0 0 10px; }
   .skeleton { background: linear-gradient(90deg, var(--bg-elev), var(--border), var(--bg-elev)); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 6px; height: 14px; margin: 8px 0; }
   @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
   .header-row { display: flex; justify-content: flex-end; padding-bottom: 10px; }
@@ -49,13 +46,17 @@ const styles = `
 `;
 
 const escapeHtml = (value: string): string =>
-  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 
 export class AppShell extends HTMLElement {
   private readonly root: ShadowRoot;
   private source: DataSource;
   private readonly state: AppState = {
     runs: [],
+    plans: [],
     selectedRunId: null,
     theme: "dark",
     connectionStatus: "connecting",
@@ -70,7 +71,6 @@ export class AppShell extends HTMLElement {
     super();
     defineRunList();
     defineRunDetail();
-    defineSwimlane();
     defineThemeToggle();
     defineOrchestrateForm();
     defineWorkspaceTabs();
@@ -88,10 +88,6 @@ export class AppShell extends HTMLElement {
         <aside><run-list></run-list></aside>
         <div class="detail">
           <run-detail></run-detail>
-          <section class="swim-panel" aria-label="Parallel runs swimlane">
-            <h2 class="swim-title">Parallel runs</h2>
-            <swimlane></swimlane>
-          </section>
         </div>
       </div>
       <div class="modal-backdrop hidden" id="modal">
@@ -107,7 +103,12 @@ export class AppShell extends HTMLElement {
 
   connectedCallback(): void {
     this.initTheme();
-    const tabs = this.root.querySelector<HTMLElement>("workspace-tabs") as (HTMLElement & { loadWorkspaces(): Promise<void>; activeWorkspace: string }) | null;
+    const tabs = this.root.querySelector<HTMLElement>("workspace-tabs") as
+      | (HTMLElement & {
+          loadWorkspaces(): Promise<void>;
+          activeWorkspace: string;
+        })
+      | null;
     if (tabs !== null) {
       tabs.addEventListener("workspace-change", (event) => {
         const cwd = (event as CustomEvent<{ cwd: string }>).detail.cwd;
@@ -119,21 +120,27 @@ export class AppShell extends HTMLElement {
         this.activeWorkspace = tabs.activeWorkspace;
         this.source = createDataSource(this.activeWorkspace);
         this.subscribeSource();
-        void this.source.getState().then((s) => this.onState(s)).catch((e) => {
-          this.state.loading = false;
-          this.state.error = String(e);
-          this.renderBanners();
-        });
+        void this.source
+          .getState()
+          .then((s) => this.onState(s))
+          .catch((e) => {
+            this.state.loading = false;
+            this.state.error = String(e);
+            this.renderBanners();
+          });
       });
     } else {
       this.activeWorkspace = "";
       this.source = createDataSource("");
       this.subscribeSource();
-      void this.source.getState().then((s) => this.onState(s)).catch((e) => {
-        this.state.loading = false;
-        this.state.error = String(e);
-        this.renderBanners();
-      });
+      void this.source
+        .getState()
+        .then((s) => this.onState(s))
+        .catch((e) => {
+          this.state.loading = false;
+          this.state.error = String(e);
+          this.renderBanners();
+        });
     }
 
     this.root.addEventListener("select-run", (event) => {
@@ -191,16 +198,20 @@ export class AppShell extends HTMLElement {
     this.unsubscribe = null;
     this.activeWorkspace = cwd;
     this.state.runs = [];
+    this.state.plans = [];
     this.state.selectedRunId = null;
     this.state.loading = true;
     this.state.error = null;
     this.source = createDataSource(cwd);
     this.subscribeSource();
-    void this.source.getState().then((s) => this.onState(s)).catch((e) => {
-      this.state.loading = false;
-      this.state.error = String(e);
-      this.renderBanners();
-    });
+    void this.source
+      .getState()
+      .then((s) => this.onState(s))
+      .catch((e) => {
+        this.state.loading = false;
+        this.state.error = String(e);
+        this.renderBanners();
+      });
   }
 
   private subscribeSource(): void {
@@ -223,13 +234,16 @@ export class AppShell extends HTMLElement {
     }
     const preferred =
       stored ??
-      (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      (window.matchMedia?.("(prefers-color-scheme: light)").matches
+        ? "light"
+        : "dark");
     this.state.theme = preferred === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", this.state.theme);
   }
 
   private onState(state: DashboardState): void {
     this.state.runs = state.runs;
+    this.state.plans = state.plans ?? [];
     this.state.loading = false;
     this.state.error = null;
     if (
@@ -270,10 +284,14 @@ export class AppShell extends HTMLElement {
       this.state.connectionStatus === "reconnecting" ||
       this.state.connectionStatus === "error"
     ) {
-      parts.push('<div class="banner warn">Reconnecting to live updates…</div>');
+      parts.push(
+        '<div class="banner warn">Reconnecting to live updates…</div>',
+      );
     }
     if (this.successBanner !== "") {
-      parts.push(`<div class="banner success">${escapeHtml(this.successBanner)}</div>`);
+      parts.push(
+        `<div class="banner success">${escapeHtml(this.successBanner)}</div>`,
+      );
     }
     if (this.state.loading) {
       parts.push(
@@ -284,23 +302,35 @@ export class AppShell extends HTMLElement {
   }
 
   private render(): void {
-    const list = this.root.querySelector<HTMLElement & {
-      runs: AppState["runs"];
-      selectedRunId: string | null;
-    }>("run-list");
+    const list = this.root.querySelector<
+      HTMLElement & {
+        runs: AppState["runs"];
+        plans: AppState["plans"];
+        selectedRunId: string | null;
+      }
+    >("run-list");
     if (list !== null) {
       list.runs = this.state.runs;
+      list.plans = this.state.plans;
       list.selectedRunId = this.state.selectedRunId;
     }
-    const detail = this.root.querySelector<HTMLElement & {
-      run: AppState["runs"][number] | null;
-    }>("run-detail");
-    const selected = this.state.runs.find((run) => run.runId === this.state.selectedRunId);
-    if (detail !== null) detail.run = selected ?? null;
-    const swimlane = this.root.querySelector<HTMLElement & {
-      runs: AppState["runs"];
-    }>("swimlane");
-    if (swimlane !== null) swimlane.runs = this.state.runs;
+    const detail = this.root.querySelector<
+      HTMLElement & {
+        run: AppState["runs"][number] | null;
+        cwd: string;
+      }
+    >("run-detail");
+    const selected = this.state.runs.find(
+      (run) => run.runId === this.state.selectedRunId,
+    );
+    if (detail !== null) {
+      detail.run = selected ?? null;
+      detail.cwd = this.activeWorkspace;
+    }
+    const form = this.root.querySelector<HTMLElement & { cwd: string }>(
+      "orchestrate-form",
+    );
+    if (form !== null) form.cwd = this.activeWorkspace;
     this.renderHeader();
     this.renderBanners();
   }

@@ -47,7 +47,7 @@ All per-repo sandbox configuration lives in `.sandcastle/`. Run `sandcastle init
 
 | Template                       | Description                                                               |
 | ------------------------------ | ------------------------------------------------------------------------- |
-| `blank`                        | Bare scaffold — write your own prompt and orchestration                   |
+| `blank`                        | Bare scaffold — write your own prompt and phases                          |
 | `simple-loop`                  | Picks issues one by one and closes them                                   |
 | `sequential-reviewer`          | Implements issues one by one, with a code review step after each          |
 | `parallel-planner`             | Plans parallelizable issues, executes on separate branches, then merges   |

@@ -19,6 +19,71 @@ export interface Issue {
   readonly state: "open" | "closed";
 }
 
+/** The structural stage a run occupies inside an orchestration. */
+export type PhaseKind =
+  | "planner"
+  | "implementer"
+  | "reviewer"
+  | "fixer"
+  | "re-reviewer"
+  | "merger";
+
+/** Orchestration identity threaded onto every run that orchestration produces. */
+export interface RunMeta {
+  /** ID shared by every phase of one orchestration. */
+  readonly orchestrationId: string;
+  /** Human-readable orchestration name shown on the parent row. */
+  readonly orchestrationName: string;
+  /** Which structural phase this run executes. */
+  readonly phase: PhaseKind;
+  /** Deliverable key, for per-task phases. */
+  readonly taskKey?: string;
+  /** Deliverable title, for per-task phases. */
+  readonly taskTitle?: string;
+  /** 1-based wave the scheduler placed the deliverable in. */
+  readonly wave?: number;
+  /** 1-based position of the deliverable in the plan. */
+  readonly taskIndex?: number;
+}
+
+/** One deliverable as the planner declared it. */
+export interface OrchestrationPlanTask {
+  /** Stable key used in run IDs and branches. */
+  readonly key: string;
+  /** Human-readable deliverable title. */
+  readonly title: string;
+  /** The brief handed to the implementer. */
+  readonly body: string;
+  /** Branch or bookmark the deliverable is built on. */
+  readonly branch: string;
+  /** Acceptance criteria copied from the plan. */
+  readonly acceptance: readonly string[];
+  /** Keys this deliverable waits for. */
+  readonly dependsOn: readonly string[];
+  /** 1-based position in the plan. */
+  readonly index: number;
+  /** 1-based wave the scheduler placed it in. */
+  readonly wave: number;
+  /** Set once a dependency fails before the deliverable starts. */
+  blocked?: boolean;
+}
+
+/** The shape of one orchestration, declared once planning finishes. */
+export interface OrchestrationPlan {
+  /** ID shared with every run in this orchestration. */
+  readonly orchestrationId: string;
+  /** Human-readable name from the CLI or task file. */
+  readonly name: string;
+  /** When the plan was declared, as an ISO string. */
+  readonly createdAt: string;
+  /** Orchestration-wide phases, in display order. */
+  readonly globalPhases: readonly PhaseKind[];
+  /** Per-task phases declared before work starts. */
+  readonly taskPhases: readonly PhaseKind[];
+  /** Deliverables in plan order. */
+  readonly tasks: readonly OrchestrationPlanTask[];
+}
+
 /** An agent stream or lifecycle update published to dashboard subscribers. */
 export type DashboardEvent =
   | {
@@ -41,7 +106,9 @@ export type DashboardEvent =
         | "iteration_completed"
         | "run_completed"
         | "run_failed"
-        | "jj_updated";
+        | "jj_updated"
+        | "plan_declared"
+        | "task_blocked";
       /** Run that produced this update. */
       readonly runId: string;
       /** jj workspace active when the update was emitted. */
@@ -70,6 +137,14 @@ export interface DashboardRun {
   issueRef?: string;
   /** Resolved issue metadata, when an issue tracker is configured. */
   issue?: Issue;
+  /** Path to the persisted PR-Agent review report, when this is a review run. */
+  reportPath?: string;
+  /** Failure message when the run ended in `failed`, when known. */
+  error?: string;
+  /** Whether the review saw only part of the diff. */
+  partial?: boolean;
+  /** Orchestration identity, when this run is one phase of an orchestration. */
+  meta?: RunMeta;
   /** Current lifecycle state of the run. */
   status: "queued" | "running" | "completed" | "failed" | "aborted";
   /** Most recent agent iteration. */
@@ -92,14 +167,25 @@ export interface SandcastleDashboard {
   readonly url: string;
   /** Runs currently retained by the dashboard (default workspace). */
   readonly runs: Map<string, DashboardRun>;
+  /** Orchestration plans declared in the default workspace. */
+  readonly plans: Map<string, OrchestrationPlan>;
   /** Known repository workspaces, keyed by absolute cwd. */
-  readonly workspaces: Map<string, { readonly cwd: string; readonly label: string }>;
-  /** Attach an existing run's agent stream to the dashboard. */
+  readonly workspaces: Map<
+    string,
+    { readonly cwd: string; readonly label: string }
+  >;
+  /** Attach an orchestration phase's agent stream to the dashboard. */
   readonly createLoggingBridge: (
     runId: string,
     label: string,
-    workspaceName?: string,
+    meta: RunMeta,
   ) => LoggingOption;
+  /** Attach a standalone (non-orchestration) run's agent stream to the dashboard. */
+  readonly createStandaloneBridge: (runId: string, label: string) => LoggingOption;
+  /** Declare the structural shape of an orchestration so the UI can render it. */
+  readonly declarePlan: (plan: OrchestrationPlan) => void;
+  /** Mark one plan task as blocked because a dependency failed. */
+  readonly blockTask: (orchestrationId: string, taskKey: string) => void;
   /** Run an agent while tracking its stream and jj state. Resolves the workspace from options.cwd. */
   readonly trackRun: (
     options: RunOptions,

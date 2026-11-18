@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import {
   assertCleanWorkingTree,
   detectVcs,
   describeError,
+  hostGit,
   loadAndRenderPrompt,
   makeAgentProvider,
   makeSandboxProvider,
@@ -16,11 +17,13 @@ import {
   planSchema,
   readOrchestrateConfigFile,
   resolveOrchestrateConfig,
+  runPrAgentReview,
 } from "./orchestrate/index.js";
 import type {
   OrchestrateFlags,
   OrchestrateTask,
   OrchestrateTaskResult,
+  ReviewAgent,
 } from "./orchestrate/index.js";
 import { createSandbox } from "./createSandbox.js";
 import { Display } from "./Display.js";
@@ -37,10 +40,15 @@ export type {
   OrchestrateFileConfig,
   OrchestrateFlags,
   OrchestrateTask,
+  ReviewAgent,
 } from "./orchestrate/index.js";
 
 /** What the CLI passes to the orchestration service. */
-import type { SandcastleDashboard } from "./dashboard/types.js";
+import type {
+  PhaseKind,
+  RunMeta,
+  SandcastleDashboard,
+} from "./dashboard/types.js";
 
 export interface OrchestrateRepoOptions {
   readonly cwd: string;
@@ -61,7 +69,7 @@ const attempt = <A>(label: string, thunk: () => Promise<A>) =>
   });
 
 /** Open the dashboard URL in the host browser. A missing browser is not fatal. */
-const openBrowser = (url: string): Effect.Effect<void> =>
+export const openBrowser = (url: string): Effect.Effect<void> =>
   Effect.sync(() => {
     const launch = (command: string, args: readonly string[]): void => {
       try {
@@ -99,40 +107,102 @@ interface TaskContext {
     OrchestrateError
   >;
   readonly maxIterations: number;
+  readonly reviewAgent: ReviewAgent;
+  readonly orchestrationId: string;
+  readonly orchestrationName: string;
+  /** 1-based wave the scheduler placed this deliverable in. */
+  readonly wave: number;
+  /** 1-based position of this deliverable in the plan. */
+  readonly taskIndex: number;
+  /** Host HEAD captured before work, used as the base for PR-Agent git diffs. */
+  readonly baseRef: string;
   readonly signal: AbortSignal;
   readonly keepInterruptHandler: () => void;
-  readonly dashboard: import("./dashboard/types.js").SandcastleDashboard | undefined;
+  readonly dashboard: SandcastleDashboard | undefined;
 }
 
-/** Register a phase as a run in the dashboard (if provided) and return a logging bridge. */
+interface ReviewVerdict {
+  readonly approved: boolean;
+  /** Actionable feedback for the fixer and the final summary. */
+  readonly feedback: string;
+}
+
+/** The plan coordinates a phase needs to name and position its run. */
+interface PhaseTask {
+  readonly key: string;
+  readonly title: string;
+  readonly wave: number;
+  readonly index: number;
+}
+
+const phaseLabel = (phase: PhaseKind, task?: PhaseTask): string =>
+  task === undefined ? phase : `${phase}-${task.key}`;
+
+/**
+ * Register a phase as a run in the dashboard (if provided) and return a logging
+ * bridge. Run IDs are stable for one orchestration, so a re-render never
+ * mistakes a restarted phase for a new deliverable.
+ */
 const trackPhase = (
-  dashboard: import("./dashboard/types.js").SandcastleDashboard | undefined,
-  label: string,
+  dashboard: SandcastleDashboard | undefined,
+  params: {
+    readonly orchestrationId: string;
+    readonly orchestrationName: string;
+    readonly phase: PhaseKind;
+    readonly task?: PhaseTask;
+  },
 ): { runId: string; bridge: import("./run.js").LoggingOption | undefined } => {
   if (dashboard === undefined) {
     return { runId: "", bridge: undefined };
   }
-  const runId = crypto.randomUUID();
-  const bridge = dashboard.createLoggingBridge(runId, label);
+  const { orchestrationId, orchestrationName, phase, task } = params;
+  const runId =
+    task === undefined
+      ? `${orchestrationId}:${phase}`
+      : `${orchestrationId}:${phase}:${task.key}`;
+  const meta: RunMeta = {
+    orchestrationId,
+    orchestrationName,
+    phase,
+    ...(task === undefined
+      ? {}
+      : {
+          taskKey: task.key,
+          taskTitle: task.title,
+          wave: task.wave,
+          taskIndex: task.index,
+        }),
+  };
+  const bridge = dashboard.createLoggingBridge(
+    runId,
+    phaseLabel(phase, task),
+    meta,
+  );
   return { runId, bridge };
 };
 
 /** Mark a tracked phase as completed or failed in the dashboard. */
 const finishPhase = (
-  dashboard: import("./dashboard/types.js").SandcastleDashboard | undefined,
+  dashboard: SandcastleDashboard | undefined,
   runId: string,
   status: "completed" | "failed",
+  error?: string,
 ): void => {
   if (dashboard === undefined || runId === "") return;
   const entry = dashboard.runs.get(runId);
   if (entry === undefined) return;
   entry.status = status;
+  if (error !== undefined) {
+    entry.error = error;
+  }
   entry.finishedAt = new Date();
   dashboard.publish({
     type: status === "completed" ? "run_completed" : "run_failed",
     runId,
     timestamp: entry.finishedAt,
-    ...(status === "failed" ? { error: "Phase failed" } : {}),
+    ...(status === "failed"
+      ? { error: error ?? "Phase failed" }
+      : {}),
   });
 };
 
@@ -162,6 +232,12 @@ const executeTask = (
       Effect.flatMap((sandbox) =>
         Effect.gen(function* () {
           const acceptance = acceptanceList(context.task);
+          const taskPhase: PhaseTask = {
+            key: context.task.key,
+            title: context.task.title,
+            wave: context.wave,
+            index: context.taskIndex,
+          };
           const shared = {
             TASK_KEY: context.task.key,
             TASK_TITLE: context.task.title,
@@ -174,10 +250,12 @@ const executeTask = (
             ...shared,
             FIX_SECTION: "",
           });
-          const implementTracking = trackPhase(
-            context.dashboard,
-            `implementer-${context.task.key}`,
-          );
+          const implementTracking = trackPhase(context.dashboard, {
+            orchestrationId: context.orchestrationId,
+            orchestrationName: context.orchestrationName,
+            phase: "implementer",
+            task: taskPhase,
+          });
           yield* attempt(`${context.task.key}: implementer failed`, () =>
             sandbox.run({
               name: "implementer",
@@ -185,37 +263,169 @@ const executeTask = (
               agent: context.agent,
               prompt: implementPrompt,
               signal: context.signal,
-              ...(implementTracking.bridge !== undefined ? { logging: implementTracking.bridge } : {}),
+              ...(implementTracking.bridge !== undefined
+                ? { logging: implementTracking.bridge }
+                : {}),
             }),
           ).pipe(
-            Effect.tap(() => Effect.sync(() => finishPhase(context.dashboard, implementTracking.runId, "completed"))),
-            Effect.tapError(() => Effect.sync(() => finishPhase(context.dashboard, implementTracking.runId, "failed"))),
+            Effect.tap(() =>
+              Effect.sync(() =>
+                finishPhase(
+                  context.dashboard,
+                  implementTracking.runId,
+                  "completed",
+                ),
+              ),
+            ),
+            Effect.tapError((error) =>
+              Effect.sync(() =>
+                finishPhase(
+                  context.dashboard,
+                  implementTracking.runId,
+                  "failed",
+                  describeError(error),
+                ),
+              ),
+            ),
           );
 
-          const reviewPrompt = yield* loadAndRenderPrompt("review", shared);
-          const reviewRun = (name: string) => {
-            const reviewTracking = trackPhase(context.dashboard, `${name}-${context.task.key}`);
-            return attempt(`${context.task.key}: reviewer failed`, () =>
-              sandbox.run({
-                name,
-                maxIterations: 1,
-                agent: context.agent,
-                prompt: reviewPrompt,
-                signal: context.signal,
-                ...(reviewTracking.bridge !== undefined ? { logging: reviewTracking.bridge } : {}),
-              }),
-            ).pipe(
-              Effect.tap(() => Effect.sync(() => finishPhase(context.dashboard, reviewTracking.runId, "completed"))),
-              Effect.tapError(() => Effect.sync(() => finishPhase(context.dashboard, reviewTracking.runId, "failed"))),
+          const builtinReview = (
+            phase: "reviewer" | "re-reviewer",
+          ): Effect.Effect<
+            ReviewVerdict,
+            OrchestrateError,
+            FileSystem.FileSystem
+          > =>
+            Effect.flatMap(loadAndRenderPrompt("review", shared), (prompt) => {
+              const reviewTracking = trackPhase(context.dashboard, {
+                orchestrationId: context.orchestrationId,
+                orchestrationName: context.orchestrationName,
+                phase,
+                task: taskPhase,
+              });
+              return attempt(`${context.task.key}: reviewer failed`, () =>
+                sandbox.run({
+                  name: phase,
+                  maxIterations: 1,
+                  agent: context.agent,
+                  prompt,
+                  signal: context.signal,
+                  ...(reviewTracking.bridge === undefined
+                    ? {}
+                    : { logging: reviewTracking.bridge }),
+                }),
+              ).pipe(
+                Effect.map((result) => {
+                  const parsed = parseReview(result.stdout);
+                  return {
+                    approved: parsed.approved,
+                    feedback: parsed.comments,
+                  };
+                }),
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    finishPhase(
+                      context.dashboard,
+                      reviewTracking.runId,
+                      "completed",
+                    );
+                  }),
+                ),
+                Effect.tapError((error) =>
+                  Effect.sync(() => {
+                    finishPhase(
+                      context.dashboard,
+                      reviewTracking.runId,
+                      "failed",
+                    );
+                  }),
+                ),
+              );
+            });
+
+          const prAgentReview = (
+            phase: "reviewer" | "re-reviewer",
+            attemptNumber: number,
+          ): Effect.Effect<ReviewVerdict, OrchestrateError> => {
+            const reviewTracking = trackPhase(context.dashboard, {
+              orchestrationId: context.orchestrationId,
+              orchestrationName: context.orchestrationName,
+              phase,
+              task: taskPhase,
+            });
+            return Effect.gen(function* () {
+              const result = yield* runPrAgentReview({
+                cwd: context.cwd,
+                worktreePath: sandbox.worktreePath,
+                branch: context.task.branch,
+                vcs: context.vcs,
+                baseRef: sandbox.workspace?.baseRev ?? context.baseRef,
+                orchestrationId: context.orchestrationId,
+                taskKey: context.task.key,
+                taskTitle: context.task.title,
+                taskBody: context.task.body,
+                acceptance: context.task.acceptance,
+                attempt: attemptNumber,
+                ...(context.signal === undefined
+                  ? {}
+                  : { signal: context.signal }),
+              });
+              const entry = context.dashboard?.runs.get(reviewTracking.runId);
+              if (entry !== undefined) {
+                entry.reportPath = result.reportPath;
+                entry.partial = result.policy.partial;
+              }
+              return {
+                approved: result.policy.approved,
+                feedback: result.feedback,
+              };
+            }).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  finishPhase(
+                    context.dashboard,
+                    reviewTracking.runId,
+                    "completed",
+                  );
+                }),
+              ),
+              Effect.tapError((error) =>
+                Effect.sync(() => {
+                  finishPhase(
+                    context.dashboard,
+                    reviewTracking.runId,
+                    "failed",
+                    describeError(error),
+                  );
+                }),
+              ),
             );
           };
-          let review = parseReview((yield* reviewRun("reviewer")).stdout);
+
+          const reviewAttempt = (
+            phase: "reviewer" | "re-reviewer",
+            attemptNumber: number,
+          ): Effect.Effect<
+            ReviewVerdict,
+            OrchestrateError,
+            FileSystem.FileSystem
+          > =>
+            context.reviewAgent === "pr-agent"
+              ? prAgentReview(phase, attemptNumber)
+              : builtinReview(phase);
+
+          let review = yield* reviewAttempt("reviewer", 1);
           if (!review.approved) {
             const fixPrompt = yield* loadAndRenderPrompt("implement", {
               ...shared,
-              FIX_SECTION: `## Reviewer feedback\n\n${review.comments}\n\nAddress every point above in place before finishing.`,
+              FIX_SECTION: `## Reviewer feedback\n\n${review.feedback}\n\nAddress every point above in place before finishing.`,
             });
-            const fixTracking = trackPhase(context.dashboard, `fixer-${context.task.key}`);
+            const fixTracking = trackPhase(context.dashboard, {
+              orchestrationId: context.orchestrationId,
+              orchestrationName: context.orchestrationName,
+              phase: "fixer",
+              task: taskPhase,
+            });
             yield* attempt(`${context.task.key}: fix failed`, () =>
               sandbox.run({
                 name: "fixer",
@@ -223,20 +433,34 @@ const executeTask = (
                 agent: context.agent,
                 prompt: fixPrompt,
                 signal: context.signal,
-                ...(fixTracking.bridge !== undefined ? { logging: fixTracking.bridge } : {}),
+                ...(fixTracking.bridge !== undefined
+                  ? { logging: fixTracking.bridge }
+                  : {}),
               }),
             ).pipe(
-              Effect.tap(() => Effect.sync(() => finishPhase(context.dashboard, fixTracking.runId, "completed"))),
-              Effect.tapError(() => Effect.sync(() => finishPhase(context.dashboard, fixTracking.runId, "failed"))),
+              Effect.tap(() =>
+                Effect.sync(() =>
+                  finishPhase(
+                    context.dashboard,
+                    fixTracking.runId,
+                    "completed",
+                  ),
+                ),
+              ),
+              Effect.tapError((error) =>
+                Effect.sync(() =>
+                  finishPhase(context.dashboard, fixTracking.runId, "failed", describeError(error)),
+                ),
+              ),
             );
-            review = parseReview((yield* reviewRun("re-reviewer")).stdout);
+            review = yield* reviewAttempt("re-reviewer", 2);
           }
           return {
             task: context.task,
             status: review.approved ? "completed" : "failed",
             review: review.approved ? "approved" : "changes requested",
             branch: context.task.branch,
-            detail: review.approved ? undefined : review.comments,
+            detail: review.approved ? undefined : review.feedback,
           } satisfies OrchestrateTaskResult;
         }).pipe(Effect.ensuring(closeSandbox(sandbox))),
       ),
@@ -301,6 +525,23 @@ export const orchestrateRepo = (
     if (options.dashboard === undefined) {
       yield* assertCleanWorkingTree(options.cwd, config.vcs);
     }
+    const orchestrationId = crypto.randomUUID();
+    const orchestrationName =
+      options.name !== undefined && options.name.trim() !== ""
+        ? options.name
+        : basename(options.taskFile).replace(/\.md$/u, "");
+    const baseRef =
+      config.vcs === "git"
+        ? yield* hostGit(["rev-parse", "HEAD"], options.cwd).pipe(
+            Effect.map((sha) => sha.trim()),
+            Effect.mapError(
+              (error) =>
+                new OrchestrateError({
+                  message: `Could not read HEAD: ${describeError(error)}`,
+                }),
+            ),
+          )
+        : "";
 
     const agent = yield* Effect.try({
       try: () => makeAgentProvider(config.agent, config.model),
@@ -377,7 +618,11 @@ export const orchestrateRepo = (
         VCS: config.vcs,
       });
       keepInterruptHandler();
-      const plannerTracking = trackPhase(options.dashboard, "planner");
+      const plannerTracking = trackPhase(dashboard, {
+        orchestrationId,
+        orchestrationName,
+        phase: "planner",
+      });
       const planResult = yield* attempt("Planner failed", () =>
         run({
           agent,
@@ -388,12 +633,33 @@ export const orchestrateRepo = (
           maxIterations: 1,
           prompt: planPrompt,
           signal: controller.signal,
-          output: Output.object({ tag: "plan", schema: planSchema }),
-          ...(plannerTracking.bridge !== undefined ? { logging: plannerTracking.bridge } : {}),
+          output: Output.object({
+            tag: "plan",
+            schema: planSchema,
+            ...(agent.sessionStorage === undefined
+              ? {}
+              : { maxRetries: 2 }),
+          }),
+          ...(plannerTracking.bridge !== undefined
+            ? { logging: plannerTracking.bridge }
+            : {}),
         }),
       ).pipe(
-        Effect.tap(() => Effect.sync(() => finishPhase(options.dashboard, plannerTracking.runId, "completed"))),
-        Effect.tapError(() => Effect.sync(() => finishPhase(options.dashboard, plannerTracking.runId, "failed"))),
+        Effect.tap(() =>
+          Effect.sync(() =>
+            finishPhase(dashboard, plannerTracking.runId, "completed"),
+          ),
+        ),
+        Effect.tapError((error) =>
+          Effect.sync(() =>
+            finishPhase(
+              dashboard,
+              plannerTracking.runId,
+              "failed",
+              describeError(error),
+            ),
+          ),
+        ),
         Effect.ensuring(Effect.sync(keepInterruptHandler)),
       );
       const tasks = yield* Effect.try({
@@ -415,6 +681,31 @@ export const orchestrateRepo = (
         "success",
       );
 
+      const taskIndexByKey = new Map(
+        tasks.map((task, index) => [task.key, index + 1]),
+      );
+      const waveByKey = new Map<string, number>();
+      waves.forEach((wave, index) => {
+        for (const task of wave) waveByKey.set(task.key, index + 1);
+      });
+      dashboard.declarePlan({
+        orchestrationId,
+        name: orchestrationName,
+        createdAt: new Date().toISOString(),
+        globalPhases: ["planner", "merger"],
+        taskPhases: ["implementer", "reviewer"],
+        tasks: tasks.map((task, index) => ({
+          key: task.key,
+          title: task.title,
+          body: task.body,
+          branch: task.branch,
+          acceptance: task.acceptance,
+          dependsOn: task.dependsOn,
+          index: index + 1,
+          wave: waveByKey.get(task.key) ?? 1,
+        })),
+      });
+
       const failed = new Set<string>();
       for (const wave of waves) {
         const blocked = wave.filter((task) =>
@@ -428,6 +719,7 @@ export const orchestrateRepo = (
             branch: task.branch,
             detail: "A dependency failed.",
           });
+          dashboard.blockTask(orchestrationId, task.key);
           // Propagate the block: anything depending on a blocked deliverable
           // must not be scheduled in a later wave.
           failed.add(task.key);
@@ -443,9 +735,15 @@ export const orchestrateRepo = (
               agent,
               makeSandbox,
               maxIterations: config.maxIterations,
+              reviewAgent: config.reviewAgent,
+              orchestrationId,
+              orchestrationName,
+              wave: waveByKey.get(task.key) ?? 1,
+              taskIndex: taskIndexByKey.get(task.key) ?? 1,
+              baseRef,
               signal: controller.signal,
               keepInterruptHandler,
-              dashboard: options.dashboard,
+              dashboard,
             }),
           { concurrency: config.agents },
         );
@@ -470,7 +768,11 @@ export const orchestrateRepo = (
           VCS: config.vcs,
         });
         keepInterruptHandler();
-        const mergerTracking = trackPhase(options.dashboard, "merger");
+        const mergerTracking = trackPhase(dashboard, {
+          orchestrationId,
+          orchestrationName,
+          phase: "merger",
+        });
         yield* attempt("Integration failed", () =>
           run({
             agent,
@@ -481,12 +783,22 @@ export const orchestrateRepo = (
             maxIterations: 1,
             prompt: mergePrompt,
             signal: controller.signal,
-            ...(mergerTracking.bridge !== undefined ? { logging: mergerTracking.bridge } : {}),
+            ...(mergerTracking.bridge !== undefined
+              ? { logging: mergerTracking.bridge }
+              : {}),
           }),
         ).pipe(
           Effect.ensuring(Effect.sync(keepInterruptHandler)),
-          Effect.tap(() => Effect.sync(() => finishPhase(options.dashboard, mergerTracking.runId, "completed"))),
-          Effect.tapError(() => Effect.sync(() => finishPhase(options.dashboard, mergerTracking.runId, "failed"))),
+          Effect.tap(() =>
+            Effect.sync(() =>
+              finishPhase(dashboard, mergerTracking.runId, "completed"),
+            ),
+          ),
+          Effect.tapError((error) =>
+            Effect.sync(() =>
+              finishPhase(dashboard, mergerTracking.runId, "failed", describeError(error)),
+            ),
+          ),
           Effect.tap(() => display.status("Integration complete.", "success")),
           Effect.catchAll((error) => display.status(error.message, "warn")),
           Effect.asVoid,
@@ -537,7 +849,9 @@ export const orchestratePrompt = (options: {
     const fs = yield* FileSystem.FileSystem;
     const display = yield* Display;
     const dir = resolve(options.cwd, ".sandcastle");
-    yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.orElseSucceed(() => undefined));
+    yield* fs
+      .makeDirectory(dir, { recursive: true })
+      .pipe(Effect.orElseSucceed(() => undefined));
     const taskFile = `.sandcastle/orchestrate-${Date.now()}.md`;
     const taskPath = resolve(options.cwd, taskFile);
     yield* fs.writeFileString(taskPath, options.prompt).pipe(

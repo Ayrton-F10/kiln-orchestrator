@@ -261,7 +261,7 @@ export type DashboardEvent = {
     readonly event: AgentStreamEvent;
     readonly timestamp: Date;
 } | {
-    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "jj_updated";
+    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "jj_updated" | "plan_declared" | "task_blocked";
     readonly runId: string;
     readonly workspaceName?: string;
     readonly iteration?: number;
@@ -273,6 +273,7 @@ export type DashboardEvent = {
 // @public
 export interface DashboardRun {
     readonly abortController: AbortController;
+    error?: string;
     readonly events: AgentStreamEvent[];
     finishedAt?: Date;
     issue?: Issue;
@@ -280,6 +281,10 @@ export interface DashboardRun {
     iteration: number;
     readonly label: string;
     latestChanges: JjChangeInfo[];
+    // Warning: (ae-forgotten-export) The symbol "RunMeta" needs to be exported by the entry point index.d.ts
+    meta?: RunMeta;
+    partial?: boolean;
+    reportPath?: string;
     readonly runId: string;
     readonly startedAt: Date;
     status: "queued" | "running" | "completed" | "failed" | "aborted";
@@ -314,6 +319,12 @@ export interface ForkNotSupportedError extends Error {
     // (undocumented)
     readonly _tag: "ForkNotSupportedError";
 }
+
+// @public
+export const formatReviewFeedback: (report: PrAgentReport, policy: ReviewPolicy) => string;
+
+// @public
+export const hasSecurityConcerns: (value: unknown) => boolean;
 
 // @public
 export interface HeadBranchStrategy {
@@ -569,6 +580,7 @@ export interface OpenCodeOptions {
         readonly hostSessionsDir?: string;
         readonly sandboxExportDir?: string;
     };
+    readonly standalone?: boolean;
     readonly variant?: string;
 }
 
@@ -587,6 +599,8 @@ export interface OrchestrateConfig {
     // (undocumented)
     readonly port: number | undefined;
     // (undocumented)
+    readonly reviewAgent: ReviewAgent;
+    // (undocumented)
     readonly sandbox: string;
     // (undocumented)
     readonly template: string | undefined;
@@ -602,6 +616,8 @@ export interface OrchestrateFileConfig {
     readonly issueTracker?: string;
     // (undocumented)
     readonly model?: string;
+    // (undocumented)
+    readonly reviewAgent?: ReviewAgent;
     // (undocumented)
     readonly sandboxProvider?: string;
     // (undocumented)
@@ -620,6 +636,8 @@ export interface OrchestrateFlags {
     readonly model?: string;
     // (undocumented)
     readonly port?: number;
+    // (undocumented)
+    readonly reviewAgent?: ReviewAgent;
     // (undocumented)
     readonly sandbox?: string;
     // (undocumented)
@@ -698,6 +716,154 @@ export interface PiOptions {
 export const planOrchestrationWaves: (tasks: readonly OrchestrateTask[], cap: number) => readonly (readonly OrchestrateTask[])[];
 
 // @public
+export const prAgentBinary: () => string;
+
+// @public
+export interface PrAgentCoverage {
+    // (undocumented)
+    readonly failed_chunks?: number | string;
+    // (undocumented)
+    readonly files_not_reviewed?: readonly string[];
+    // (undocumented)
+    readonly files_partially_reviewed?: readonly string[];
+}
+
+// @public
+export const prAgentDoctor: (options?: {
+    readonly cwd?: string;
+    readonly bin?: string;
+}) => Promise<PrAgentDoctorResult>;
+
+// @public
+export interface PrAgentDoctorResult {
+    // (undocumented)
+    readonly available: boolean;
+    // (undocumented)
+    readonly bin: string;
+    // (undocumented)
+    readonly checkedAt: string;
+    // (undocumented)
+    readonly output: string;
+}
+
+// @public
+export interface PrAgentFinding {
+    // (undocumented)
+    readonly detail?: string;
+    // (undocumented)
+    readonly end_line?: number | string;
+    // (undocumented)
+    readonly file?: string;
+    // (undocumented)
+    readonly header?: string;
+    // (undocumented)
+    readonly issue_content?: string;
+    // (undocumented)
+    readonly issue_header?: string;
+    // (undocumented)
+    readonly line?: number | string;
+    // (undocumented)
+    readonly relevant_file?: string;
+    // (undocumented)
+    readonly start_line?: number | string;
+}
+
+// @public
+export interface PrAgentReport {
+    // (undocumented)
+    readonly coverage?: PrAgentCoverage;
+    // (undocumented)
+    readonly failed_chunks?: number | string;
+    // (undocumented)
+    readonly files_not_reviewed?: readonly string[];
+    // (undocumented)
+    readonly key_issues_to_review?: readonly PrAgentFinding[];
+    // (undocumented)
+    readonly keyIssues?: readonly PrAgentFinding[];
+    // (undocumented)
+    readonly relevant_tests?: unknown;
+    // (undocumented)
+    readonly review?: PrAgentReport;
+    // (undocumented)
+    readonly review_priority_files?: readonly string[];
+    // (undocumented)
+    readonly risk_level?: string;
+    // (undocumented)
+    readonly riskLevel?: string;
+    // (undocumented)
+    readonly score?: number | string;
+    // (undocumented)
+    readonly security_concerns?: unknown;
+    // (undocumented)
+    readonly securityConcerns?: unknown;
+    // (undocumented)
+    readonly tests?: unknown;
+}
+
+// @public
+export interface PrAgentReviewPaths {
+    // (undocumented)
+    readonly attemptDir: string;
+    // (undocumented)
+    readonly jsonPath: string;
+    // (undocumented)
+    readonly patchPath: string;
+    // (undocumented)
+    readonly reportPath: string;
+}
+
+// @public (undocumented)
+export const prAgentReviewPaths: (params: {
+    readonly cwd: string;
+    readonly orchestrationId: string;
+    readonly taskKey: string;
+    readonly attempt: number;
+}) => PrAgentReviewPaths;
+
+// @public
+export interface PrAgentReviewRequest {
+    // (undocumented)
+    readonly acceptance: readonly string[];
+    // (undocumented)
+    readonly attempt: number;
+    readonly baseRef: string;
+    // (undocumented)
+    readonly branch: string;
+    // (undocumented)
+    readonly cwd: string;
+    // (undocumented)
+    readonly orchestrationId: string;
+    // (undocumented)
+    readonly signal?: AbortSignal;
+    // (undocumented)
+    readonly taskBody: string;
+    // (undocumented)
+    readonly taskKey: string;
+    // (undocumented)
+    readonly taskTitle: string;
+    // (undocumented)
+    readonly vcs: "git" | "jj";
+    // (undocumented)
+    readonly worktreePath: string;
+}
+
+// @public
+export interface PrAgentReviewResult {
+    // (undocumented)
+    readonly feedback: string;
+    // (undocumented)
+    readonly patchPath: string;
+    // (undocumented)
+    readonly paths: PrAgentReviewPaths;
+    // (undocumented)
+    readonly policy: ReviewPolicy;
+    // (undocumented)
+    readonly report: PrAgentReport;
+    // (undocumented)
+    readonly reportPath: string;
+}
+
+// @public
 export interface PrintCommand {
     // (undocumented)
     readonly command: string;
@@ -724,6 +890,35 @@ export interface ResumeSandboxRunResultOptions {
     readonly name?: string;
     readonly promptArgs?: PromptArgs;
     readonly signal?: AbortSignal;
+}
+
+// @public
+export type ReviewAgent = "builtin" | "pr-agent";
+
+// @public
+export interface ReviewPolicy {
+    // (undocumented)
+    readonly approved: boolean;
+    readonly findings: readonly string[];
+    // (undocumented)
+    readonly partial: boolean;
+    // (undocumented)
+    readonly risk: string | undefined;
+    // (undocumented)
+    readonly score: number | undefined;
+    // (undocumented)
+    readonly tests: string | undefined;
+}
+
+// @public
+export const reviewPolicy: (report: PrAgentReport, config?: ReviewPolicyConfig) => ReviewPolicy;
+
+// @public
+export interface ReviewPolicyConfig {
+    readonly blockOnKeyIssues?: boolean;
+    readonly blockOnPartial?: boolean;
+    readonly blockOnSecurityConcerns?: boolean;
+    readonly minScore?: number;
 }
 
 // @public
@@ -906,12 +1101,23 @@ export interface SandboxRunResult {
 
 // @public
 export interface SandcastleDashboard {
+    readonly addWorkspace: (cwd: string) => Promise<void>;
+    readonly blockTask: (orchestrationId: string, taskKey: string) => void;
     readonly close: () => Promise<void>;
-    readonly createLoggingBridge: (runId: string, label: string, workspaceName?: string) => LoggingOption;
+    readonly createLoggingBridge: (runId: string, label: string, meta: RunMeta) => LoggingOption;
+    readonly createStandaloneBridge: (runId: string, label: string) => LoggingOption;
+    readonly declarePlan: (plan: OrchestrationPlan) => void;
+    // Warning: (ae-forgotten-export) The symbol "OrchestrationPlan" needs to be exported by the entry point index.d.ts
+    readonly plans: Map<string, OrchestrationPlan>;
     readonly publish: (event: DashboardEvent) => void;
+    readonly removeWorkspace: (cwd: string) => Promise<boolean>;
     readonly runs: Map<string, DashboardRun>;
     readonly trackRun: (options: RunOptions, label?: string) => Promise<RunResult>;
     readonly url: string;
+    readonly workspaces: Map<string, {
+        readonly cwd: string;
+        readonly label: string;
+    }>;
 }
 
 // Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts

@@ -19,7 +19,8 @@
         "structured-output",
         "hooks",
         "run-logs",
-        "init"
+        "init",
+        "orchestration"
       ]
     },
     { "title": "Reference", "pages": ["run", "cli", "glossary"] }

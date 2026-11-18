@@ -55,7 +55,7 @@ const onIteration = (
 
 const trackedOptions = (ctx: TrackContext): RunOptions => {
   const { registry, entry, options } = ctx;
-  const bridge = registry.createLoggingBridge(entry.runId, entry.label);
+  const bridge = registry.createStandaloneBridge(entry.runId, entry.label);
   const originalStream =
     options.logging?.type === "file"
       ? options.logging.onAgentStreamEvent

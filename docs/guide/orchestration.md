@@ -1,0 +1,41 @@
+# Orchestration
+
+An [orchestration](./glossary.md#orchestration) turns one Markdown document into a dependency graph of deliverables and runs each one through an implement → review → fix loop, in parallel where the graph allows.
+
+```bash
+kiln orchestrate plan.md --agents 2
+```
+
+## Planning
+
+A planner [agent](./glossary.md#agent) reads the document inside a [sandbox](./glossary.md#sandbox) and emits a set of [tasks](./glossary.md#task), each with a branch, acceptance criteria and dependencies. Sandcastle places them in waves: every task in a wave can run at once, and later waves wait for earlier ones.
+
+The planner never enumerates phases. Phases are structural — planner, implementer, reviewer, fixer, re-reviewer and merger — so a deliverable that never started still appears in the dashboard, marked as queued.
+
+## Worktrees and branches
+
+Each task gets its own [worktree](./glossary.md#worktree) on the [host](./glossary.md#host), checked out on a separate [branch](./glossary.md#branch-branch-strategy). The implementer works there, so parallel tasks cannot overwrite each other.
+
+## Review
+
+The reviewer runs PR-Agent on the [host](./glossary.md#host) against the task's diff. Install it once with `uv tool install --python 3.13 pr-agent`; set `PR_AGENT_BIN` to use another binary, or pass `--review-agent builtin` for the legacy in-sandbox reviewer. It writes `review.md` and `review.json` under `.sandcastle/reviews/<orchestration-id>/`, and any finding blocks the deliverable. The findings become feedback in the fixer's [prompt](./glossary.md#prompt); a second review then decides whether the task is finished.
+
+## Integration
+
+Once every deliverable that can proceed is done, the merger agent integrates the completed branches. Deliverables whose dependencies failed are skipped rather than merged.
+
+## Watching it run
+
+`kiln orchestrate` keeps a local dashboard open. The left pane shows one row per orchestration, a chip for every phase and a row per deliverable, so you can see what is running, what failed and what is still queued. Full transcripts are written to [run logs](./glossary.md#run-log).
+
+Flags win over settings written by [init](./glossary.md#init) to the [config directory](./glossary.md#config-directory).
+
+## Starting from the dashboard
+
+`kiln dashboard` serves the same runs in a browser. The `+ New orchestration` button opens a form that posts to `/api/orchestrate`; pick the review engine there (PR-Agent by default, or the built-in reviewer) and watch the phase chips update live. PR-Agent must be installed and its model reachable — `kiln` runs `pr-agent doctor` and surfaces the result before starting.
+
+## Related terms
+
+- [Task](./glossary.md#task)
+- [Worktree](./glossary.md#worktree)
+- [Agent](./glossary.md#agent)

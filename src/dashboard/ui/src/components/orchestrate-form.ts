@@ -41,6 +41,11 @@ export class OrchestrateForm extends HTMLElement {
   private selectedAgent = "";
   private selectedModel = "";
   private modelIsCustom = false;
+  private selectedReviewAgent = "pr-agent";
+  private reviewAgentAvailable = true;
+  private reviewAgentDetail = "";
+  /** Workspace the dashboard is showing; a non-default one must be sent with the request. */
+  cwd = "";
 
   constructor() {
     super();
@@ -54,13 +59,36 @@ export class OrchestrateForm extends HTMLElement {
       const response = await fetch("/api/agents");
       if (!response.ok) return;
       this.agents = (await response.json()) as AgentEntry[];
+      // Preflight the review engine so the form can warn before submit.
+      try {
+        const review = (await (
+          await fetch("/api/review-agent")
+        ).json()) as { available?: boolean; output?: string };
+        this.reviewAgentAvailable = review.available !== false;
+        this.reviewAgentDetail = review.output ?? "";
+      } catch {
+        // leave defaults
+      }
       // Pre-select from config if available
       try {
-        const cfg = (await (await fetch("/api/config")).json()) as { agent?: string; model?: string };
-        if (cfg.agent !== undefined && this.agents.some((a) => a.name === cfg.agent)) {
+        const cfg = (await (await fetch("/api/config")).json()) as {
+          agent?: string;
+          model?: string;
+          reviewAgent?: "builtin" | "pr-agent";
+        };
+        if (
+          cfg.agent !== undefined &&
+          this.agents.some((a) => a.name === cfg.agent)
+        ) {
           this.selectedAgent = cfg.agent;
         }
         if (cfg.model !== undefined) this.selectedModel = cfg.model;
+        if (
+          cfg.reviewAgent === "builtin" ||
+          cfg.reviewAgent === "pr-agent"
+        ) {
+          this.selectedReviewAgent = cfg.reviewAgent;
+        }
       } catch {
         // ignore
       }
@@ -79,16 +107,22 @@ export class OrchestrateForm extends HTMLElement {
 
   private render(): void {
     const agentOptions = this.agents
-      .map((a) => `<option value="${this.esc(a.name)}" ${a.name === this.selectedAgent ? "selected" : ""}>${this.esc(a.name)}</option>`)
+      .map(
+        (a) =>
+          `<option value="${this.esc(a.name)}" ${a.name === this.selectedAgent ? "selected" : ""}>${this.esc(a.name)}</option>`,
+      )
       .join("");
     const entry = this.agents.find((a) => a.name === this.selectedAgent);
     const defaultModel = entry?.defaultModel ?? "";
-    const modelOptions = defaultModel !== ""
-      ? `<option value="${this.esc(defaultModel)}" ${this.selectedModel === defaultModel ? "selected" : ""}>${this.esc(defaultModel)} (default)</option>
+    const modelOptions =
+      defaultModel !== ""
+        ? `<option value="${this.esc(defaultModel)}" ${this.selectedModel === defaultModel ? "selected" : ""}>${this.esc(defaultModel)} (default)</option>
          <option value="__custom__" ${this.modelIsCustom ? "selected" : ""}>Custom…</option>`
-      : `<option value="__custom__" selected>Custom…</option>`;
+        : `<option value="__custom__" selected>Custom…</option>`;
 
-    const promptValue = this.root.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')?.value ?? "";
+    const promptValue =
+      this.root.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')
+        ?.value ?? "";
 
     this.root.innerHTML = `<style>${styles}</style>
       <form class="form">
@@ -114,9 +148,26 @@ export class OrchestrateForm extends HTMLElement {
             <select name="model">${modelOptions}</select>
           </label>
         </div>
-        ${this.modelIsCustom ? `<label class="custom-model">Custom model
+        ${
+          this.modelIsCustom
+            ? `<label class="custom-model">Custom model
           <input type="text" name="customModel" placeholder="provider/model-id" />
-        </label>` : ""}
+        </label>`
+            : ""
+        }
+        <div class="row">
+          <label>Review engine
+            <select name="reviewAgent">
+              <option value="pr-agent" ${this.selectedReviewAgent === "pr-agent" ? "selected" : ""}>PR-Agent (host)</option>
+              <option value="builtin" ${this.selectedReviewAgent === "builtin" ? "selected" : ""}>Built-in</option>
+            </select>
+          </label>
+        </div>
+        ${
+          this.selectedReviewAgent === "pr-agent" && !this.reviewAgentAvailable
+            ? `<div class="status error">PR-Agent unavailable: ${this.esc(this.reviewAgentDetail || "install with uv tool install --python 3.13 pr-agent")}</div>`
+            : ""
+        }
         <div class="row">
           <label>Sandbox
             <select name="sandbox">
@@ -145,17 +196,33 @@ export class OrchestrateForm extends HTMLElement {
   }
 
   private canSubmit(): boolean {
-    const textarea = this.root.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]');
+    const textarea = this.root.querySelector<HTMLTextAreaElement>(
+      'textarea[name="prompt"]',
+    );
     const prompt = textarea?.value.trim() ?? "";
-    return prompt.length > 0;
+    if (prompt.length === 0) return false;
+    if (
+      this.selectedReviewAgent === "pr-agent" &&
+      !this.reviewAgentAvailable
+    ) {
+      return false;
+    }
+    return true;
   }
 
   private wire(): void {
     const form = this.root.querySelector<HTMLFormElement>("form");
-    const fileInput = this.root.querySelector<HTMLInputElement>('input[type="file"]');
-    const textarea = this.root.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]');
-    const agentSelect = this.root.querySelector<HTMLSelectElement>('select[name="agent"]');
-    const modelSelect = this.root.querySelector<HTMLSelectElement>('select[name="model"]');
+    const fileInput =
+      this.root.querySelector<HTMLInputElement>('input[type="file"]');
+    const textarea = this.root.querySelector<HTMLTextAreaElement>(
+      'textarea[name="prompt"]',
+    );
+    const agentSelect = this.root.querySelector<HTMLSelectElement>(
+      'select[name="agent"]',
+    );
+    const modelSelect = this.root.querySelector<HTMLSelectElement>(
+      'select[name="model"]',
+    );
     if (form === null || fileInput === null || textarea === null) return;
 
     fileInput.addEventListener("change", () => {
@@ -187,8 +254,19 @@ export class OrchestrateForm extends HTMLElement {
       this.render();
     });
 
+    const reviewAgentSelect = this.root.querySelector<HTMLSelectElement>(
+      'select[name="reviewAgent"]',
+    );
+    reviewAgentSelect?.addEventListener("change", () => {
+      this.selectedReviewAgent =
+        reviewAgentSelect.value === "builtin" ? "builtin" : "pr-agent";
+      this.render();
+    });
+
     textarea.addEventListener("input", () => {
-      const btn = this.root.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const btn = this.root.querySelector<HTMLButtonElement>(
+        'button[type="submit"]',
+      );
       if (btn !== null) btn.disabled = this.submitting || !this.canSubmit();
     });
 
@@ -212,10 +290,13 @@ export class OrchestrateForm extends HTMLElement {
     this.statusKind = "info";
     this.render();
 
-    const modelSelect = this.root.querySelector<HTMLSelectElement>('select[name="model"]');
-    const modelValue = modelSelect?.value === "__custom__"
-      ? String(data.get("customModel") ?? "").trim()
-      : (modelSelect?.value ?? String(data.get("model") ?? ""));
+    const modelSelect = this.root.querySelector<HTMLSelectElement>(
+      'select[name="model"]',
+    );
+    const modelValue =
+      modelSelect?.value === "__custom__"
+        ? String(data.get("customModel") ?? "").trim()
+        : (modelSelect?.value ?? String(data.get("model") ?? ""));
 
     const name = String(data.get("name") ?? "").trim();
     const payload = {
@@ -227,6 +308,8 @@ export class OrchestrateForm extends HTMLElement {
       sandbox: String(data.get("sandbox") ?? "bwrap"),
       vcs: String(data.get("vcs") ?? "") || undefined,
       maxIterations: Number(data.get("maxIterations")) || 10,
+      reviewAgent: this.selectedReviewAgent,
+      ...(this.cwd === "" ? {} : { cwd: this.cwd }),
     };
 
     try {
@@ -241,7 +324,12 @@ export class OrchestrateForm extends HTMLElement {
       }
       this.statusMessage = "Orchestration started — see Runs tab.";
       this.statusKind = "success";
-      this.dispatchEvent(new CustomEvent("orchestrate-submitted", { bubbles: true, composed: true }));
+      this.dispatchEvent(
+        new CustomEvent("orchestrate-submitted", {
+          bubbles: true,
+          composed: true,
+        }),
+      );
     } catch (error) {
       this.statusMessage = `Failed: ${String(error)}`;
       this.statusKind = "error";
@@ -252,7 +340,10 @@ export class OrchestrateForm extends HTMLElement {
   }
 
   private esc(value: string): string {
-    return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    return value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
   }
 }
 

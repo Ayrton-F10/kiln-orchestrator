@@ -8,6 +8,7 @@ const DEFAULTS = {
   sandbox: "bwrap",
   vcs: "git",
   maxIterations: 10,
+  reviewAgent: "pr-agent" as const,
 };
 
 describe("resolveOrchestrateConfig", () => {
@@ -42,6 +43,7 @@ describe("resolveOrchestrateConfig", () => {
       vcs: "jj",
       port: undefined,
       maxIterations: 10,
+      reviewAgent: "pr-agent",
     });
   });
 
@@ -55,6 +57,7 @@ describe("resolveOrchestrateConfig", () => {
         vcs: "git",
         port: 3000,
         maxIterations: 3,
+        reviewAgent: "builtin",
       },
       file: {
         agent: "claude-code",
@@ -74,6 +77,7 @@ describe("resolveOrchestrateConfig", () => {
       vcs: "git",
       port: 3000,
       maxIterations: 3,
+      reviewAgent: "builtin",
     });
   });
 
@@ -94,6 +98,14 @@ describe("resolveOrchestrateConfig", () => {
 
     expect(config.agent).toBe("opencode");
     expect(config.model).toBe("custom-model");
+  });
+
+  it("reads the review engine from the config file", () => {
+    const config = resolveOrchestrateConfig({
+      file: { reviewAgent: "builtin" },
+    });
+
+    expect(config.reviewAgent).toBe("builtin");
   });
 
   it("clamps concurrency and iteration counts to at least one", () => {

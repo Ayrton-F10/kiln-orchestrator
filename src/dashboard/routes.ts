@@ -1,9 +1,9 @@
-/* oxlint-disable eslint/complexity, eslint/max-lines-per-function */
+/* oxlint-disable eslint/complexity, eslint/max-lines-per-function, import/max-dependencies */
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, dirname, join, resolve, sep } from "node:path";
 import { Effect, Layer, Ref } from "effect";
 import { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
@@ -12,7 +12,8 @@ import type { DisplayEntry } from "../DisplayService.js";
 import { listAgents } from "../InitService.js";
 import { orchestratePrompt } from "../OrchestrateService.js";
 import type { OrchestrateFlags } from "../orchestrate/index.js";
-import type { JjError } from "../JjWorkspaceManager.js";
+import { prAgentDoctor } from "../orchestrate/pr-agent.js";
+import { JjError } from "../JjWorkspaceManager.js";
 import { createDashboardJj } from "./jj.js";
 import { createRegistry } from "./registry.js";
 import type { DashboardJj } from "./jj.js";
@@ -21,10 +22,16 @@ import type { DashboardRegistry } from "./registry.js";
 interface RouteContext {
   readonly request: IncomingMessage;
   readonly response: ServerResponse;
-  readonly workspaces: Map<string, import("../dashboard/server.js").DashboardWorkspace>;
+  readonly workspaces: Map<
+    string,
+    import("../dashboard/server.js").DashboardWorkspace
+  >;
   readonly defaultCwd: string;
   readonly dashboard: import("../dashboard/types.js").SandcastleDashboard;
   readonly runFork: (effect: Effect.Effect<void>) => void;
+  readonly ensureWorkspace: (cwd: string) => Promise<
+    import("../dashboard/server.js").DashboardWorkspace
+  >;
 }
 
 const json = (
@@ -49,7 +56,14 @@ const uiDirectory = (): string => {
   const directory = import.meta.dirname;
   const built = join(directory, "dashboard", "ui");
   if (existsSync(join(built, "index.html"))) return built;
-  const builtFromSource = join(directory, "..", "..", "dist", "dashboard", "ui");
+  const builtFromSource = join(
+    directory,
+    "..",
+    "..",
+    "dist",
+    "dashboard",
+    "ui",
+  );
   if (existsSync(join(builtFromSource, "index.html"))) return builtFromSource;
   return join(directory, "ui");
 };
@@ -94,11 +108,34 @@ const serveAsset = (url: URL, response: ServerResponse): Effect.Effect<void> =>
 
 let orchestrationRunning = false;
 
+/** Preflight results are expensive; refresh at most once a minute. */
+const REVIEW_AGENT_CACHE_MS = 60_000;
+type ReviewAgentStatus = Awaited<ReturnType<typeof prAgentDoctor>>;
+
+let reviewAgentCache:
+  | { readonly at: number; readonly result: ReviewAgentStatus }
+  | undefined;
+
+const getReviewAgentStatus = (cwd?: string): Promise<ReviewAgentStatus> => {
+  if (
+    reviewAgentCache !== undefined &&
+    Date.now() - reviewAgentCache.at < REVIEW_AGENT_CACHE_MS
+  ) {
+    return Promise.resolve(reviewAgentCache.result);
+  }
+  return prAgentDoctor({ cwd: cwd ?? process.cwd() }).then((result) => {
+    reviewAgentCache = { at: Date.now(), result };
+    return result;
+  });
+};
+
 const readBody = (request: IncomingMessage): Effect.Effect<string, Error> =>
   Effect.async<string, Error>((resume) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => resume(Effect.succeed(Buffer.concat(chunks).toString("utf8"))));
+    request.on("end", () =>
+      resume(Effect.succeed(Buffer.concat(chunks).toString("utf8"))),
+    );
     request.on("error", (error) => resume(Effect.fail(error)));
   });
 
@@ -137,6 +174,7 @@ const serveState = (
       runs: [...registry.runs.values()].map(
         ({ abortController: _abort, ...entry }) => entry,
       ),
+      plans: [...registry.plans.values()],
       graph: registry.graph,
       history: registry.history.slice(-200),
     });
@@ -201,6 +239,39 @@ const abortRun = (
   json(response, 200, { ok: true });
 };
 
+/** Serve a persisted PR-Agent report: markdown by default, JSON with `?format=json`. */
+const serveReport = (
+  url: URL,
+  response: ServerResponse,
+  registry: DashboardRegistry,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const runId = decodeURIComponent(url.pathname.split("/").at(3) ?? "");
+    const entry = registry.runs.get(runId);
+    if (entry?.reportPath === undefined) {
+      json(response, 404, { error: "Report not found" });
+      return;
+    }
+    const wantJson = url.searchParams.get("format") === "json";
+    const file = wantJson
+      ? join(dirname(entry.reportPath), "review.json")
+      : entry.reportPath;
+    const contents = yield* Effect.tryPromise(() =>
+      readFile(file, "utf8"),
+    ).pipe(Effect.orElseSucceed(() => undefined));
+    if (contents === undefined) {
+      json(response, 404, { error: "Report not found" });
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": wantJson
+        ? "application/json; charset=utf-8"
+        : "text/markdown; charset=utf-8",
+      "cache-control": "no-store",
+    });
+    response.end(contents);
+  });
+
 const route = (context: RouteContext): Effect.Effect<void, JjError> => {
   const { request, response, workspaces, defaultCwd } = context;
   const url = new URL(request.url ?? "/", "http://localhost");
@@ -219,7 +290,9 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
   }
   if (request.method === "POST" && url.pathname === "/api/workspaces") {
     return Effect.gen(function* () {
-      const body = yield* readBody(request).pipe(Effect.orElseSucceed(() => ""));
+      const body = yield* readBody(request).pipe(
+        Effect.orElseSucceed(() => ""),
+      );
       let parsed: { cwd?: string } = {};
       try {
         parsed = JSON.parse(body) as { cwd?: string };
@@ -237,25 +310,29 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         return;
       }
       const fs = yield* FileSystem.FileSystem;
-      const isDir = yield* fs.exists(cwd).pipe(Effect.orElseSucceed(() => false));
+      const isDir = yield* fs
+        .exists(cwd)
+        .pipe(Effect.orElseSucceed(() => false));
       if (!isDir) {
         json(response, 400, { error: "Directory does not exist" });
         return;
       }
-      // Create a minimal workspace entry. Full jj validation happens lazily.
-      const label = cwd.split("/").filter(Boolean).pop() ?? cwd;
-      const registry = createRegistry(cwd);
-      workspaces.set(cwd, {
-        cwd,
-        label,
-        registry,
-        vcs: "git" as const,
-        jj: createDashboardJj(registry, undefined, "git"),
-        trackRun: async (opts, lbl) => {
-          throw new Error("trackRun not wired for dynamically added workspace");
-        },
-      });
-      json(response, 201, { cwd, label });
+      // Create the workspace through the normal factory so VCS is detected.
+      const workspace = yield* Effect.tryPromise(() =>
+        context.ensureWorkspace(cwd),
+      ).pipe(
+        Effect.mapError(
+          (error) =>
+            new JjError({
+              message: `Could not open workspace: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+              args: [],
+            }),
+        ),
+      );
+      workspaces.set(cwd, workspace);
+      json(response, 201, { cwd: workspace.cwd, label: workspace.label });
     }).pipe(Effect.provide(NodeFileSystem.layer));
   }
   if (request.method === "DELETE" && url.pathname === "/api/workspaces") {
@@ -277,33 +354,58 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
   }
   if (request.method === "GET" && url.pathname === "/api/pick-folder") {
     return Effect.try(() => {
-      const stdout = execFileSync("zenity", ["--file-selection", "--directory", "--title=Select a workspace folder"], { encoding: "utf8" });
+      const stdout = execFileSync(
+        "zenity",
+        [
+          "--file-selection",
+          "--directory",
+          "--title=Select a workspace folder",
+        ],
+        { encoding: "utf8" },
+      );
       const path = stdout.trim();
       json(response, 200, { path: path === "" ? null : path });
     }).pipe(
-      Effect.catchAll(() => Effect.sync(() => {
-        json(response, 200, { path: null });
-      })),
+      Effect.catchAll(() =>
+        Effect.sync(() => {
+          json(response, 200, { path: null });
+        }),
+      ),
     );
   }
   if (request.method === "GET" && url.pathname === "/api/agents") {
     return Effect.sync(() => {
-      json(response, 200, listAgents().map((agent) => ({
-        name: agent.name,
-        defaultModel: agent.defaultModel,
-      })));
+      json(
+        response,
+        200,
+        listAgents().map((agent) => ({
+          name: agent.name,
+          defaultModel: agent.defaultModel,
+        })),
+      );
     });
+  }
+  if (request.method === "GET" && url.pathname === "/api/review-agent") {
+    return Effect.promise(() => getReviewAgentStatus(registry.cwd)).pipe(
+      Effect.map((result) => {
+        json(response, 200, result);
+      }),
+    );
   }
   if (request.method === "GET" && url.pathname === "/api/config") {
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const configPath = join(registry.cwd, ".sandcastle", "config.json");
-      const exists = yield* fs.exists(configPath).pipe(Effect.orElseSucceed(() => false));
+      const exists = yield* fs
+        .exists(configPath)
+        .pipe(Effect.orElseSucceed(() => false));
       if (!exists) {
         json(response, 200, {});
         return;
       }
-      const text = yield* fs.readFileString(configPath).pipe(Effect.orElseSucceed(() => "{}"));
+      const text = yield* fs
+        .readFileString(configPath)
+        .pipe(Effect.orElseSucceed(() => "{}"));
       let parsed: unknown = {};
       try {
         parsed = JSON.parse(text);
@@ -319,7 +421,9 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         json(response, 409, { error: "An orchestration is already running" });
         return;
       }
-      const body = yield* readBody(request).pipe(Effect.orElseSucceed(() => ""));
+      const body = yield* readBody(request).pipe(
+        Effect.orElseSucceed(() => ""),
+      );
       let parsed: {
         name?: string;
         prompt?: string;
@@ -330,6 +434,7 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         sandbox?: string;
         vcs?: "git" | "jj";
         maxIterations?: number;
+        reviewAgent?: "builtin" | "pr-agent";
       } = {};
       try {
         parsed = JSON.parse(body) as typeof parsed;
@@ -341,50 +446,118 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         json(response, 400, { error: "prompt is required" });
         return;
       }
+      if (
+        parsed.reviewAgent !== undefined &&
+        parsed.reviewAgent !== "builtin" &&
+        parsed.reviewAgent !== "pr-agent"
+      ) {
+        json(response, 400, { error: "Invalid reviewAgent" });
+        return;
+      }
       const flags: OrchestrateFlags = {
         ...(parsed.agents !== undefined ? { agents: parsed.agents } : {}),
         ...(parsed.agent !== undefined ? { agent: parsed.agent } : {}),
         ...(parsed.model !== undefined ? { model: parsed.model } : {}),
         ...(parsed.sandbox !== undefined ? { sandbox: parsed.sandbox } : {}),
         ...(parsed.vcs !== undefined ? { vcs: parsed.vcs } : {}),
-        ...(parsed.maxIterations !== undefined ? { maxIterations: parsed.maxIterations } : {}),
+        ...(parsed.maxIterations !== undefined
+          ? { maxIterations: parsed.maxIterations }
+          : {}),
+        ...(parsed.reviewAgent !== undefined
+          ? { reviewAgent: parsed.reviewAgent }
+          : {}),
       };
       const prompt = parsed.prompt;
       const cwd = parsed.cwd ?? registry.cwd;
-      // Ensure the workspace exists
+      // Ensure the workspace exists, detecting its VCS.
       if (!workspaces.has(cwd)) {
-        const registry = createRegistry(cwd);
-        workspaces.set(cwd, {
-          cwd,
-          label: cwd.split("/").filter(Boolean).pop() ?? cwd,
-          registry,
-          vcs: "git" as const,
-          jj: createDashboardJj(registry, undefined, "git"),
-          trackRun: async () => { throw new Error("not implemented"); },
-        });
+        const workspace = yield* Effect.tryPromise(() =>
+          context.ensureWorkspace(cwd),
+        ).pipe(
+          Effect.mapError(
+            (error) =>
+              new JjError({
+                message: `Could not open workspace: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+                args: [],
+              }),
+          ),
+        );
+        workspaces.set(cwd, workspace);
       }
+      const workspace = workspaces.get(cwd)!;
+      // Route the new orchestration's runs to the workspace the user selected,
+      // not the dashboard's default workspace.
+      const launchDashboard = {
+        ...context.dashboard,
+        runs: workspace.registry.runs,
+        plans: workspace.registry.plans,
+        createLoggingBridge: workspace.registry.createLoggingBridge,
+        createStandaloneBridge: workspace.registry.createStandaloneBridge,
+        declarePlan: workspace.registry.declarePlan,
+        blockTask: workspace.registry.blockTask,
+        publish: workspace.registry.publish,
+      };
+
+      // Preflight the review engine so a missing PR-Agent fails fast with a
+      // clear install hint instead of dying at the first review phase.
+      if (
+        (parsed.reviewAgent ?? "pr-agent") === "pr-agent"
+      ) {
+        const status = yield* Effect.promise(() =>
+          getReviewAgentStatus(cwd),
+        );
+        if (!status.available) {
+          json(response, 400, {
+            error: "PR-Agent is not available",
+            install:
+              "uv tool install --python 3.13 pr-agent",
+            detail: status.output,
+          });
+          return;
+        }
+      }
+
       orchestrationRunning = true;
       json(response, 202, { ok: true });
 
-      const displayRefPromise = Effect.runPromise(Ref.make<readonly DisplayEntry[]>([]));
-      displayRefPromise.then((displayRef) => {
-        context.runFork(
-          orchestratePrompt({ cwd, prompt, flags, name: parsed.name, dashboard: context.dashboard }).pipe(
-            Effect.provide(Layer.merge(SilentDisplay.layer(displayRef), NodeFileSystem.layer)),
-            Effect.catchAll((error) =>
-              Effect.sync(() => {
-                console.error("Orchestration failed:", error);
-              }),
+      const displayRefPromise = Effect.runPromise(
+        Ref.make<readonly DisplayEntry[]>([]),
+      );
+      displayRefPromise
+        .then((displayRef) => {
+          context.runFork(
+            orchestratePrompt({
+              cwd,
+              prompt,
+              flags,
+              name: parsed.name,
+              dashboard: launchDashboard,
+            }).pipe(
+              Effect.provide(
+                Layer.merge(
+                  SilentDisplay.layer(displayRef),
+                  NodeFileSystem.layer,
+                ),
+              ),
+              Effect.catchAll((error) =>
+                Effect.sync(() => {
+                  console.error("Orchestration failed:", error);
+                }),
+              ),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  orchestrationRunning = false;
+                }),
+              ),
             ),
-            Effect.ensuring(Effect.sync(() => {
-              orchestrationRunning = false;
-            })),
-          ),
-        );
-      }).catch((error) => {
-        console.error("Failed to create display ref:", error);
-        orchestrationRunning = false;
-      });
+          );
+        })
+        .catch((error) => {
+          console.error("Failed to create display ref:", error);
+          orchestrationRunning = false;
+        });
     }).pipe(Effect.provide(NodeFileSystem.layer));
   }
   if (request.method === "GET" && url.pathname.startsWith("/assets/")) {
@@ -439,6 +612,12 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
       /^\/api\/runs\/[^/]+\/diff$/u.test(url.pathname))
   ) {
     return serveDiff(context, url);
+  }
+  if (
+    request.method === "GET" &&
+    /^\/api\/runs\/[^/]+\/report$/u.test(url.pathname)
+  ) {
+    return serveReport(url, response, registry);
   }
   if (
     request.method === "POST" &&

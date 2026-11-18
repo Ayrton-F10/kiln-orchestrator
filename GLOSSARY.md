@@ -22,6 +22,10 @@ _Avoid_: "local" (ambiguous -- the sandbox also has a local filesystem)
 The AI coding tool invoked inside the **sandbox** (e.g. Claude Code, Codex).
 _Avoid_: "RALPH", "the bot", "Claude" (too specific -- agent is swappable)
 
+**Orchestration**:
+One run of the CLI against a task document: a plan of parallel **tasks**, each with its own **worktree** and **branch**, and a set of structural phases (planner, implementer, reviewer, fixer, re-reviewer, merger).
+_Avoid_: "pipeline", "workflow", "swarm"
+
 ### Sandboxes
 
 **Sandbox provider**:

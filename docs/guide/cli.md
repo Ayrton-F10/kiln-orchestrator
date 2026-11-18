@@ -20,7 +20,7 @@ See [Init](./init.md) for what [init](./glossary.md#init) asks, checks and write
 
 ## `sandcastle orchestrate <task-file.md>`
 
-Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, integrates the finished work, and keeps a live dashboard open until Ctrl+C. Flags win over `.sandcastle/config.json` (written by [init](./glossary.md#init)), which wins over the defaults: OpenCode and Bubblewrap. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard.
+Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, integrates the finished work, and keeps a live dashboard open until Ctrl+C. Flags win over `.sandcastle/config.json` (written by [init](./glossary.md#init)), which wins over the defaults: OpenCode and Bubblewrap. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard. The default PR-Agent review writes a patch and `review.md` / `review.json` under `.sandcastle/reviews/<orchestration-id>/`.
 
 | Option             | Required | Default                       | Description                                                        |
 | ------------------ | -------- | ----------------------------- | ------------------------------------------------------------------ |
@@ -32,6 +32,17 @@ Plans one [task](./glossary.md#task) document into parallel deliverables, gives 
 | `--vcs`            | No       | Auto-detected (`jj` or `git`) | Version control system for the repo                                |
 | `--port`           | No       | Next free port                | Dashboard port                                                     |
 | `--max-iterations` | No       | `10`                          | Maximum agent loops per deliverable before the reviewer checks it  |
+| `--review-agent`   | No       | `pr-agent`                    | Review engine: `pr-agent` or the legacy `builtin` in-sandbox review |
+
+## `sandcastle dashboard`
+
+Starts the dashboard server on its own and prints the URL to connect to. Unlike `orchestrate`, it does not run any agent: it only serves the live dashboard over the current repository's run history, so you can inspect past and in-flight [orchestrations](./glossary.md#orchestration), or launch new ones from the browser. The server stays up until Ctrl+C.
+
+| Option | Required | Default                      | Description                                               |
+| ------ | -------- | ---------------------------- | --------------------------------------------------------- |
+| `--port` | No     | Next free port               | Dashboard port                                            |
+| `--vcs`  | No     | Auto-detected (`jj` or `git`) | Version control system for the repo                       |
+| `--open` | No     | `false`                      | Open the dashboard in your browser                        |
 
 ## `sandcastle docker build-image`
 

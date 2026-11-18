@@ -8,7 +8,27 @@ export type {
   OrchestrateFileConfig,
   OrchestrateFlags,
   OrchestrateTask,
+  ReviewAgent,
 } from "./OrchestrateService.js";
+export {
+  formatReviewFeedback,
+  hasSecurityConcerns,
+  prAgentBinary,
+  prAgentDoctor,
+  prAgentReviewPaths,
+  reviewPolicy,
+} from "./orchestrate/pr-agent.js";
+export type {
+  PrAgentCoverage,
+  PrAgentDoctorResult,
+  PrAgentFinding,
+  PrAgentReport,
+  PrAgentReviewPaths,
+  PrAgentReviewRequest,
+  PrAgentReviewResult,
+  ReviewPolicy,
+  ReviewPolicyConfig,
+} from "./orchestrate/pr-agent.js";
 export type {
   RunOptions,
   RunResult,

@@ -264,6 +264,41 @@ test("uses injected jj commands, recovers stale copies, and preserves conflicts"
   }
 });
 
+test("serves a persisted review report as markdown and JSON", async () => {
+  const cwd = await fsPromises.mkdtemp(join(tmpdir(), "sandcastle-report-"));
+  dirs.push(cwd);
+  const reportDir = join(cwd, ".sandcastle", "reviews", "orch-1", "task-1");
+  await fsPromises.mkdir(reportDir, { recursive: true });
+  const reportPath = join(reportDir, "review.md");
+  await fsPromises.writeFile(reportPath, "# Review\n\nLooks good.\n", "utf8");
+  await fsPromises.writeFile(
+    join(reportDir, "review.json"),
+    JSON.stringify({ review: { score: 9 } }),
+    "utf8",
+  );
+  const dashboard = await startDashboard({ cwd, vcs: "git" });
+  try {
+    const runId = "orch-1:reviewer:task";
+    dashboard.createStandaloneBridge(runId, "reviewer");
+    dashboard.runs.get(runId)!.reportPath = reportPath;
+    const base = `/api/runs/${encodeURIComponent(runId)}/report`;
+    const markdown = await httpRequest(new URL(base, dashboard.url));
+    expect(markdown.status).toBe(200);
+    expect(markdown.body).toContain("Looks good.");
+    const json = await httpRequest(
+      new URL(`${base}?format=json`, dashboard.url),
+    );
+    expect(json.status).toBe(200);
+    expect(JSON.parse(json.body)).toStrictEqual({ review: { score: 9 } });
+    const missing = await httpRequest(
+      new URL("/api/runs/nope/report", dashboard.url),
+    );
+    expect(missing.status).toBe(404);
+  } finally {
+    await dashboard.close();
+  }
+});
+
 describe.skipIf(!hasJj)("jj dashboard integration", () => {
   it("supports explicit jj head mode in a colocated repo", async () => {
     const cwd = await fsPromises.mkdtemp(
@@ -297,8 +332,8 @@ describe.skipIf(!hasJj)("jj dashboard integration", () => {
     dirs.push(cwd);
     const dashboard = await startDashboard({ cwd });
     try {
-      dashboard.createLoggingBridge("one", "One");
-      dashboard.createLoggingBridge("two", "Two");
+      dashboard.createStandaloneBridge("one", "One");
+      dashboard.createStandaloneBridge("two", "Two");
       const response = await httpRequest(
         new URL("/api/runs/one/abort", dashboard.url),
         "POST",
