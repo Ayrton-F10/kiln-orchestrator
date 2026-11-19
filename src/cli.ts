@@ -32,13 +32,18 @@ import {
   beadsVersionWarning,
   sandboxProviderPreflightWarning,
   agentCliWarning,
+  readScaffoldConfig,
 } from "./InitService.js";
 import type {
   AgentEntry,
   IssueTrackerEntry,
   PackageManager,
+  ReviewAgent,
   SandboxProviderEntry,
+  ScaffoldConfig,
 } from "./InitService.js";
+import { detectRepoVcs, ensureRepository } from "./vcs.js";
+import type { Vcs } from "./vcs.js";
 import { orchestrateRepo, openBrowser } from "./OrchestrateService.js";
 import type { OrchestrateFlags } from "./orchestrate/index.js";
 import { defaultImageName } from "./sandboxes/docker.js";
@@ -47,6 +52,16 @@ import type { DockerError, PodmanError } from "./errors.js";
 import { VERSION } from "./version.js";
 import { startDashboard } from "./run.js";
 import { suspendSignalShutdown } from "./shutdownRegistry.js";
+import type { DoctorCheck } from "./doctor.js";
+import {
+  doctorSandboxChecks,
+  doctorSeverity,
+  formatDoctorCheck,
+  formatDoctorSummary,
+  hostChecks,
+  resolveDoctorContext,
+  summarizeChecks,
+} from "./doctor.js";
 
 // --- Shared options ---
 
@@ -206,6 +221,23 @@ const issueTrackerOption = Options.text("issue-tracker").pipe(
   Options.optional,
 );
 
+const initVcsOption = Options.choice("vcs", ["git", "jj"]).pipe(
+  Options.withDescription(
+    "Version control system (default: the folder's repo, or jj when it has none)",
+  ),
+  Options.optional,
+);
+
+const initReviewAgentOption = Options.choice("review-agent", [
+  "builtin",
+  "pr-agent",
+]).pipe(
+  Options.withDescription(
+    "Review engine for orchestration (default: pr-agent)",
+  ),
+  Options.optional,
+);
+
 // Tri-state booleans (Some(true) / Some(false) / None) so we can tell "user
 // chose false" from "user didn't pass the flag at all" — only the latter
 // triggers the interactive prompt.
@@ -269,6 +301,8 @@ interface InitFlags {
   readonly createLabel: Option.Option<"true" | "false">;
   readonly buildImage: Option.Option<"true" | "false">;
   readonly installTemplateDeps: Option.Option<"true" | "false">;
+  readonly vcs: Option.Option<Vcs>;
+  readonly reviewAgent: Option.Option<ReviewAgent>;
 }
 
 /** The tri-state confirm flags: Some when the flag was passed. */
@@ -429,6 +463,8 @@ interface InitSelection {
   readonly sandboxProvider: SandboxProviderEntry;
   readonly issueTracker: IssueTrackerEntry;
   readonly template: string;
+  readonly vcs: Vcs;
+  readonly reviewAgent: ReviewAgent;
 }
 
 const selectAgent = (
@@ -532,10 +568,11 @@ const selectTemplate = (
 const selectInitChoices = (
   flags: InitFlags,
   isInteractive: boolean,
+  cwd: string,
 ): Effect.Effect<InitSelection, InitError> =>
   Effect.gen(function* () {
     const agent = yield* selectAgent(flags.agent, isInteractive);
-    // Resolve model: CLI flag > agent default
+    // Resolve model: CLI flag (or existing config) > agent default
     const model =
       flags.model._tag === "Some" ? flags.model.value : agent.defaultModel;
     const sandboxProvider = yield* selectSandboxProvider(
@@ -547,7 +584,21 @@ const selectInitChoices = (
       isInteractive,
     );
     const template = yield* selectTemplate(flags.template, isInteractive);
-    return { agent, model, sandboxProvider, issueTracker, template };
+    const vcs =
+      flags.vcs._tag === "Some"
+        ? flags.vcs.value
+        : ((yield* detectRepoVcs(cwd)) ?? "jj");
+    const reviewAgent =
+      flags.reviewAgent._tag === "Some" ? flags.reviewAgent.value : "pr-agent";
+    return {
+      agent,
+      model,
+      sandboxProvider,
+      issueTracker,
+      template,
+      vcs,
+      reviewAgent,
+    };
   });
 
 /**
@@ -759,12 +810,80 @@ const finishInit = (
     yield* d.status("Init complete! Image built successfully.", "success");
   });
 
+/** Uses the flag when given; otherwise an existing config value when valid. */
+const someOrExisting = <T>(
+  flag: Option.Option<T>,
+  value: T | undefined,
+): Option.Option<T> =>
+  flag._tag === "Some" || value === undefined ? flag : Option.some(value);
+
+/**
+ * Re-running init on an existing config treats its values as the defaults, so
+ * the update only fills gaps instead of asking (or requiring) every flag
+ * again. An explicit flag still wins.
+ */
+const withExistingConfig = (
+  flags: InitFlags,
+  existing: ScaffoldConfig | undefined,
+): InitFlags => {
+  if (existing === undefined) {
+    return flags;
+  }
+  const agent =
+    existing.agent !== undefined && getAgent(existing.agent) !== undefined
+      ? existing.agent
+      : undefined;
+  const sandbox =
+    existing.sandboxProvider !== undefined &&
+    getSandboxProvider(existing.sandboxProvider) !== undefined
+      ? existing.sandboxProvider
+      : undefined;
+  const tracker =
+    existing.issueTracker !== undefined &&
+    getIssueTracker(existing.issueTracker) !== undefined
+      ? existing.issueTracker
+      : undefined;
+  const template =
+    existing.template !== undefined &&
+    listTemplates().some((entry) => entry.name === existing.template)
+      ? existing.template
+      : undefined;
+  const vcs: Vcs | undefined =
+    existing.vcs === "git" || existing.vcs === "jj" ? existing.vcs : undefined;
+  const reviewAgent: ReviewAgent | undefined =
+    existing.reviewAgent === "builtin" || existing.reviewAgent === "pr-agent"
+      ? existing.reviewAgent
+      : undefined;
+  return {
+    ...flags,
+    agent: someOrExisting(flags.agent, agent),
+    model: someOrExisting(
+      flags.model,
+      typeof existing.model === "string" ? existing.model : undefined,
+    ),
+    sandbox: someOrExisting(flags.sandbox, sandbox),
+    issueTracker: someOrExisting(flags.issueTracker, tracker),
+    template: someOrExisting(flags.template, template),
+    vcs: someOrExisting(flags.vcs, vcs),
+    reviewAgent: someOrExisting(flags.reviewAgent, reviewAgent),
+    // An update must not create a label, install dependencies or build an
+    // image unless the user explicitly asks again.
+    createLabel: someOrExisting(flags.createLabel, "false" as const),
+    buildImage: someOrExisting(flags.buildImage, "false" as const),
+    installTemplateDeps: someOrExisting(
+      flags.installTemplateDeps,
+      "false" as const,
+    ),
+  };
+};
+
 /**
  * Validates the flags and settles every choice, by flag or prompt, before
  * anything is written.
  */
 const decideInit = (
   flags: InitFlags,
+  cwd: string,
 ): Effect.Effect<
   {
     cwd: string;
@@ -776,31 +895,36 @@ const decideInit = (
   FileSystem.FileSystem
 > =>
   Effect.gen(function* () {
-    const cwd = process.cwd();
     // Early validation of CLI flags before interactive prompts
     yield* validateRegistryFlags(flags);
+    const existing = yield* readScaffoldConfig(cwd);
+    const effectiveFlags = withExistingConfig(flags, existing);
 
     const choices: InitConfirmChoices = {
-      createLabel: choiceToTriBool(flags.createLabel),
-      buildImage: choiceToTriBool(flags.buildImage),
-      installTemplateDeps: choiceToTriBool(flags.installTemplateDeps),
+      createLabel: choiceToTriBool(effectiveFlags.createLabel),
+      buildImage: choiceToTriBool(effectiveFlags.buildImage),
+      installTemplateDeps: choiceToTriBool(effectiveFlags.installTemplateDeps),
     };
 
     const isInteractive = process.stdin.isTTY === true;
 
-    // Without a TTY, every prompt init would show must be answered by a flag.
-    // Check them all here, before anything is written (the label, .sandcastle/,
-    // zod), and name every missing flag at once, so a scripted init never
-    // stops halfway with a partial scaffold behind it.
+    // Without a TTY, every prompt init would show must be answered by a flag
+    // or an existing config. Check them all here, before anything is written
+    // (the label, .sandcastle/, zod), and name every missing flag at once, so
+    // a scripted init never stops halfway with a partial scaffold behind it.
     if (!isInteractive) {
-      const missing = yield* missingInitFlags(flags, choices, cwd);
+      const missing = yield* missingInitFlags(effectiveFlags, choices, cwd);
       yield* failInitUnless(
         missing.length === 0,
         nonInteractiveMessage(missing),
       );
     }
 
-    const selection = yield* selectInitChoices(flags, isInteractive);
+    const selection = yield* selectInitChoices(
+      effectiveFlags,
+      isInteractive,
+      cwd,
+    );
     return { cwd, isInteractive, choices, selection };
   });
 
@@ -820,6 +944,8 @@ const scaffoldSelection = (
     createLabel: options.createLabel,
     issueTracker: selection.issueTracker,
     sandboxProvider: selection.sandboxProvider,
+    vcs: selection.vcs,
+    reviewAgent: selection.reviewAgent,
     imageName:
       selection.sandboxProvider.image === undefined
         ? undefined
@@ -896,6 +1022,12 @@ const completeInit = (
 const initCommand = Command.make(
   "init",
   {
+    directory: Args.directory({ name: "directory" }).pipe(
+      Args.withDescription(
+        "Directory to initialize (default: current directory)",
+      ),
+      Args.optional,
+    ),
     imageName: imageNameOption,
     template: templateOption,
     agent: agentOption,
@@ -905,12 +1037,30 @@ const initCommand = Command.make(
     createLabel: createLabelOption,
     buildImage: buildImageOption,
     installTemplateDeps: installTemplateDepsOption,
+    vcs: initVcsOption,
+    reviewAgent: initReviewAgentOption,
   },
-  (flags) =>
+  ({ directory, ...flags }) =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
       const d = yield* Display;
-      const { cwd, isInteractive, choices, selection } =
-        yield* decideInit(flags);
+      const cwd = resolve(Option.getOrElse(directory, () => process.cwd()));
+      const info = yield* fs
+        .stat(cwd)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (info?.type !== "Directory") {
+        return yield* new InitError({ message: `Not a directory: ${cwd}` });
+      }
+
+      const { isInteractive, choices, selection } = yield* decideInit(
+        flags,
+        cwd,
+      );
+      // Initialise the repository before anything reads it. A folder with no
+      // repo becomes a colocated jj repo by default, so orchestration works
+      // immediately after init.
+      yield* ensureRepository(cwd, selection.vcs);
+
       const context = { cwd, isInteractive };
       const shouldCreateLabel = yield* offerSandcastleLabel(
         selection,
@@ -919,7 +1069,7 @@ const initCommand = Command.make(
       );
 
       const scaffoldResult = yield* d.spinner(
-        "Scaffolding .sandcastle/ config directory...",
+        "Preparing .sandcastle/ config directory...",
         scaffoldSelection(selection, {
           cwd,
           createLabel: shouldCreateLabel,
@@ -1249,6 +1399,74 @@ const dashboardCommand = Command.make(
     }),
 );
 
+// --- Doctor command ---
+
+const doctorHostOnlyOption = Options.boolean("host-only").pipe(
+  Options.withDescription(
+    "Only check the host; don't start a sandbox to check the agent in",
+  ),
+);
+
+/**
+ * `kiln doctor` — check that the agent can reach its model, on the host and
+ * in a sandbox. The sandbox half starts a real sandbox on the project
+ * directory, so it is slower than the host half.
+ */
+const doctorCommand = Command.make(
+  "doctor",
+  {
+    directory: Args.directory({ name: "directory" }).pipe(
+      Args.withDescription("Directory to check (default: current directory)"),
+      Args.optional,
+    ),
+    agent: agentOption,
+    model: initModelOption,
+    sandbox: sandboxOption,
+    hostOnly: doctorHostOnlyOption,
+  },
+  ({ directory, agent, model, sandbox, hostOnly }) =>
+    Effect.gen(function* () {
+      const d = yield* Display;
+      const cwd = resolve(Option.getOrElse(directory, () => process.cwd()));
+      const config = yield* readScaffoldConfig(cwd).pipe(
+        Effect.catchAll(() => Effect.succeed(undefined)),
+      );
+      const context = yield* resolveDoctorContext({
+        cwd,
+        config,
+        overrides: {
+          ...(agent._tag === "Some" ? { agent: agent.value } : {}),
+          ...(model._tag === "Some" ? { model: model.value } : {}),
+          ...(sandbox._tag === "Some" ? { sandbox: sandbox.value } : {}),
+        },
+      });
+
+      const print = (checks: readonly DoctorCheck[]) =>
+        Effect.forEach(checks, (check) =>
+          d.status(formatDoctorCheck(check), doctorSeverity(check.status)),
+        );
+
+      const hostFindings = yield* hostChecks(context);
+      yield* print(hostFindings);
+      const sandboxFindings = hostOnly
+        ? []
+        : yield* d.spinner(
+            "Checking the sandbox...",
+            doctorSandboxChecks(context),
+          );
+      yield* print(sandboxFindings);
+
+      const report = summarizeChecks([...hostFindings, ...sandboxFindings]);
+      yield* d.status(
+        formatDoctorSummary(report),
+        report.failures > 0 ? "error" : "success",
+      );
+      if (report.failures > 0) {
+        yield* Effect.sync(() => process.exit(1));
+      }
+    }),
+);
+
 // --- Root command ---
 
 const rootCommand = Command.make("kiln", {}, () =>
@@ -1264,6 +1482,7 @@ export const kiln = rootCommand.pipe(
     initCommand,
     orchestrateCommand,
     dashboardCommand,
+    doctorCommand,
     dockerCommand,
     podmanCommand,
   ]),

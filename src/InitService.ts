@@ -6,6 +6,8 @@ import { assertBwrapUsable } from "./bwrapPreflight.js";
 import { InitError } from "./errors.js";
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
+import { detectRepoVcs, ensureRepository } from "./vcs.js";
+import type { Vcs } from "./vcs.js";
 
 const GITIGNORE = `.env
 logs/
@@ -19,6 +21,27 @@ worktrees/
  */
 const SETUP_ISSUE_TRACKER_DOC = "SETUP_ISSUE_TRACKER.md";
 const SETUP_ISSUE_TRACKER_PATH = `.sandcastle/${SETUP_ISSUE_TRACKER_DOC}`;
+
+/** Which review engine `kiln orchestrate` uses by default. */
+export type ReviewAgent = "builtin" | "pr-agent";
+
+/** The known keys of `.sandcastle/config.json`, plus any newer keys it holds. */
+export interface ScaffoldConfig {
+  readonly agent?: string;
+  readonly model?: string;
+  readonly sandboxProvider?: string;
+  readonly issueTracker?: string;
+  readonly template?: string;
+  readonly vcs?: Vcs;
+  readonly reviewAgent?: ReviewAgent;
+  readonly [key: string]: unknown;
+}
+
+const CONFIG_FILENAME = "config.json";
+const DEFAULT_TEMPLATE = "blank";
+const DEFAULT_REVIEW_AGENT: ReviewAgent = "pr-agent";
+const configPath = (repoDir: string): string =>
+  join(repoDir, ".sandcastle", CONFIG_FILENAME);
 
 export interface TemplateMetadata {
   name: string;
@@ -235,6 +258,13 @@ export interface AgentEntry {
    * with `install` when a native provider is chosen and `command` is missing.
    */
   readonly hostCli: { readonly command: string; readonly install: string };
+  /**
+   * The env vars that carry this agent's credential. Any one of them is
+   * enough. A credential only reaches a sandbox when the project declares the
+   * variable in `.sandcastle/.env`, so `kiln doctor` checks these against the
+   * project's declarations.
+   */
+  readonly credentialEnvVars: readonly string[];
 }
 
 const CLAUDE_CODE_DOCKERFILE = `FROM node:22-bookworm
@@ -456,6 +486,7 @@ CLAUDE_CODE_OAUTH_TOKEN=
       command: "claude",
       install: "curl -fsSL https://claude.ai/install.sh | bash",
     },
+    credentialEnvVars: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
   },
   {
     name: "pi",
@@ -470,6 +501,7 @@ ANTHROPIC_API_KEY=`,
       command: "pi",
       install: "npm install -g @earendil-works/pi-coding-agent",
     },
+    credentialEnvVars: ["ANTHROPIC_API_KEY"],
   },
   {
     name: "codex",
@@ -484,6 +516,7 @@ CODEX_API_KEY=`,
       command: "codex",
       install: "npm install -g @openai/codex",
     },
+    credentialEnvVars: ["CODEX_API_KEY"],
   },
   {
     name: "cursor",
@@ -499,6 +532,7 @@ CURSOR_API_KEY=`,
       command: "agent",
       install: "curl https://cursor.com/install -fsS | bash",
     },
+    credentialEnvVars: ["CURSOR_API_KEY"],
   },
   {
     name: "opencode",
@@ -513,6 +547,7 @@ OPENCODE_API_KEY=`,
       command: "opencode",
       install: "npm install -g opencode-ai@latest",
     },
+    credentialEnvVars: ["OPENCODE_API_KEY"],
   },
   {
     name: "copilot",
@@ -530,6 +565,7 @@ COPILOT_GITHUB_TOKEN=`,
       command: "copilot",
       install: "npm install -g @github/copilot",
     },
+    credentialEnvVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   },
 ];
 
@@ -546,7 +582,7 @@ const isFile = (
   );
 
 /** True when a file named `command` is in one of the host `PATH` dirs. */
-const isOnHostPath = (
+export const isOnHostPath = (
   command: string,
 ): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
@@ -1071,34 +1107,43 @@ const COMPILED_FILE_EXTENSIONS = [
   ".d.mts.map",
 ];
 
+/**
+ * Copies the template's files that are missing, leaving existing files (and
+ * any user edits in them) untouched. Returns the names it created.
+ */
 const copyTemplateFiles = (
   templateDir: string,
   destDir: string,
   mainFilename: string,
-): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+): Effect.Effect<string[], InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const files = yield* fs
       .readDirectory(templateDir)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    yield* Effect.all(
-      files
-        .filter(
-          (f) =>
-            f !== "template.json" &&
-            f !== ".env.example" &&
-            !COMPILED_FILE_EXTENSIONS.some((ext) => f.endsWith(ext)),
-        )
-        .map((f) => {
-          const destName = f === "main.mts" ? mainFilename : f;
-          return fs
-            .copyFile(join(templateDir, f), join(destDir, destName))
-            .pipe(
-              Effect.mapError((e) => new InitError({ message: e.message })),
-            );
-        }),
-      { concurrency: "unbounded" },
-    );
+    const created: string[] = [];
+    for (const file of files) {
+      if (
+        file === "template.json" ||
+        file === ".env.example" ||
+        COMPILED_FILE_EXTENSIONS.some((ext) => file.endsWith(ext))
+      ) {
+        continue;
+      }
+      const destName = file === "main.mts" ? mainFilename : file;
+      const dest = join(destDir, destName);
+      const exists = yield* fs
+        .exists(dest)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      if (exists) {
+        continue;
+      }
+      yield* fs
+        .copyFile(join(templateDir, file), dest)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      created.push(destName);
+    }
+    return created;
   });
 
 /** What gets written into the scaffolded main file. */
@@ -1110,34 +1155,93 @@ interface MainFileChoices {
   readonly sandboxProvider: SandboxProviderEntry;
   readonly issueTracker: IssueTrackerEntry;
   readonly templateName: string;
+  readonly vcs: Vcs;
+  readonly reviewAgent: ReviewAgent;
   readonly imageName: string | undefined;
 }
 
 /** The settings `sandcastle orchestrate` reads back from .sandcastle/. */
-const configJson = (choices: MainFileChoices): string =>
-  `${JSON.stringify(
-    {
-      agent: choices.agent.name,
-      model: choices.model,
-      sandboxProvider: choices.sandboxProvider.name,
-      issueTracker: choices.issueTracker.name,
-      template: choices.templateName,
-    },
-    null,
-    2,
-  )}\n`;
+const configDefaults = (choices: MainFileChoices): ScaffoldConfig => ({
+  agent: choices.agent.name,
+  model: choices.model,
+  sandboxProvider: choices.sandboxProvider.name,
+  issueTracker: choices.issueTracker.name,
+  template: choices.templateName,
+  vcs: choices.vcs,
+  reviewAgent: choices.reviewAgent,
+});
 
-/** Write the selected setup as .sandcastle/config.json. */
+/**
+ * Reads `.sandcastle/config.json`. A missing file is `undefined`; malformed
+ * JSON is an error, so init never overwrites a config it cannot understand.
+ */
+const readConfigFile = (
+  path: string,
+): Effect.Effect<
+  ScaffoldConfig | undefined,
+  InitError,
+  FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!exists) {
+      return undefined;
+    }
+    const text = yield* fs
+      .readFileString(path)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return yield* new InitError({
+        message: `${path} is not valid JSON: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    }
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return yield* new InitError({
+        message: `${path} must contain a JSON object.`,
+      });
+    }
+    return parsed as ScaffoldConfig;
+  });
+
+export const readScaffoldConfig = (
+  repoDir: string,
+): Effect.Effect<
+  ScaffoldConfig | undefined,
+  InitError,
+  FileSystem.FileSystem
+> => readConfigFile(configPath(repoDir));
+
+/**
+ * Write the selected setup as `.sandcastle/config.json`, keeping every value
+ * an older config already has and adding the keys it lacks.
+ */
 const writeConfigJson = (
   choices: MainFileChoices,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
+    const path = join(choices.configDir, CONFIG_FILENAME);
+    const existing = yield* readConfigFile(path);
+    const kept = Object.fromEntries(
+      Object.entries(existing ?? {}).filter(
+        ([, value]) => value !== undefined && value !== null,
+      ),
+    );
+    const merged = { ...configDefaults(choices), ...kept };
     yield* fs
-      .writeFileString(
-        join(choices.configDir, "config.json"),
-        configJson(choices),
-      )
+      .writeFileString(path, `${JSON.stringify(merged, null, 2)}\n`)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
   });
 
@@ -1280,13 +1384,16 @@ const applyIssueTrackerSandboxOptions = (
  */
 const rewritePromptFiles = (
   configDir: string,
+  only?: ReadonlySet<string>,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const files = yield* fs
       .readDirectory(configDir)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    const mdFiles = files.filter((f) => f.endsWith(".md"));
+    const mdFiles = files.filter(
+      (f) => f.endsWith(".md") && (only === undefined || only.has(f)),
+    );
     yield* Effect.all(
       mdFiles.map((f) =>
         Effect.gen(function* () {
@@ -1334,41 +1441,49 @@ const isTextFile = (filename: string): boolean => {
   return TEXT_FILE_EXTENSIONS.has(filename.slice(dotIdx));
 };
 
+/** Fills the issue tracker's `{{KEY}}` placeholders in one text value. */
+const applyTemplateArgs = (
+  content: string,
+  issueTracker: IssueTrackerEntry,
+): string => {
+  let updated = content;
+  for (const [key, value] of Object.entries(issueTracker.templateArgs)) {
+    updated = updated.replaceAll(new RegExp(`\\{\\{${key}\\}\\}`, "gu"), value);
+  }
+  return updated;
+};
+
 /**
  * Replace `{{KEY}}` template arguments from the issue tracker's
- * `templateArgs` map in all text files in the scaffolded config directory.
+ * `templateArgs` map in the text files this run created. Existing files are
+ * user content: init leaves them alone.
  */
 const substituteTemplateArgs = (
   configDir: string,
   issueTracker: IssueTrackerEntry,
+  only?: ReadonlySet<string>,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const files = yield* fs
       .readDirectory(configDir)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    const textFiles = files.filter((f) => isTextFile(f));
+    const textFiles = files.filter(
+      (f) => isTextFile(f) && (only === undefined || only.has(f)),
+    );
     yield* Effect.all(
       textFiles.map((f) =>
         Effect.gen(function* () {
           const filePath = join(configDir, f);
-          let content = yield* fs
+          const content = yield* fs
             .readFileString(filePath)
             .pipe(
               Effect.mapError((e) => new InitError({ message: e.message })),
             );
-          const original = content;
-          for (const [key, value] of Object.entries(
-            issueTracker.templateArgs,
-          )) {
-            content = content.replaceAll(
-              new RegExp(`\\{\\{${key}\\}\\}`, "gu"),
-              value,
-            );
-          }
-          if (content !== original) {
+          const updated = applyTemplateArgs(content, issueTracker);
+          if (updated !== content) {
             yield* fs
-              .writeFileString(filePath, content)
+              .writeFileString(filePath, updated)
               .pipe(
                 Effect.mapError((e) => new InitError({ message: e.message })),
               );
@@ -1489,10 +1604,34 @@ export interface ScaffoldOptions {
    * Omit to keep the provider's default, repo-scoped image name.
    */
   imageName?: string;
+  /** Version control system orchestration uses. Defaults to jj. */
+  vcs?: Vcs;
+  /** Review engine orchestration uses. Defaults to pr-agent. */
+  reviewAgent?: ReviewAgent;
 }
 
 export interface ScaffoldResult {
   mainFilename: string;
+  /** Whether `.sandcastle/` existed before this run. */
+  updated: boolean;
+  /** Files this run created; existing files are never returned. */
+  createdFiles: readonly string[];
+}
+
+/** Everything `initializeWorkspace` may override; the rest comes from config. */
+export interface InitializeWorkspaceOptions {
+  agent?: AgentEntry;
+  model?: string;
+  templateName?: string;
+  issueTracker?: IssueTrackerEntry;
+  sandboxProvider?: SandboxProviderEntry;
+  imageName?: string;
+  vcs?: Vcs;
+  reviewAgent?: ReviewAgent;
+}
+
+export interface InitializeWorkspaceResult extends ScaffoldResult {
+  vcs: Vcs;
 }
 
 /**
@@ -1509,70 +1648,188 @@ const detectMainFilename = (
       : "main.mts";
   });
 
-/** Creates `.sandcastle/`, failing when it already exists. */
-const createConfigDir = (
+/** Creates `.sandcastle/`, or keeps the existing directory. */
+const ensureConfigDir = (
   configDir: string,
+): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fs) => fs.makeDirectory(configDir, { recursive: true })),
+    Effect.mapError((e) => new InitError({ message: e.message })),
+  );
+
+/** Writes `content` unless the file exists; returns whether it was created. */
+const writeFileIfMissing = (
+  path: string,
+  content: string,
+): Effect.Effect<boolean, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (exists) {
+      return false;
+    }
+    yield* fs
+      .writeFileString(path, content)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    return true;
+  });
+
+/** Appends the lines of `generated` that `current` does not already contain. */
+const mergeLines = (
+  path: string,
+  generated: string,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const exists = yield* fs
-      .exists(configDir)
-      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    if (exists) {
-      return yield* new InitError({
-        message:
-          ".sandcastle/ directory already exists. Remove it first if you want to re-initialize.",
-      });
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!exists) {
+      yield* fs
+        .writeFileString(path, generated)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      return;
     }
-    yield* fs
-      .makeDirectory(configDir, { recursive: false })
+    const current = yield* fs
+      .readFileString(path)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    const present = new Set(current.split("\n").map((line) => line.trim()));
+    const missing = generated
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !present.has(line.trim()));
+    if (missing.length === 0) {
+      return;
+    }
+    const separator = current.endsWith("\n") ? "" : "\n";
+    yield* fs
+      .writeFileString(path, `${current}${separator}${missing.join("\n")}\n`)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+  });
+
+/** The env keys an `.env.example` line declares, commented or not. */
+const envLineKey = (line: string): string | undefined =>
+  /^#?\s*(?<key>[A-Z][A-Z0-9_]*)\s*=/u.exec(line)?.groups?.["key"];
+
+/**
+ * Adds the generated env keys an older `.env.example` lacks, carrying their
+ * explanatory comments with them. Existing lines are never rewritten.
+ */
+const mergeEnvExample = (
+  path: string,
+  generated: string,
+): Effect.Effect<boolean, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!exists) {
+      yield* fs
+        .writeFileString(path, generated)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      return true;
+    }
+    const current = yield* fs
+      .readFileString(path)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    const present = new Set(
+      current
+        .split("\n")
+        .map(envLineKey)
+        .filter((key) => key !== undefined),
+    );
+    const additions: string[] = [];
+    let comments: string[] = [];
+    for (const line of generated.split("\n")) {
+      const key = envLineKey(line);
+      if (key !== undefined) {
+        if (!present.has(key)) {
+          additions.push(...comments, line);
+          present.add(key);
+        }
+        comments = [];
+        continue;
+      }
+      if (line.trim().startsWith("#")) {
+        comments.push(line);
+      } else {
+        comments = [];
+      }
+    }
+    if (additions.length === 0) {
+      return false;
+    }
+    const separator = current.endsWith("\n\n")
+      ? ""
+      : current.endsWith("\n")
+        ? "\n"
+        : "\n\n";
+    yield* fs
+      .writeFileString(path, `${current}${separator}${additions.join("\n")}\n`)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    return false;
   });
 
 /**
  * Writes the Dockerfile (for a provider with an image), `.gitignore`,
- * `.env.example` and `config.json`, and copies the template's files.
+ * `.env.example` and `config.json`, and copies the template's files. Every
+ * file that already exists is left as it is; config and `.env.example` gain
+ * only the keys they lack.
  */
 const writeScaffoldFiles = (
   choices: MainFileChoices,
   templateDir: string,
-): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+): Effect.Effect<string[], InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const { configDir, agent, issueTracker } = choices;
-    // Build .env.example from agent + issue tracker env blocks
+    const created: string[] = [];
+    const { image } = choices.sandboxProvider;
+    if (image !== undefined) {
+      const made = yield* writeFileIfMissing(
+        join(configDir, image.containerfileName),
+        agent.dockerfileTemplate,
+      );
+      if (made) {
+        created.push(image.containerfileName);
+      }
+    }
+    const gitignorePath = join(configDir, ".gitignore");
+    const hadGitignore = yield* fs
+      .exists(gitignorePath)
+      .pipe(Effect.orElseSucceed(() => false));
+    yield* mergeLines(gitignorePath, GITIGNORE);
+    if (!hadGitignore) {
+      created.push(".gitignore");
+    }
+
     const envExampleParts = [agent.envExample];
     if (issueTracker.envExample) {
       envExampleParts.push(issueTracker.envExample);
     }
-    const envExampleContent = `${envExampleParts.join("\n")}\n`;
-
-    const { image } = choices.sandboxProvider;
-    yield* Effect.all(
-      [
-        ...(image === undefined
-          ? []
-          : [
-              fs
-                .writeFileString(
-                  join(configDir, image.containerfileName),
-                  agent.dockerfileTemplate,
-                )
-                .pipe(
-                  Effect.mapError((e) => new InitError({ message: e.message })),
-                ),
-            ]),
-        fs
-          .writeFileString(join(configDir, ".gitignore"), GITIGNORE)
-          .pipe(Effect.mapError((e) => new InitError({ message: e.message }))),
-        fs
-          .writeFileString(join(configDir, ".env.example"), envExampleContent)
-          .pipe(Effect.mapError((e) => new InitError({ message: e.message }))),
-        writeConfigJson(choices),
-        copyTemplateFiles(templateDir, configDir, choices.mainFilename),
-      ],
-      { concurrency: "unbounded" },
+    const envExampleContent = applyTemplateArgs(
+      `${envExampleParts.join("\n")}\n`,
+      issueTracker,
     );
+    const madeEnv = yield* mergeEnvExample(
+      join(configDir, ".env.example"),
+      envExampleContent,
+    );
+    if (madeEnv) {
+      created.push(".env.example");
+    }
+
+    yield* writeConfigJson(choices);
+    created.push(
+      ...(yield* copyTemplateFiles(
+        templateDir,
+        configDir,
+        choices.mainFilename,
+      )),
+    );
+    return created;
   });
 
 /**
@@ -1583,20 +1840,39 @@ const writeScaffoldFiles = (
  */
 const writeSetupIssueTrackerDoc = (
   choices: MainFileChoices,
-): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+): Effect.Effect<boolean, InitError, FileSystem.FileSystem> => {
+  const { image } = choices.sandboxProvider;
+  return writeFileIfMissing(
+    join(choices.configDir, SETUP_ISSUE_TRACKER_DOC),
+    buildSetupIssueTrackerDoc(
+      image === undefined
+        ? undefined
+        : buildImageShellCommand(image, choices.imageName),
+    ),
+  );
+};
+
+/** The main file an existing scaffold already uses, or the detected default. */
+const resolveMainFilename = (
+  repoDir: string,
+  configDir: string,
+): Effect.Effect<string, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const { image } = choices.sandboxProvider;
-    yield* fs
-      .writeFileString(
-        join(choices.configDir, SETUP_ISSUE_TRACKER_DOC),
-        buildSetupIssueTrackerDoc(
-          image === undefined
-            ? undefined
-            : buildImageShellCommand(image, choices.imageName),
-        ),
-      )
-      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    const desired = yield* detectMainFilename(repoDir);
+    const candidates = [
+      desired,
+      desired === "main.ts" ? "main.mts" : "main.ts",
+    ];
+    for (const candidate of candidates) {
+      const exists = yield* fs
+        .exists(join(configDir, candidate))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (exists) {
+        return candidate;
+      }
+    }
+    return desired;
   });
 
 export const scaffold = (
@@ -1605,15 +1881,21 @@ export const scaffold = (
 ): Effect.Effect<ScaffoldResult, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const {
-      templateName = "blank",
+      templateName = DEFAULT_TEMPLATE,
       createLabel = true,
       issueTracker = ISSUE_TRACKER_REGISTRY[0], // default: github-issues
       sandboxProvider = SANDBOX_PROVIDER_REGISTRY[0], // default: docker
+      vcs = "jj",
+      reviewAgent = DEFAULT_REVIEW_AGENT,
     } = options;
+    const fs = yield* FileSystem.FileSystem;
     const configDir = join(repoDir, ".sandcastle");
+    const updated = yield* fs
+      .exists(configDir)
+      .pipe(Effect.orElseSucceed(() => false));
     // Reads package.json only, so it can run before the directory exists.
-    const mainFilename = yield* detectMainFilename(repoDir);
-    yield* createConfigDir(configDir);
+    const mainFilename = yield* resolveMainFilename(repoDir, configDir);
+    yield* ensureConfigDir(configDir);
 
     const templateDir = yield* getTemplateDir(templateName);
     const choices: MainFileChoices = {
@@ -1624,28 +1906,118 @@ export const scaffold = (
       sandboxProvider,
       issueTracker,
       templateName,
+      vcs,
+      reviewAgent,
       imageName: options.imageName,
     };
 
-    yield* writeScaffoldFiles(choices, templateDir);
+    const created = new Set(yield* writeScaffoldFiles(choices, templateDir));
 
-    // Rewrite main file with the selected agent factory, model, and sandbox provider
-    yield* rewriteMainTs(choices);
+    if (created.has(mainFilename)) {
+      // Rewrite the new main file with the selected agent factory, model,
+      // and sandbox provider.
+      yield* rewriteMainTs(choices);
+      // Pass the issue tracker's sandbox options to every sandbox call.
+      yield* applyIssueTrackerSandboxOptions(choices);
+    }
 
-    // Pass the issue tracker's sandbox options to every sandbox provider call
-    yield* applyIssueTrackerSandboxOptions(choices);
+    // Fill template arguments in the files this run created. Existing files
+    // are user content and stay untouched.
+    yield* substituteTemplateArgs(configDir, issueTracker, created);
 
-    // Replace issue tracker template arguments in all text files (must run before label stripping)
-    yield* substituteTemplateArgs(configDir, issueTracker);
-
-    // Strip --label Sandcastle from prompt files when the user declined label creation
+    // Strip --label Sandcastle from new prompt files when the user declined
+    // label creation.
     if (!createLabel) {
-      yield* rewritePromptFiles(configDir);
+      yield* rewritePromptFiles(configDir, created);
     }
 
     if (issueTracker.name === "custom") {
-      yield* writeSetupIssueTrackerDoc(choices);
+      const madeDoc = yield* writeSetupIssueTrackerDoc(choices);
+      if (madeDoc) {
+        created.add(SETUP_ISSUE_TRACKER_DOC);
+      }
     }
 
-    return { mainFilename };
+    return { mainFilename, updated, createdFiles: [...created] };
+  });
+
+const configuredVcs = (value: unknown): Vcs | undefined =>
+  value === "git" || value === "jj" ? value : undefined;
+
+const configuredReviewAgent = (value: unknown): ReviewAgent | undefined =>
+  value === "builtin" || value === "pr-agent" ? value : undefined;
+
+/**
+ * Create or update a workspace without prompts: the dashboard's entry point
+ * into init. Values already in `.sandcastle/config.json` win over the
+ * defaults, and the folder gets a colocated Jujutsu repo when it has no repo.
+ */
+export const initializeWorkspace = (
+  repoDir: string,
+  options: InitializeWorkspaceOptions = {},
+): Effect.Effect<InitializeWorkspaceResult, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const existing = yield* readScaffoldConfig(repoDir);
+    const agent =
+      options.agent ??
+      (existing?.agent === undefined ? undefined : getAgent(existing.agent)) ??
+      getAgent("opencode") ??
+      listAgents()[0];
+    const sandboxProvider =
+      options.sandboxProvider ??
+      (existing?.sandboxProvider === undefined
+        ? undefined
+        : getSandboxProvider(existing.sandboxProvider)) ??
+      getSandboxProvider("bwrap") ??
+      listSandboxProviders()[0];
+    const issueTracker =
+      options.issueTracker ??
+      (existing?.issueTracker === undefined
+        ? undefined
+        : getIssueTracker(existing.issueTracker)) ??
+      getIssueTracker("github-issues") ??
+      listIssueTrackers()[0];
+    if (
+      agent === undefined ||
+      sandboxProvider === undefined ||
+      issueTracker === undefined
+    ) {
+      return yield* new InitError({
+        message:
+          "No default agent, sandbox provider or issue tracker is registered.",
+      });
+    }
+
+    const configuredTemplate = options.templateName ?? existing?.template;
+    const templateName =
+      configuredTemplate !== undefined &&
+      listTemplates().some((template) => template.name === configuredTemplate)
+        ? configuredTemplate
+        : DEFAULT_TEMPLATE;
+    const model = options.model ?? existing?.model ?? agent.defaultModel;
+    const requestedVcs =
+      configuredVcs(options.vcs) ??
+      configuredVcs(existing?.vcs) ??
+      (yield* detectRepoVcs(repoDir)) ??
+      "jj";
+    const vcs = yield* ensureRepository(repoDir, requestedVcs);
+    const reviewAgent =
+      configuredReviewAgent(options.reviewAgent) ??
+      configuredReviewAgent(existing?.reviewAgent) ??
+      DEFAULT_REVIEW_AGENT;
+
+    const result = yield* scaffold(repoDir, {
+      agent,
+      model,
+      templateName,
+      createLabel: false,
+      issueTracker,
+      sandboxProvider,
+      ...(options.imageName === undefined
+        ? {}
+        : { imageName: options.imageName }),
+      vcs,
+      reviewAgent,
+    });
+    return { ...result, vcs };
   });

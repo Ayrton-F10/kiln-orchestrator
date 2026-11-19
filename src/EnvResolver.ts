@@ -59,6 +59,16 @@ const parseEnvFile = (
   });
 
 /**
+ * The env vars a project's `.sandcastle/.env` declares, with the values the
+ * file gives them. A declared key with an empty value leaves the value to the
+ * host environment, so the file alone doesn't say whether the key is set.
+ */
+export const readDeclaredEnv = (
+  repoDir: string,
+): Effect.Effect<Record<string, string>, never, FileSystem.FileSystem> =>
+  parseEnvFile(join(repoDir, ".sandcastle", ".env"));
+
+/**
  * Resolve all env vars from .env files with process.env fallback.
  *
  * Precedence: .sandcastle/.env > process.env

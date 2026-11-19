@@ -1,5 +1,6 @@
 import { Deferred, Duration, Effect, Fiber, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
+import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
 import { Display } from "./Display.js";
 import { preprocessPrompt } from "./PromptPreprocessor.js";
 import {
@@ -443,6 +444,10 @@ export const orchestrate = (
         ? Effect.die(options.signal.reason)
         : Effect.void;
 
+    // The sandboxes this orchestration has prepared, so an agent's
+    // host-side configuration is copied into each of them once.
+    const preparedSandboxes = new WeakSet();
+
     for (let i = 1; i <= iterations; i++) {
       yield* checkAbort();
       yield* display.status(label(`Iteration ${i}/${iterations}`), "info");
@@ -476,6 +481,16 @@ export const orchestrate = (
               sandbox,
               (ctx) =>
                 Effect.gen(function* () {
+                  // Pi resolves its model ids against the catalog in its
+                  // config dir, which a sandbox's private home does not have.
+                  if (!preparedSandboxes.has(sandbox)) {
+                    yield* prepareAgentConfigInSandbox({
+                      agent: provider,
+                      sandbox,
+                      handle: bindMountHandle,
+                    });
+                    preparedSandboxes.add(sandbox);
+                  }
                   // Resume session: transfer JSONL from host to sandbox before iteration 1
                   const iterationResumeSession =
                     i === 1 ? options.resumeSession : undefined;
