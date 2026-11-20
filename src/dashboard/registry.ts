@@ -73,6 +73,7 @@ const serializeRun = (run: DashboardRun): Record<string, unknown> => ({
   issue: run.issue,
   reportPath: run.reportPath,
   partial: run.partial,
+  error: run.error,
   meta: run.meta,
   status: run.status,
   iteration: run.iteration,

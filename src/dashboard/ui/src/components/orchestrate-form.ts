@@ -319,8 +319,18 @@ export class OrchestrateForm extends HTMLElement {
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        const err = (await response.json()) as { error?: string };
-        throw new Error(err.error ?? `HTTP ${String(response.status)}`);
+        const err = (await response.json()) as {
+          error?: string;
+          install?: string;
+          detail?: string;
+        };
+        const headline = err.error ?? `HTTP ${String(response.status)}`;
+        const hint = err.install;
+        throw new Error(
+          hint === undefined || hint === ""
+            ? headline
+            : `${headline} — ${hint}`,
+        );
       }
       this.statusMessage = "Orchestration started — see Runs tab.";
       this.statusKind = "success";

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { basename, resolve } from "node:path";
 import { FileSystem } from "@effect/platform";
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import {
   assertCleanWorkingTree,
   detectVcs,
@@ -57,6 +57,8 @@ export interface OrchestrateRepoOptions {
   readonly name?: string;
   /** When provided, reuse this dashboard instead of starting a new one (web mode). */
   readonly dashboard?: SandcastleDashboard;
+  /** Stable id for this orchestration; generated when omitted. */
+  readonly orchestrationId?: string;
 }
 
 type SandboxHandle = Awaited<ReturnType<typeof createSandbox>>;
@@ -200,9 +202,7 @@ const finishPhase = (
     type: status === "completed" ? "run_completed" : "run_failed",
     runId,
     timestamp: entry.finishedAt,
-    ...(status === "failed"
-      ? { error: error ?? "Phase failed" }
-      : {}),
+    ...(status === "failed" ? { error: error ?? "Phase failed" } : {}),
   });
 };
 
@@ -449,7 +449,12 @@ const executeTask = (
               ),
               Effect.tapError((error) =>
                 Effect.sync(() =>
-                  finishPhase(context.dashboard, fixTracking.runId, "failed", describeError(error)),
+                  finishPhase(
+                    context.dashboard,
+                    fixTracking.runId,
+                    "failed",
+                    describeError(error),
+                  ),
                 ),
               ),
             );
@@ -506,6 +511,12 @@ export const orchestrateRepo = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const display = yield* Display;
+    const fileConfig = yield* readOrchestrateConfigFile(options.cwd);
+    if (fileConfig === undefined) {
+      return yield* new OrchestrateError({
+        message: `No .sandcastle/config.json found in ${options.cwd}. Run \`kiln init\` first.`,
+      });
+    }
     const taskPath = resolve(options.cwd, options.taskFile);
     const taskDocument = yield* fs.readFileString(taskPath).pipe(
       Effect.mapError(
@@ -515,7 +526,6 @@ export const orchestrateRepo = (
           }),
       ),
     );
-    const fileConfig = yield* readOrchestrateConfigFile(options.cwd);
     const detectedVcs = yield* detectVcs(options.cwd);
     const config = resolveOrchestrateConfig({
       flags: options.flags,
@@ -525,7 +535,7 @@ export const orchestrateRepo = (
     if (options.dashboard === undefined) {
       yield* assertCleanWorkingTree(options.cwd, config.vcs);
     }
-    const orchestrationId = crypto.randomUUID();
+    const orchestrationId = options.orchestrationId ?? crypto.randomUUID();
     const orchestrationName =
       options.name !== undefined && options.name.trim() !== ""
         ? options.name
@@ -623,7 +633,7 @@ export const orchestrateRepo = (
         orchestrationName,
         phase: "planner",
       });
-      const planResult = yield* attempt("Planner failed", () =>
+      const planAttempt = attempt("Planner failed", () =>
         run({
           agent,
           sandbox: plannerSandbox,
@@ -633,17 +643,18 @@ export const orchestrateRepo = (
           maxIterations: 1,
           prompt: planPrompt,
           signal: controller.signal,
-          output: Output.object({
-            tag: "plan",
-            schema: planSchema,
-            ...(agent.sessionStorage === undefined
-              ? {}
-              : { maxRetries: 2 }),
-          }),
+          output: Output.object({ tag: "plan", schema: planSchema }),
           ...(plannerTracking.bridge !== undefined
             ? { logging: plannerTracking.bridge }
             : {}),
         }),
+      );
+      // Retry with a fresh session: `Output.object.maxRetries` resumes the
+      // failed session, which standalone agents do not persist. Re-running the
+      // planner is the same cost and works for every provider.
+      const planResult = yield* Effect.retry(
+        planAttempt,
+        Schedule.recurs(2),
       ).pipe(
         Effect.tap(() =>
           Effect.sync(() =>
@@ -796,7 +807,12 @@ export const orchestrateRepo = (
           ),
           Effect.tapError((error) =>
             Effect.sync(() =>
-              finishPhase(dashboard, mergerTracking.runId, "failed", describeError(error)),
+              finishPhase(
+                dashboard,
+                mergerTracking.runId,
+                "failed",
+                describeError(error),
+              ),
             ),
           ),
           Effect.tap(() => display.status("Integration complete.", "success")),
@@ -844,10 +860,18 @@ export const orchestratePrompt = (options: {
   readonly flags: OrchestrateFlags;
   readonly name?: string;
   readonly dashboard?: SandcastleDashboard;
+  /** Stable id for this orchestration; generated when omitted. */
+  readonly orchestrationId?: string;
 }): Effect.Effect<void, OrchestrateError, FileSystem.FileSystem | Display> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const display = yield* Display;
+    const fileConfig = yield* readOrchestrateConfigFile(options.cwd);
+    if (fileConfig === undefined) {
+      return yield* new OrchestrateError({
+        message: `No .sandcastle/config.json found in ${options.cwd}. Run \`kiln init\` first.`,
+      });
+    }
     const dir = resolve(options.cwd, ".sandcastle");
     yield* fs
       .makeDirectory(dir, { recursive: true })
@@ -871,5 +895,8 @@ export const orchestratePrompt = (options: {
       flags: options.flags,
       name: options.name,
       dashboard: options.dashboard,
+      ...(options.orchestrationId === undefined
+        ? {}
+        : { orchestrationId: options.orchestrationId }),
     });
   });

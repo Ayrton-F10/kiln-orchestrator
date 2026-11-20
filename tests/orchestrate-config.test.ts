@@ -6,13 +6,13 @@ const DEFAULTS = {
   agent: "opencode",
   model: "opencode/big-pickle",
   sandbox: "bwrap",
-  vcs: "git",
+  vcs: "jj",
   maxIterations: 10,
   reviewAgent: "pr-agent" as const,
 };
 
 describe("resolveOrchestrateConfig", () => {
-  it("uses opencode, bwrap, git and four agents when nothing is configured", () => {
+  it("uses opencode, bwrap, jj and four agents when nothing is configured", () => {
     expect(resolveOrchestrateConfig({})).toStrictEqual({
       ...DEFAULTS,
       issueTracker: undefined,
@@ -106,6 +106,21 @@ describe("resolveOrchestrateConfig", () => {
     });
 
     expect(config.reviewAgent).toBe("builtin");
+  });
+
+  it("reads the VCS from the config file", () => {
+    const config = resolveOrchestrateConfig({
+      file: { vcs: "git" },
+      detectedVcs: "jj",
+    });
+
+    expect(config.vcs).toBe("git");
+  });
+
+  it("prefers the detected repo over the jj fallback", () => {
+    expect(resolveOrchestrateConfig({ detectedVcs: "git" }).vcs).toBe("git");
+    expect(resolveOrchestrateConfig({ detectedVcs: "jj" }).vcs).toBe("jj");
+    expect(resolveOrchestrateConfig({}).vcs).toBe("jj");
   });
 
   it("clamps concurrency and iteration counts to at least one", () => {

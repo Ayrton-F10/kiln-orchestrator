@@ -94,6 +94,29 @@ describe("reviewPolicy", () => {
     expect(policy.risk).toBe("high");
   });
 
+  it("reads coverage that sits beside the nested review", () => {
+    const policy = reviewPolicy({
+      review: { security_concerns: "No", score: 9 },
+      coverage: {
+        files_not_reviewed: ["src/generated.ts"],
+        files_partially_reviewed: ["src/big.ts"],
+        failed_chunks: 1,
+      },
+    });
+
+    expect(policy.partial).toBe(true);
+    expect(policy.approved).toBe(true);
+    expect(
+      reviewPolicy(
+        {
+          review: { security_concerns: "No" },
+          coverage: { files_partially_reviewed: ["src/big.ts"] },
+        },
+        { blockOnPartial: true },
+      ),
+    ).toMatchObject({ approved: false, partial: true });
+  });
+
   it("can disable the default blockers", () => {
     const policy = reviewPolicy(
       {

@@ -14,10 +14,11 @@
  */
 
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Effect } from "effect";
+import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { hostGit } from "../hostGit.js";
 import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
@@ -144,7 +145,8 @@ const normalizeReport = (input: PrAgentReport): NormalizedReport => {
   const record = asRecord(input);
   const nested = asRecord(record.review);
   const report = Object.keys(nested).length > 0 ? nested : record;
-  const coverage = asRecord(report.coverage);
+  // `coverage` sits beside `review` in PR-Agent's output, not inside it.
+  const coverage = asRecord(report.coverage ?? record.coverage);
   const findingsValue = report.key_issues_to_review ?? report.keyIssues ?? [];
   return {
     findings: Array.isArray(findingsValue)
@@ -158,7 +160,10 @@ const normalizeReport = (input: PrAgentReport): NormalizedReport => {
       files_not_reviewed: asLines(
         coverage.files_not_reviewed ?? report.files_not_reviewed,
       ),
-      files_partially_reviewed: asLines(coverage.files_partially_reviewed),
+      files_partially_reviewed: asLines(
+        coverage.files_partially_reviewed ??
+          report.files_partially_reviewed,
+      ),
       failed_chunks:
         asNumber(coverage.failed_chunks ?? report.failed_chunks) ?? 0,
     },
@@ -349,6 +354,23 @@ const ensureHostConfig = (): Promise<string> => {
     .then(() => path);
 };
 
+/** Resolve PR-Agent's environment from the orchestrated workspace, falling back
+ *  to the host process's own `.sandcastle/.env`. PR-Agent is a host-level tool,
+ *  so its credentials may live with the dashboard rather than with the project.
+ *  Workspace values win when both declare the same key. */
+const resolvePrAgentEnv = (
+  workspaceCwd: string,
+): Effect.Effect<Record<string, string>, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const workspace = yield* resolveEnv(workspaceCwd);
+    const hostCwd = process.cwd();
+    if (workspaceCwd === hostCwd) {
+      return workspace;
+    }
+    const host = yield* resolveEnv(hostCwd);
+    return { ...host, ...workspace };
+  });
+
 /** Build the host environment for PR-Agent, merging .sandcastle/.env and stripping
  *  any variable that could redirect PR-Agent to a repository config. */
 const prAgentEnv = (resolved: Record<string, string> = {}): NodeJS.ProcessEnv => {
@@ -372,6 +394,14 @@ const prAgentEnv = (resolved: Record<string, string> = {}): NodeJS.ProcessEnv =>
     env.CONFIG__MODEL === undefined
   ) {
     env.CONFIG__MODEL = "openai/deepseek-v4.1-flash";
+  }
+  // PR-Agent does not know this model's 1M-token window from LiteLLM metadata,
+  // so give it an explicit budget unless the host configured one.
+  if (
+    env.CONFIG__MODEL !== undefined &&
+    env.CONFIG__CUSTOM_MODEL_MAX_TOKENS === undefined
+  ) {
+    env.CONFIG__CUSTOM_MODEL_MAX_TOKENS = "1000000";
   }
   if (
     env.OPENAI_API_KEY !== undefined &&
@@ -432,7 +462,16 @@ const exportDiff = (
     const diff =
       request.vcs === "git"
         ? yield* hostGit(
-            ["diff", `${request.baseRef}...${request.branch}`],
+            // `--no-ext-diff` outranks the hardened empty `diff.external`
+            // (which git would otherwise try to execute) and any external
+            // driver the repository configures. `--no-textconv` keeps
+            // review patches to the bytes actually committed.
+            [
+              "diff",
+              "--no-ext-diff",
+              "--no-textconv",
+              `${request.baseRef}...${request.branch}`,
+            ],
             request.worktreePath,
           ).pipe(
             Effect.mapError(
@@ -526,7 +565,7 @@ export const runPrAgentReview = (
           message: `Could not create review directory: ${describeError(error)}`,
         }),
     });
-    const resolvedEnv = yield* resolveEnv(request.cwd);
+    const resolvedEnv = yield* resolvePrAgentEnv(request.cwd);
     const env = prAgentEnv(resolvedEnv);
     yield* exportDiff(request, paths.patchPath);
     const configPath = yield* Effect.tryPromise({
@@ -557,14 +596,37 @@ export const runPrAgentReview = (
       `--plain_diff.title=${request.taskTitle}`,
       `--plain_diff.description=${description}`,
     ];
-    yield* Effect.tryPromise({
+    const output = yield* Effect.tryPromise({
       try: () =>
-        runProcess(prAgentBinary(), args, request.worktreePath, request.signal, env),
+        runProcess(
+          prAgentBinary(),
+          args,
+          request.worktreePath,
+          request.signal,
+          env,
+        ),
       catch: (error) =>
         new OrchestrateError({
           message: `PR-Agent review failed: ${describeError(error)}`,
         }),
     });
+
+    // PR-Agent logs tool failures and still exits 0, so the JSON artifact is
+    // the only reliable signal that a review happened.
+    const hasJson = yield* Effect.promise(() =>
+      access(paths.jsonPath).then(
+        () => true,
+        () => false,
+      ),
+    );
+    if (!hasJson) {
+      const tail = output.trim().split("\n").slice(-6).join("\n");
+      return yield* Effect.fail(
+        new OrchestrateError({
+          message: `PR-Agent produced no review JSON${tail === "" ? "" : `:\n${tail}`}`,
+        }),
+      );
+    }
 
     const report = yield* readReport(paths.jsonPath);
     yield* Effect.tryPromise({
@@ -605,22 +667,22 @@ export const prAgentDoctor = (
   options: { readonly cwd?: string; readonly bin?: string } = {},
 ): Promise<PrAgentDoctorResult> => {
   const bin = options.bin ?? prAgentBinary();
-  // doctor reads host config and env only; a neutral cwd also keeps a
-  // repository's `.pr_agent.toml` out of the picture.
-  const cwd = options.cwd ?? tmpdir();
+  // Resolve env from the workspace (then the host), but run `pr-agent` from a
+  // neutral directory so no repository `.pr_agent.toml` is ever loaded.
+  const envRoot = options.cwd ?? process.cwd();
+  const processCwd = tmpdir();
   return (async () => {
     let resolved: Record<string, string> = {};
     try {
-      const { NodeFileSystem } = await import("@effect/platform-node");
       resolved = await Effect.runPromise(
-        resolveEnv(cwd).pipe(Effect.provide(NodeFileSystem.layer)),
+        resolvePrAgentEnv(envRoot).pipe(Effect.provide(NodeFileSystem.layer)),
       );
     } catch {
       resolved = {};
     }
     const env = prAgentEnv(resolved);
     try {
-      const output = await runProcess(bin, ["doctor"], cwd, undefined, env);
+      const output = await runProcess(bin, ["doctor"], processCwd, undefined, env);
       return {
         available: true,
         bin,

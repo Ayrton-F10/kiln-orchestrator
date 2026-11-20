@@ -111,31 +111,24 @@ const extractString = (
 /**
  * Find the content between the **last** `<tag>` and `</tag>` pair in text.
  * Returns `undefined` if the tag is not found.
+ *
+ * Anchor on the last closing tag and look back for its opener: an agent that
+ * writes "I will wrap the answer in `<result>` tags" before emitting the real
+ * tag must not have that prose treated as the payload.
  */
 const findLastTagContent = (text: string, tag: string): string | undefined => {
   const openTag = `<${tag}>`;
   const closeTag = `</${tag}>`;
 
-  let lastContent: string | undefined;
-  let searchFrom = 0;
-
-  while (true) {
-    const openIdx = text.indexOf(openTag, searchFrom);
-    if (openIdx === -1) {
-      break;
-    }
-
-    const contentStart = openIdx + openTag.length;
-    const closeIdx = text.indexOf(closeTag, contentStart);
-    if (closeIdx === -1) {
-      break;
-    }
-
-    lastContent = text.slice(contentStart, closeIdx);
-    searchFrom = closeIdx + closeTag.length;
+  const closeIdx = text.lastIndexOf(closeTag);
+  if (closeIdx === -1) {
+    return undefined;
   }
-
-  return lastContent;
+  const openIdx = text.lastIndexOf(openTag, closeIdx - 1);
+  if (openIdx === -1) {
+    return undefined;
+  }
+  return text.slice(openIdx + openTag.length, closeIdx);
 };
 
 // ---------------------------------------------------------------------------

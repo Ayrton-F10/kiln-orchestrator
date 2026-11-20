@@ -9,7 +9,13 @@ import { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { SilentDisplay } from "../Display.js";
 import type { DisplayEntry } from "../DisplayService.js";
-import { listAgents } from "../InitService.js";
+import {
+  getAgent,
+  getSandboxProvider,
+  initializeWorkspace,
+  listAgents,
+} from "../InitService.js";
+import type { InitializeWorkspaceOptions } from "../InitService.js";
 import { orchestratePrompt } from "../OrchestrateService.js";
 import type { OrchestrateFlags } from "../orchestrate/index.js";
 import { prAgentDoctor } from "../orchestrate/pr-agent.js";
@@ -29,9 +35,9 @@ interface RouteContext {
   readonly defaultCwd: string;
   readonly dashboard: import("../dashboard/types.js").SandcastleDashboard;
   readonly runFork: (effect: Effect.Effect<void>) => void;
-  readonly ensureWorkspace: (cwd: string) => Promise<
-    import("../dashboard/server.js").DashboardWorkspace
-  >;
+  readonly ensureWorkspace: (
+    cwd: string,
+  ) => Promise<import("../dashboard/server.js").DashboardWorkspace>;
 }
 
 const json = (
@@ -106,25 +112,93 @@ const serveAsset = (url: URL, response: ServerResponse): Effect.Effect<void> =>
     response.end(contents);
   });
 
-let orchestrationRunning = false;
+/** Workspaces with a launch in flight; keyed by cwd so one repo does not block another. */
+const orchestrationRunning = new Set<string>();
+
+/**
+ * The dashboard's implicit `kiln init`: a workspace that has no
+ * `.sandcastle/config.json` gets one before it is opened or orchestrated.
+ */
+const ensureInitialized = (
+  cwd: string,
+  options: InitializeWorkspaceOptions = {},
+): Effect.Effect<void, JjError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const initialized = yield* fs
+      .exists(join(cwd, ".sandcastle", "config.json"))
+      .pipe(Effect.orElseSucceed(() => false));
+    if (initialized) {
+      return;
+    }
+    yield* initializeWorkspace(cwd, options).pipe(
+      Effect.mapError(
+        (error) =>
+          new JjError({
+            message: `Could not initialize ${cwd}: ${error.message}`,
+            args: [],
+          }),
+      ),
+    );
+  });
+
+/** Register a failed planner run when an orchestration dies before it can track
+ *  its own phases, so the dashboard shows the failure instead of staying silent. */
+const recordLaunchFailure = (
+  dashboard: import("../dashboard/types.js").SandcastleDashboard,
+  orchestrationId: string,
+  orchestrationName: string,
+  error: unknown,
+): void => {
+  const runId = `${orchestrationId}:planner`;
+  const message = error instanceof Error ? error.message : String(error);
+  try {
+    dashboard.createLoggingBridge(runId, "planner", {
+      orchestrationId,
+      orchestrationName,
+      phase: "planner",
+    });
+    const entry = dashboard.runs.get(runId);
+    if (entry === undefined) {
+      return;
+    }
+    entry.status = "failed";
+    entry.error = message;
+    entry.finishedAt = new Date();
+    dashboard.publish({
+      type: "run_failed",
+      runId,
+      error: message,
+      timestamp: entry.finishedAt,
+    });
+  } catch {
+    // Best-effort: the console log still carries the failure.
+  }
+};
 
 /** Preflight results are expensive; refresh at most once a minute. */
 const REVIEW_AGENT_CACHE_MS = 60_000;
 type ReviewAgentStatus = Awaited<ReturnType<typeof prAgentDoctor>>;
 
 let reviewAgentCache:
-  | { readonly at: number; readonly result: ReviewAgentStatus }
+  | {
+      readonly at: number;
+      readonly cwd: string;
+      readonly result: ReviewAgentStatus;
+    }
   | undefined;
 
 const getReviewAgentStatus = (cwd?: string): Promise<ReviewAgentStatus> => {
+  const key = cwd ?? process.cwd();
   if (
     reviewAgentCache !== undefined &&
+    reviewAgentCache.cwd === key &&
     Date.now() - reviewAgentCache.at < REVIEW_AGENT_CACHE_MS
   ) {
     return Promise.resolve(reviewAgentCache.result);
   }
-  return prAgentDoctor({ cwd: cwd ?? process.cwd() }).then((result) => {
-    reviewAgentCache = { at: Date.now(), result };
+  return prAgentDoctor({ cwd: key }).then((result) => {
+    reviewAgentCache = { at: Date.now(), cwd: key, result };
     return result;
   });
 };
@@ -317,6 +391,9 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         json(response, 400, { error: "Directory does not exist" });
         return;
       }
+      // A folder the dashboard has not seen yet is initialized before it is
+      // opened, so a fresh project works without a terminal detour.
+      yield* ensureInitialized(cwd);
       // Create the workspace through the normal factory so VCS is detected.
       const workspace = yield* Effect.tryPromise(() =>
         context.ensureWorkspace(cwd),
@@ -417,10 +494,6 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
   }
   if (request.method === "POST" && url.pathname === "/api/orchestrate") {
     return Effect.gen(function* () {
-      if (orchestrationRunning) {
-        json(response, 409, { error: "An orchestration is already running" });
-        return;
-      }
       const body = yield* readBody(request).pipe(
         Effect.orElseSucceed(() => ""),
       );
@@ -469,6 +542,28 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
       };
       const prompt = parsed.prompt;
       const cwd = parsed.cwd ?? registry.cwd;
+      if (orchestrationRunning.has(cwd)) {
+        json(response, 409, {
+          error: `An orchestration is already running in ${cwd}`,
+        });
+        return;
+      }
+      // The launch's own choices seed the config when this workspace has
+      // never been initialized. Run this before opening the workspace so its
+      // VCS is detected from the repository init just created.
+      yield* ensureInitialized(cwd, {
+        ...(parsed.agent === undefined
+          ? {}
+          : { agent: getAgent(parsed.agent) }),
+        ...(parsed.model === undefined ? {} : { model: parsed.model }),
+        ...(parsed.sandbox === undefined
+          ? {}
+          : { sandboxProvider: getSandboxProvider(parsed.sandbox) }),
+        ...(parsed.vcs === undefined ? {} : { vcs: parsed.vcs }),
+        ...(parsed.reviewAgent === undefined
+          ? {}
+          : { reviewAgent: parsed.reviewAgent }),
+      });
       // Ensure the workspace exists, detecting its VCS.
       if (!workspaces.has(cwd)) {
         const workspace = yield* Effect.tryPromise(() =>
@@ -502,24 +597,20 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
 
       // Preflight the review engine so a missing PR-Agent fails fast with a
       // clear install hint instead of dying at the first review phase.
-      if (
-        (parsed.reviewAgent ?? "pr-agent") === "pr-agent"
-      ) {
-        const status = yield* Effect.promise(() =>
-          getReviewAgentStatus(cwd),
-        );
+      if ((parsed.reviewAgent ?? "pr-agent") === "pr-agent") {
+        const status = yield* Effect.promise(() => getReviewAgentStatus(cwd));
         if (!status.available) {
           json(response, 400, {
             error: "PR-Agent is not available",
-            install:
-              "uv tool install --python 3.13 pr-agent",
+            install: "uv tool install --python 3.13 pr-agent",
             detail: status.output,
           });
           return;
         }
       }
 
-      orchestrationRunning = true;
+      orchestrationRunning.add(cwd);
+      const orchestrationId = crypto.randomUUID();
       json(response, 202, { ok: true });
 
       const displayRefPromise = Effect.runPromise(
@@ -534,6 +625,7 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
               flags,
               name: parsed.name,
               dashboard: launchDashboard,
+              orchestrationId,
             }).pipe(
               Effect.provide(
                 Layer.merge(
@@ -544,11 +636,17 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
               Effect.catchAll((error) =>
                 Effect.sync(() => {
                   console.error("Orchestration failed:", error);
+                  recordLaunchFailure(
+                    launchDashboard,
+                    orchestrationId,
+                    parsed.name?.trim() || "orchestration",
+                    error,
+                  );
                 }),
               ),
               Effect.ensuring(
                 Effect.sync(() => {
-                  orchestrationRunning = false;
+                  orchestrationRunning.delete(cwd);
                 }),
               ),
             ),
@@ -556,7 +654,13 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         })
         .catch((error) => {
           console.error("Failed to create display ref:", error);
-          orchestrationRunning = false;
+          orchestrationRunning.delete(cwd);
+          recordLaunchFailure(
+            launchDashboard,
+            orchestrationId,
+            parsed.name?.trim() || "orchestration",
+            error,
+          );
         });
     }).pipe(Effect.provide(NodeFileSystem.layer));
   }

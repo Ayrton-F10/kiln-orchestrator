@@ -3,11 +3,10 @@ import { Data, Effect } from "effect";
 import { join } from "node:path";
 import { z } from "zod";
 import { getAgent } from "../InitService.js";
-import {
-  jjCommandRunnerService,
-  jjWorkspaceManagerService,
-} from "../JjWorkspaceManager.js";
+import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
 import * as WorktreeManager from "../WorktreeManager.js";
+import { detectRepoVcs } from "../vcs.js";
+import type { Vcs } from "../vcs.js";
 
 /** A failure that stops the orchestration before it can finish. */
 export class OrchestrateError extends Data.TaggedError("OrchestrateError")<{
@@ -36,6 +35,7 @@ export interface OrchestrateFileConfig {
   readonly sandboxProvider?: string;
   readonly issueTracker?: string;
   readonly template?: string;
+  readonly vcs?: "git" | "jj";
   readonly reviewAgent?: ReviewAgent;
 }
 
@@ -87,6 +87,7 @@ const configFileSchema = z.object({
   sandboxProvider: z.string().optional(),
   issueTracker: z.string().optional(),
   template: z.string().optional(),
+  vcs: z.enum(["git", "jj"]).optional(),
   reviewAgent: z.enum(["builtin", "pr-agent"]).optional(),
 });
 
@@ -187,7 +188,7 @@ export const resolveOrchestrateConfig = (params: {
     sandbox: first(flags.sandbox, file.sandboxProvider) ?? DEFAULT_SANDBOX,
     issueTracker: file.issueTracker,
     template: file.template,
-    vcs: flags.vcs ?? params.detectedVcs ?? "git",
+    vcs: flags.vcs ?? file.vcs ?? params.detectedVcs ?? "jj",
     port: flags.port,
     maxIterations: Math.max(
       1,
@@ -197,14 +198,9 @@ export const resolveOrchestrateConfig = (params: {
   };
 };
 
-/** Prefer jj when the current repo is a jj repo, otherwise git. */
-export const detectVcs = (cwd: string): Effect.Effect<"git" | "jj"> =>
-  jjWorkspaceManagerService()
-    .validate(cwd)
-    .pipe(
-      Effect.as<"jj">("jj"),
-      Effect.orElseSucceed(() => "git" as const),
-    );
+/** The repository enclosing `cwd`, or nothing when it is not in one. */
+export const detectVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
+  detectRepoVcs(cwd);
 
 /**
  * Git asks `git status --porcelain` through the existing worktree helper. jj

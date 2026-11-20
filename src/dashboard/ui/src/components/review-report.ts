@@ -82,7 +82,8 @@ export const reportModel = (input: unknown): ReportModel => {
   const record = asRecord(input);
   const nested = asRecord(record.review);
   const report = Object.keys(nested).length > 0 ? nested : record;
-  const coverage = asRecord(report.coverage);
+  // `coverage` sits beside `review` in PR-Agent's output, not inside it.
+  const coverage = asRecord(report.coverage ?? record.coverage);
   const findingsValue = report.key_issues_to_review ?? report.keyIssues ?? [];
   return {
     findings: Array.isArray(findingsValue)
