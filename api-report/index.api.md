@@ -622,6 +622,8 @@ export interface OrchestrateFileConfig {
     readonly sandboxProvider?: string;
     // (undocumented)
     readonly template?: string;
+    // (undocumented)
+    readonly vcs?: "git" | "jj";
 }
 
 // @public

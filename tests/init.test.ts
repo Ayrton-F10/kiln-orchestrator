@@ -7,13 +7,30 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTempGitRepo, runCli } from "./helpers/runCli.js";
 
 // `init` has no library API, so these tests drive the real `sandcastle` CLI,
 // run from source in a subprocess, with no TTY: every choice comes from a flag.
+
+const hasJj = (process.env.PATH ?? "")
+  .split(delimiter)
+  .some((dir) => existsSync(join(dir, "jj")));
+
+const nativeInitFlags = [
+  "--sandbox",
+  "bwrap",
+  "--agent",
+  "claude-code",
+  "--issue-tracker",
+  "github-issues",
+  "--create-label",
+  "false",
+  "--template",
+  "blank",
+] as const;
 
 describe("sandcastle init (non-interactive)", () => {
   let repo: { readonly dir: string; readonly cleanup: () => void };
@@ -315,6 +332,105 @@ describe("sandcastle init (non-interactive)", () => {
       });
     }, 60_000);
   });
+
+  it("initializes the directory passed as the positional argument", async () => {
+    const target = mkdtempSync(join(tmpdir(), "e2e-init-target-"));
+    try {
+      const result = await runCli(
+        ["init", ...nativeInitFlags, "--vcs", "git", target],
+        { cwd: repo.dir },
+      );
+
+      expect(result).toMatchObject({ exitCode: 0 });
+      expect(existsSync(join(target, ".sandcastle", "config.json"))).toBe(true);
+      expect(existsSync(join(target, ".git"))).toBe(true);
+      expect(existsSync(join(repo.dir, ".sandcastle"))).toBe(false);
+    } finally {
+      rmSync(target, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("updates an existing scaffold with no flags and keeps user changes", async () => {
+    const first = await runCli(
+      [
+        "init",
+        "--sandbox",
+        "docker",
+        "--agent",
+        "claude-code",
+        "--issue-tracker",
+        "github-issues",
+        "--create-label",
+        "false",
+        "--template",
+        "blank",
+        "--build-image",
+        "false",
+      ],
+      { cwd: repo.dir },
+    );
+    expect(first).toMatchObject({ exitCode: 0 });
+
+    const mainPath = join(repo.dir, ".sandcastle", "main.mts");
+    const editedMain = `${readFileSync(mainPath, "utf8")}\n// custom\n`;
+    writeFileSync(mainPath, editedMain);
+    const configPath = join(repo.dir, ".sandcastle", "config.json");
+    const oldConfig = JSON.parse(readFileSync(configPath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    delete oldConfig.vcs;
+    delete oldConfig.reviewAgent;
+    writeFileSync(configPath, `${JSON.stringify(oldConfig, null, 2)}\n`);
+    rmSync(join(repo.dir, ".sandcastle", "prompt.md"));
+
+    const second = await runCli(["init"], { cwd: repo.dir });
+
+    expect(second).toMatchObject({ exitCode: 0 });
+    expect(readFileSync(mainPath, "utf8")).toBe(editedMain);
+    expect(existsSync(join(repo.dir, ".sandcastle", "prompt.md"))).toBe(true);
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({
+      ...oldConfig,
+      vcs: "git",
+      reviewAgent: "pr-agent",
+    });
+  }, 60_000);
+
+  it.skipIf(!hasJj)(
+    "defaults to a colocated jj repo when the folder has no repo",
+    async () => {
+      const target = mkdtempSync(join(tmpdir(), "e2e-init-jj-"));
+      try {
+        const result = await runCli(["init", ...nativeInitFlags], {
+          cwd: target,
+        });
+
+        expect(result).toMatchObject({ exitCode: 0 });
+        expect(existsSync(join(target, ".jj"))).toBe(true);
+        expect(existsSync(join(target, ".git"))).toBe(true);
+        expect(
+          JSON.parse(
+            readFileSync(join(target, ".sandcastle", "config.json"), "utf8"),
+          ),
+        ).toMatchObject({ vcs: "jj" });
+      } finally {
+        rmSync(target, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+
+  it("refuses to orchestrate before the project is initialized", async () => {
+    writeFileSync(join(repo.dir, "task.md"), "# Do the thing\n");
+
+    const result = await runCli(["orchestrate", "task.md"], {
+      cwd: repo.dir,
+    });
+
+    expect(result.exitCode).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain("kiln init");
+    expect(existsSync(join(repo.dir, ".sandcastle"))).toBe(false);
+  }, 60_000);
 
   it("fails naming --sandbox when no TTY and no --sandbox are given", async () => {
     const result = await runCli(

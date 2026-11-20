@@ -94,7 +94,7 @@ First explained in [Hooks](./hooks.md).
 
 ## Init
 
-`sandcastle init`, the command that sets up the [config directory](#config-directory) in your repo. See [Init](./init.md).
+`sandcastle init`, the command that creates or updates the [config directory](#config-directory) in your repo and records which version control system it uses. See [Init](./init.md).
 
 First explained in [Getting started](./getting-started.md).
 

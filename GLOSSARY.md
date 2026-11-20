@@ -165,7 +165,7 @@ _Avoid_: "container hook", "remote hook"
 ### Init
 
 **Init**:
-The CLI command that scaffolds the **config directory** in a **host** repo.
+The CLI command that creates or updates the **config directory** in a **host** repo, and records its version control system.
 _Avoid_: "create", "bootstrap", "new"
 
 **Config directory**:

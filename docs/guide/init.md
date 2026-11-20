@@ -1,6 +1,6 @@
 # Init
 
-Run [init](./glossary.md#init) once in a new repo. It asks for each choice, or takes them all as flags:
+Run [init](./glossary.md#init) in a new repo, or again in an existing one. It asks for each choice, or takes them all as flags:
 
 ```bash
 npx @ai-hero/sandcastle init
@@ -9,6 +9,9 @@ npx @ai-hero/sandcastle init
 npx @ai-hero/sandcastle init --agent claude-code --sandbox docker \
   --issue-tracker github-issues --template simple-loop \
   --create-label true --build-image true
+
+# Initialize another folder, without changing directory:
+npx @ai-hero/sandcastle init ../my-project
 ```
 
 ## What init does
@@ -20,7 +23,7 @@ You choose a [sandbox provider](./glossary.md#sandbox-provider) during init. Ini
 
 Init detects your host package manager (npm, pnpm, yarn, or bun) from a `packageManager` field or lockfile, defaulting to npm. Templates whose `main` file imports a host dependency — the planner templates import [Zod](https://zod.dev) for their `<plan>` [output schema](./glossary.md#output-schema) — ask you to install it with that package manager when it isn't already in your `package.json`, so the first `npx tsx .sandcastle/main.ts` doesn't fail with `ERR_MODULE_NOT_FOUND`.
 
-Every interactive question has a paired `--flag` so the entire init can run non-interactively (e.g. in CI or a scripted setup). When stdin is not a TTY, init checks every flag it would otherwise ask for before it writes anything, and fails with one error naming all the missing flags rather than wedging on a question or leaving a half-written `.sandcastle/` behind.
+Every interactive question has a paired `--flag` so the entire init can run non-interactively (e.g. in CI or a scripted setup). When stdin is not a TTY, init checks every flag it would otherwise ask for before it writes anything, and fails with one error naming all the missing flags rather than wedging on a question or leaving a half-written `.sandcastle/` behind. An existing `.sandcastle/config.json` answers those questions, so re-running init needs no flags.
 
 Creates the following files:
 
@@ -29,11 +32,26 @@ Creates the following files:
 ├── Dockerfile      # Sandbox environment (Docker only; Containerfile for Podman; none for bwrap/seatbelt)
 ├── main.mts        # Agent entry point (main.ts in an ESM package)
 ├── prompt.md       # Agent instructions
+├── config.json     # The choices orchestrate reads back
 ├── .env.example    # Token placeholders
 └── .gitignore      # Ignores .env, logs/, worktrees/
 ```
 
-Errors if `.sandcastle/` already exists to prevent overwriting customizations.
+## Re-running init
+
+Init creates what is missing and leaves what is there. Run it again after upgrading to pick up new defaults:
+
+- A missing file is added; an existing `main.mts`, `prompt.md` or Dockerfile is never overwritten.
+- `.sandcastle/config.json` keeps every value it already has and gains only the keys it lacks, such as the version control system and review engine added by newer versions.
+- `.env.example` and `.gitignore` gain only the keys and lines they do not already have.
+
+To start over from a template's files, remove `.sandcastle/` and run init again. Re-running with a different `--template` adds any missing instruction files the template ships, but does not replace the ones you have.
+
+## Repository and version control
+
+Init records which version control system the project uses. If the folder is already inside a Git or Jujutsu repository, init uses that repository. If there is no repository at all, init creates a colocated Jujutsu repository with `jj git init --colocate`, so `kiln orchestrate` works immediately.
+
+Pass `--vcs jj` or `--vcs git` to choose explicitly. An existing `config.json` value wins over detection unless the flag is given.
 
 Every flag is listed under [`sandcastle init`](./cli.md#sandcastle-init).
 
@@ -53,7 +71,7 @@ All per-repo sandbox configuration lives in `.sandcastle/`. Run `sandcastle init
 | `parallel-planner`             | Plans parallelizable issues, executes on separate branches, then merges   |
 | `parallel-planner-with-review` | Plans parallelizable issues, executes with per-branch review, then merges |
 
-Select a template during `sandcastle init` when prompted, or re-run init in a fresh repo to try a different one.
+Select a template during `sandcastle init` when prompted. Re-running init on an existing project does not replace your scaffolded files; remove `.sandcastle/` first to try another template from scratch.
 
 Both parallel planners support selecting Git (default) or Jujutsu through one typed setting, and include `plan --issues <ids>` and `apply <plan-file>` commands for drafting and creating dependent child tasks.
 

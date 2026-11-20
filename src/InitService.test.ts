@@ -194,17 +194,91 @@ describe("InitService scaffold", () => {
       sandboxProvider: "docker",
       issueTracker: "github-issues",
       template: "blank",
+      vcs: "jj",
+      reviewAgent: "pr-agent",
     });
   });
 
-  it("errors if .sandcastle/ already exists", async () => {
+  it("updates an existing scaffold without overwriting user files or config", async () => {
     const dir = await makeDir();
-    const { mkdir } = await import("node:fs/promises");
-    await mkdir(join(dir, ".sandcastle"));
+    await runScaffold(dir);
+    const configDir = join(dir, ".sandcastle");
 
-    await expect(runScaffold(dir)).rejects.toThrow(
-      ".sandcastle/ directory already exists",
+    // A user edits the main file, adds a config key, removes newer defaults,
+    // and deletes a prompt the update should restore.
+    const main = await readFile(join(configDir, "main.mts"), "utf8");
+    const editedMain = `${main}\n// my custom orchestration\n`;
+    await writeFile(join(configDir, "main.mts"), editedMain);
+    await writeFile(
+      join(configDir, "config.json"),
+      `${JSON.stringify(
+        {
+          agent: "claude-code",
+          model: "my-model",
+          sandboxProvider: "docker",
+          issueTracker: "github-issues",
+          template: "blank",
+          customKey: "keep me",
+        },
+        null,
+        2,
+      )}\n`,
     );
+    await writeFile(
+      join(configDir, ".env.example"),
+      "# my own variable\nMY_VAR=\n",
+    );
+    const { rm } = await import("node:fs/promises");
+    await rm(join(configDir, "prompt.md"));
+
+    const second = await runScaffold(dir, {
+      agent: opencodeAgent,
+      model: "should-not-win",
+    });
+
+    expect(second.updated).toBe(true);
+    expect(second.createdFiles).toContain("prompt.md");
+    expect(second.createdFiles).not.toContain("main.mts");
+
+    // User edits are untouched.
+    expect(await readFile(join(configDir, "main.mts"), "utf8")).toBe(
+      editedMain,
+    );
+    expect(await readFile(join(configDir, ".env.example"), "utf8")).toContain(
+      "MY_VAR=",
+    );
+
+    // Missing config keys are filled in, existing ones and unknown keys stay.
+    expect(
+      JSON.parse(await readFile(join(configDir, "config.json"), "utf8")),
+    ).toStrictEqual({
+      agent: "claude-code",
+      model: "my-model",
+      sandboxProvider: "docker",
+      issueTracker: "github-issues",
+      template: "blank",
+      customKey: "keep me",
+      vcs: "jj",
+      reviewAgent: "pr-agent",
+    });
+  });
+
+  it("adds missing env keys without duplicating the ones already there", async () => {
+    const dir = await makeDir();
+    await runScaffold(dir);
+    const envPath = join(dir, ".sandcastle", ".env.example");
+    const before = await readFile(envPath, "utf8");
+
+    await writeFile(envPath, "# GitHub token\nGH_TOKEN=my-token\n");
+    await runScaffold(dir);
+    const after = await readFile(envPath, "utf8");
+
+    expect(after).toContain("GH_TOKEN=my-token");
+    expect(after).not.toContain("GH_TOKEN=\n");
+    expect(after).toContain(before.split("\n")[0]);
+    expect(
+      after.split("\n").filter((line) => line.startsWith("GH_TOKEN=")),
+    ).toStrictEqual(["GH_TOKEN=my-token"]);
   });
 
   it("includes .env, logs/, and worktrees/ in .gitignore but not patches/", async () => {
