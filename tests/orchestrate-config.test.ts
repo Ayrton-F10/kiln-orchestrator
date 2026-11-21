@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { resolveOrchestrateConfig } from "@ai-hero/sandcastle";
+import {
+  defaultSandboxProvider,
+  resolveOrchestrateConfig,
+} from "@ai-hero/sandcastle";
 
 const DEFAULTS = {
   agents: 4,
   agent: "opencode",
   model: "opencode/big-pickle",
-  sandbox: "bwrap",
+  sandbox: defaultSandboxProvider(),
   vcs: "jj",
   maxIterations: 10,
   reviewAgent: "pr-agent" as const,
 };
 
 describe("resolveOrchestrateConfig", () => {
-  it("uses opencode, bwrap, jj and four agents when nothing is configured", () => {
+  it("uses opencode, the host's default sandbox, jj and four agents when nothing is configured", () => {
     expect(resolveOrchestrateConfig({})).toStrictEqual({
       ...DEFAULTS,
       issueTracker: undefined,

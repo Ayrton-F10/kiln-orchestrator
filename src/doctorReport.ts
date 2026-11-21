@@ -9,7 +9,7 @@ import { Effect } from "effect";
 
 import type { Severity } from "./DisplayService.js";
 import type { AgentEntry, ScaffoldConfig } from "./InitService.js";
-import { getAgent } from "./InitService.js";
+import { defaultSandboxProvider, getAgent } from "./InitService.js";
 import type { PiCatalog } from "./piConfig.js";
 
 /** A check's outcome. `skip` is for a check that doesn't apply. */
@@ -99,8 +99,6 @@ export interface DoctorSetup {
 
 /** The agent the doctor assumes when a project says nothing. */
 const DEFAULT_AGENT = "claude-code";
-/** The sandbox the doctor assumes when a project says nothing. */
-const DEFAULT_SANDBOX = "bwrap";
 
 /** An agent name that isn't in the registry, kept so the doctor can report it. */
 const unknownAgent = (name: string): AgentEntry => ({
@@ -129,7 +127,7 @@ export const resolveDoctorSetup = (params: {
     const { cwd, config, overrides } = params;
     const agentName = overrides.agent ?? config?.agent ?? DEFAULT_AGENT;
     const sandbox =
-      overrides.sandbox ?? config?.sandboxProvider ?? DEFAULT_SANDBOX;
+      overrides.sandbox ?? config?.sandboxProvider ?? defaultSandboxProvider();
     const agent = getAgent(agentName) ?? unknownAgent(agentName);
     return {
       cwd,

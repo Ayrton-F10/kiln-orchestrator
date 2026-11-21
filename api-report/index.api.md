@@ -293,6 +293,9 @@ export interface DashboardRun {
 }
 
 // @public
+export const defaultSandboxProvider: (platform?: NodeJS.Platform) => string;
+
+// @public
 export const encodeProjectPath: (cwd: string) => string;
 
 // @public

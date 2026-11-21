@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { defaultSandboxProvider } from "@ai-hero/sandcastle";
 import { createTempGitRepo, runCli } from "./helpers/runCli.js";
 
 // `init` has no library API, so these tests drive the real `sandcastle` CLI,
@@ -432,7 +433,7 @@ describe("sandcastle init (non-interactive)", () => {
     expect(existsSync(join(repo.dir, ".sandcastle"))).toBe(false);
   }, 60_000);
 
-  it("fails naming --sandbox when no TTY and no --sandbox are given", async () => {
+  it("uses the host's default provider when no TTY and no --sandbox are given", async () => {
     const result = await runCli(
       [
         "init",
@@ -450,8 +451,11 @@ describe("sandcastle init (non-interactive)", () => {
       { cwd: repo.dir },
     );
 
-    expect(result.exitCode).not.toBe(0);
-    expect(`${result.stdout}${result.stderr}`).toContain("--sandbox");
-    expect(existsSync(join(repo.dir, ".sandcastle"))).toBe(false);
+    expect(result).toMatchObject({ exitCode: 0 });
+    expect(
+      JSON.parse(
+        readFileSync(join(repo.dir, ".sandcastle", "config.json"), "utf8"),
+      ),
+    ).toMatchObject({ sandboxProvider: defaultSandboxProvider() });
   }, 60_000);
 });

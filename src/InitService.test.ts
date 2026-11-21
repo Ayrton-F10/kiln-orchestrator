@@ -13,6 +13,7 @@ import {
   listIssueTrackers,
   getIssueTracker,
   getSandboxProvider,
+  defaultSandboxProvider,
   listSandboxProviders,
   beadsVersionWarning,
   parseBdVersion,
@@ -40,9 +41,12 @@ const cursorAgent = requireAgent("cursor");
 const opencodeAgent = requireAgent("opencode");
 const copilotAgent = requireAgent("copilot");
 
+const dockerAgentSandboxProvider = requireSandboxProvider("docker");
+
 const defaultOptions: ScaffoldOptions = {
   agent: claudeCodeAgent,
   model: "claude-opus-4-8",
+  sandboxProvider: dockerAgentSandboxProvider,
 };
 
 const runScaffold = async (
@@ -197,6 +201,20 @@ describe("InitService scaffold", () => {
       vcs: "jj",
       reviewAgent: "pr-agent",
     });
+  });
+
+  it("scaffold defaults sandboxProvider to the host native sandbox provider", async () => {
+    const dir = await makeDir();
+    await Effect.runPromise(
+      scaffold(dir, { agent: claudeCodeAgent, model: "claude-opus-4-8" }).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
+    );
+
+    const config = JSON.parse(
+      await readFile(join(dir, ".sandcastle", "config.json"), "utf8"),
+    );
+    expect(config.sandboxProvider).toBe(defaultSandboxProvider());
   });
 
   it("updates an existing scaffold without overwriting user files or config", async () => {

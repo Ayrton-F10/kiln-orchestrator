@@ -941,6 +941,22 @@ export const getSandboxProvider = (
 ): SandboxProviderEntry | undefined =>
   SANDBOX_PROVIDER_REGISTRY.find((p) => p.name === name);
 
+/**
+ * The sandbox provider a host defaults to: its own native provider
+ * (Bubblewrap on Linux, Seatbelt on macOS), or Docker where the host has no
+ * native one. The one mapping, shared by `init`, `sandcastle orchestrate` and
+ * `kiln doctor`.
+ */
+export const defaultSandboxProvider = (
+  platform: NodeJS.Platform = process.platform,
+): string =>
+  SANDBOX_PROVIDER_REGISTRY.find((p) => p.nativePlatform === platform)?.name ??
+  "docker";
+
+/** The registry entry for the host's default provider. */
+const defaultSandboxProviderEntry = (): SandboxProviderEntry =>
+  getSandboxProvider(defaultSandboxProvider()) ?? SANDBOX_PROVIDER_REGISTRY[0];
+
 // ---------------------------------------------------------------------------
 // Next steps
 // ---------------------------------------------------------------------------
@@ -1030,8 +1046,8 @@ export const getNextStepsLines = (
   packageManager: PackageManager,
   /** Template dependencies the host already has (declared, or installed by init). */
   installedDependencies: readonly string[],
-  /** The chosen sandbox provider. Defaults to the first (Docker). */
-  sandboxProvider: SandboxProviderEntry = SANDBOX_PROVIDER_REGISTRY[0],
+  /** The chosen sandbox provider. Defaults to the host native provider (bwrap on Linux, seatbelt on macOS) or Docker. */
+  sandboxProvider: SandboxProviderEntry = defaultSandboxProviderEntry(),
 ): string[] => {
   const runStep = `Run \`${runScriptCommand(packageManager, "sandcastle")}\` to start the agent`;
   // The custom issue tracker's steps win over template-specific steps
@@ -1884,7 +1900,7 @@ export const scaffold = (
       templateName = DEFAULT_TEMPLATE,
       createLabel = true,
       issueTracker = ISSUE_TRACKER_REGISTRY[0], // default: github-issues
-      sandboxProvider = SANDBOX_PROVIDER_REGISTRY[0], // default: docker
+      sandboxProvider = defaultSandboxProviderEntry(),
       vcs = "jj",
       reviewAgent = DEFAULT_REVIEW_AGENT,
     } = options;
@@ -1968,8 +1984,7 @@ export const initializeWorkspace = (
       (existing?.sandboxProvider === undefined
         ? undefined
         : getSandboxProvider(existing.sandboxProvider)) ??
-      getSandboxProvider("bwrap") ??
-      listSandboxProviders()[0];
+      defaultSandboxProviderEntry();
     const issueTracker =
       options.issueTracker ??
       (existing?.issueTracker === undefined

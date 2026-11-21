@@ -22,6 +22,7 @@ import {
   listSandboxProviders,
   listSandboxProviderChoices,
   getSandboxProvider,
+  defaultSandboxProvider,
   getNextStepsLines,
   detectPackageManager,
   addDependencyCommand,
@@ -160,14 +161,17 @@ const registryEntry = <T>(
 
 /**
  * The name the user chose: the CLI flag when given, else an interactive
- * select. Without a TTY a missing flag fails fast, naming the flag; cancelling
- * the prompt aborts init.
+ * select. Without a TTY a missing flag fails fast, naming the flag, unless
+ * the caller names a `fallback` to use instead; cancelling the prompt aborts
+ * init.
  */
 const selectName = (params: {
   readonly flag: Option.Option<string>;
   readonly flagName: string;
   readonly isInteractive: boolean;
   readonly cancelMessage: string;
+  /** The name to use when there is no TTY to ask and no flag. */
+  readonly fallback: string | undefined;
   readonly prompt: clack.SelectOptions<string>;
 }): Effect.Effect<string, InitError> =>
   Effect.gen(function* () {
@@ -175,6 +179,9 @@ const selectName = (params: {
       return params.flag.value;
     }
     if (!params.isInteractive) {
+      if (params.fallback !== undefined) {
+        return params.fallback;
+      }
       return yield* new InitError({
         message: nonInteractiveMessage([params.flagName]),
       });
@@ -419,9 +426,6 @@ const missingInitFlags = (
     if (flags.agent._tag === "None") {
       missing.push("--agent");
     }
-    if (flags.sandbox._tag === "None") {
-      missing.push("--sandbox");
-    }
     if (tracker === undefined) {
       missing.push("--issue-tracker");
     }
@@ -441,10 +445,11 @@ const missingInitFlags = (
       missing.push("--install-template-deps");
     }
     // --build-image only applies to a provider with an image. Without
-    // --sandbox the provider is unknown, so --build-image is still named.
-    const sandboxName = Option.getOrUndefined(flags.sandbox);
+    // --sandbox the provider is the host's default, which has an image only
+    // where the host has no native provider.
+    const sandboxName =
+      Option.getOrUndefined(flags.sandbox) ?? defaultSandboxProvider();
     const providerHasImage =
-      sandboxName === undefined ||
       getSandboxProvider(sandboxName)?.image !== undefined;
     if (
       tracker !== "custom" &&
@@ -476,6 +481,7 @@ const selectAgent = (
     flagName: "--agent",
     isInteractive,
     cancelMessage: "Agent selection cancelled.",
+    fallback: undefined,
     prompt: {
       message: "Select an agent:",
       initialValue: "claude-code",
@@ -490,8 +496,10 @@ const selectAgent = (
   );
 
 /**
- * No silent default sandbox provider: the user must choose. The host
- * OS's native provider is listed first and preselected.
+ * The sandbox provider: the `--sandbox` flag when given, else the host's own
+ * provider (its native one, or Docker) when there is no TTY to ask. The
+ * interactive prompt lists the host's native provider first, preselected and
+ * marked "(recommended)".
  */
 const selectSandboxProvider = (
   flag: Option.Option<string>,
@@ -504,6 +512,7 @@ const selectSandboxProvider = (
     flagName: "--sandbox",
     isInteractive,
     cancelMessage: "Sandbox provider selection cancelled.",
+    fallback: defaultSandboxProvider(),
     prompt: {
       message: "Select a sandbox provider:",
       ...(recommendedSandbox === undefined
@@ -530,6 +539,7 @@ const selectIssueTracker = (
     flagName: "--issue-tracker",
     isInteractive,
     cancelMessage: "Issue tracker selection cancelled.",
+    fallback: undefined,
     prompt: {
       message: "Select an issue tracker:",
       initialValue: "github-issues",
@@ -553,6 +563,7 @@ const selectTemplate = (
     flagName: "--template",
     isInteractive,
     cancelMessage: "Template selection cancelled.",
+    fallback: undefined,
     prompt: {
       message: "Select a template:",
       initialValue: "blank",

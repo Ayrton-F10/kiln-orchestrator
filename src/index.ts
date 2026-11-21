@@ -1,4 +1,5 @@
 export { run } from "./run.js";
+export { defaultSandboxProvider } from "./InitService.js";
 export {
   planOrchestrationWaves,
   resolveOrchestrateConfig,

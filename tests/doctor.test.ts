@@ -5,6 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { defaultSandboxProvider } from "@ai-hero/sandcastle";
 
 // `kiln doctor`: the report it prints, and the exit code it leaves behind.
 // It runs from src/main.ts through tsx as a subprocess, so it also runs on
@@ -90,7 +91,10 @@ describe("kiln doctor --help", () => {
 describe("kiln doctor", () => {
   it("checks the host without starting a sandbox", async () => {
     const dir = project({
-      config: JSON.stringify({ agent: "claude-code", model: "claude-opus-4-8" }),
+      config: JSON.stringify({
+        agent: "claude-code",
+        model: "claude-opus-4-8",
+      }),
       env: "ANTHROPIC_API_KEY=secret\n",
     });
 
@@ -104,7 +108,10 @@ describe("kiln doctor", () => {
 
   it("fails, and says what to fix, when a credential isn't declared", async () => {
     const dir = project({
-      config: JSON.stringify({ agent: "claude-code", model: "claude-opus-4-8" }),
+      config: JSON.stringify({
+        agent: "claude-code",
+        model: "claude-opus-4-8",
+      }),
       env: "SOMETHING_ELSE=1\n",
     });
 
@@ -140,5 +147,13 @@ describe("kiln doctor", () => {
 
     expect(result.output).toContain("claude-sonnet-4-6");
     expect(result.output).not.toContain("gpt-5.4");
+  });
+
+  it("falls back to the host's default sandbox when the project says nothing", async () => {
+    const dir = project({});
+
+    const result = await doctor(["--host-only", "--agent", "claude-code"], dir);
+
+    expect(result.output).toContain(`${defaultSandboxProvider()} sandbox`);
   });
 });

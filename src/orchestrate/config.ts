@@ -2,7 +2,7 @@ import { FileSystem } from "@effect/platform";
 import { Data, Effect } from "effect";
 import { join } from "node:path";
 import { z } from "zod";
-import { getAgent } from "../InitService.js";
+import { defaultSandboxProvider, getAgent } from "../InitService.js";
 import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
 import * as WorktreeManager from "../WorktreeManager.js";
 import { detectRepoVcs } from "../vcs.js";
@@ -73,7 +73,6 @@ export interface OrchestrateTaskResult {
 }
 
 const DEFAULT_AGENT = "opencode";
-const DEFAULT_SANDBOX = "bwrap";
 const DEFAULT_AGENTS = 4;
 const DEFAULT_MAX_ITERATIONS = 10;
 const DEFAULT_REVIEW_AGENT: ReviewAgent = "pr-agent";
@@ -185,7 +184,8 @@ export const resolveOrchestrateConfig = (params: {
     agents: Math.max(1, Math.floor(flags.agents ?? DEFAULT_AGENTS)),
     agent,
     model,
-    sandbox: first(flags.sandbox, file.sandboxProvider) ?? DEFAULT_SANDBOX,
+    sandbox:
+      first(flags.sandbox, file.sandboxProvider) ?? defaultSandboxProvider(),
     issueTracker: file.issueTracker,
     template: file.template,
     vcs: flags.vcs ?? file.vcs ?? params.detectedVcs ?? "jj",
