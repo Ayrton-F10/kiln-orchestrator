@@ -12,8 +12,8 @@
  * image-based providers pre-bake the toolchains.
  */
 
-import { FileSystem } from "@effect/platform";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /** The language toolchains a project can use. */
@@ -41,6 +41,23 @@ const TOOLCHAIN_MANIFESTS: Record<ProjectToolchain, readonly string[]> = {
   java: ["pom.xml", "build.gradle", "build.gradle.kts"],
 };
 
+/** The toolchains, in the order a project's manifests are read. */
+const TOOLCHAIN_ORDER: readonly ProjectToolchain[] = [
+  "node",
+  "python",
+  "rust",
+  "go",
+  "java",
+];
+
+/** The package managers, in the order their lockfiles decide. */
+const PACKAGE_MANAGER_ORDER: readonly ProjectPackageManager[] = [
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+];
+
 /** The lockfile each JavaScript package manager writes. */
 const PACKAGE_MANAGER_LOCKFILES: Record<
   ProjectPackageManager,
@@ -63,7 +80,7 @@ const isPackageManager = (name: string): name is ProjectPackageManager =>
 export const toolchainsFor = (
   manifests: readonly string[],
 ): readonly ProjectToolchain[] =>
-  (Object.keys(TOOLCHAIN_MANIFESTS) as ProjectToolchain[]).filter((toolchain) =>
+  TOOLCHAIN_ORDER.filter((toolchain) =>
     TOOLCHAIN_MANIFESTS[toolchain].some((manifest) =>
       manifests.includes(manifest),
     ),
@@ -85,9 +102,7 @@ export const packageManagerFor = (args: {
     return field;
   }
   const lockfiles = args.lockfiles ?? [];
-  const manager = (
-    Object.keys(PACKAGE_MANAGER_LOCKFILES) as ProjectPackageManager[]
-  ).find((candidate) =>
+  const manager = PACKAGE_MANAGER_ORDER.find((candidate) =>
     PACKAGE_MANAGER_LOCKFILES[candidate].some((file) =>
       lockfiles.includes(file),
     ),
@@ -174,36 +189,30 @@ export const projectPackageCaches = (
 ];
 
 /** Whether `dir` holds `name`. */
-const hasFile = (
-  fs: FileSystem.FileSystem,
-  dir: string,
-  name: string,
-): Effect.Effect<boolean> =>
-  fs.exists(join(dir, name)).pipe(Effect.orElseSucceed(() => false));
+const hasFile = (dir: string, name: string): Effect.Effect<boolean> =>
+  Effect.match(Effect.tryPromise(() => access(join(dir, name))), {
+    onFailure: () => false,
+    onSuccess: () => true,
+  });
+
+/** The `package.json` fields this module reads. */
+const packageJsonSchema = Schema.parseJson(
+  Schema.Struct({ packageManager: Schema.optional(Schema.String) }),
+);
 
 /** The `packageManager` field of a `package.json`, or undefined. */
 const readPackageManagerField = (
-  fs: FileSystem.FileSystem,
   repoDir: string,
 ): Effect.Effect<string | undefined> =>
-  fs.readFileString(join(repoDir, "package.json")).pipe(
-    Effect.map((text) => {
-      try {
-        const parsed: unknown = JSON.parse(text);
-        if (
-          typeof parsed !== "object" ||
-          parsed === null ||
-          Array.isArray(parsed)
-        ) {
-          return undefined;
-        }
-        const field = (parsed as Record<string, unknown>)["packageManager"];
-        return typeof field === "string" ? field : undefined;
-      } catch {
-        return undefined;
-      }
-    }),
-    Effect.catchAll(() => Effect.succeed(undefined)),
+  Effect.match(
+    Effect.tryPromise(() => readFile(join(repoDir, "package.json"), "utf8")),
+    {
+      onFailure: () => undefined,
+      onSuccess: (text) => {
+        const parsed = Schema.decodeUnknownOption(packageJsonSchema)(text);
+        return Option.isSome(parsed) ? parsed.value.packageManager : undefined;
+      },
+    },
   );
 
 /** What a project needs from the host: its toolchains and its package manager. */
@@ -223,15 +232,14 @@ export interface ProjectToolchainNeeds {
  */
 export const detectProjectToolchainNeeds = (
   repoDir: string,
-): Effect.Effect<ProjectToolchainNeeds, never, FileSystem.FileSystem> =>
+): Effect.Effect<ProjectToolchainNeeds> =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
     const manifests = yield* Effect.all(
       [
         ...Object.values(TOOLCHAIN_MANIFESTS).flat(),
         ...Object.values(PACKAGE_MANAGER_LOCKFILES).flat(),
       ].map((name) =>
-        Effect.map(hasFile(fs, repoDir, name), (exists) =>
+        Effect.map(hasFile(repoDir, name), (exists) =>
           exists ? name : undefined,
         ),
       ),
@@ -240,7 +248,7 @@ export const detectProjectToolchainNeeds = (
         names.filter((name): name is string => name !== undefined),
       ),
     );
-    const packageManagerField = yield* readPackageManagerField(fs, repoDir);
+    const packageManagerField = yield* readPackageManagerField(repoDir);
     return {
       toolchains: toolchainsFor(manifests),
       packageManager: packageManagerFor({

@@ -14,7 +14,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { homedir } from "node:os";
 import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect } from "effect";
@@ -25,6 +24,7 @@ import {
   collectOutput,
   copyCreatingParents,
   makePrivateDirs,
+  preparePackageCaches,
   removePrivateDirs,
   sandboxExecArgs,
   sandboxSetup,
@@ -34,6 +34,7 @@ import {
 import type {
   IdentityMount,
   MountConfig,
+  PackageCacheSetting,
   PrivateDirs,
   SandboxSetup,
 } from "../seatbeltSandbox.js";
@@ -44,10 +45,8 @@ import type {
   BindMountSandboxProvider,
   ExecResult,
 } from "../SandboxProvider.js";
-import type { PackageCacheSetting } from "../packageCaches.js";
-import { linkPackageCaches, sandboxPackageCaches } from "../packageCaches.js";
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
-import { markNativeSandboxProvider } from "../nativeSandboxProvider.js";
+import { assertExecAllowed, markNativeSandboxProvider } from "../nativeSandboxProvider.js";
 import { registerShutdown } from "../shutdownRegistry.js";
 
 /** Options for {@link seatbelt}. */
@@ -178,17 +177,14 @@ const prepare = async (
 ): Promise<{ dirs: PrivateDirs; setup: SandboxSetup }> =>
   Effect.gen(function* () {
     const dirs = yield* makePrivateDirs;
-    const caches = yield* sandboxPackageCaches(
-      packageCaches,
-      options.packageCaches,
-      {
-        repoDir: options.hostRepoPath,
-        home: homedir(),
-        platform: process.platform,
-      },
-    );
-    yield* linkPackageCaches(dirs.home, caches);
-    const setup = yield* sandboxSetup(options, dirs, userMounts, caches);
+    const caches = yield* preparePackageCaches(dirs.home, packageCaches, {
+      corePaths: options.packageCaches,
+      repoDir: options.hostRepoPath,
+    });
+    const setup = yield* sandboxSetup(options, dirs, {
+      userMounts,
+      packageCaches: caches,
+    });
     return { dirs, setup };
   }).pipe(runOnHost);
 
@@ -227,15 +223,7 @@ const createHandle = async (
     worktreePath: options.worktreePath,
     ...reportedDirs(dirs),
     exec: async (command, opts) => {
-      if (opts?.sudo === true) {
-        throw new Error(
-          "seatbelt() has no root: exec with sudo: true isn't supported in a native sandbox. " +
-            "Use docker() for setup that needs root.",
-        );
-      }
-      if (closed) {
-        throw new Error("seatbelt() sandbox is closed");
-      }
+      assertExecAllowed("seatbelt", opts?.sudo === true, closed);
       const cwd = opts?.cwd ?? options.worktreePath;
       return runInSeatbelt(
         command,

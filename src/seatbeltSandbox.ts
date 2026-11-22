@@ -11,13 +11,17 @@ import { FileSystem } from "@effect/platform";
 import { Effect, Option } from "effect";
 import type { BindMountCreateOptions } from "./SandboxProvider.js";
 import { hostPathToolchainFromEnv } from "./hostPathToolchain.js";
-import type { ResolvedPackageCache } from "./packageCaches.js";
+import type { NativeSandboxMounts } from "./nativeSandboxMounts.js";
 import { resolveIdentityMounts } from "./identityMounts.js";
 import type { IdentityMount, MountConfig } from "./identityMounts.js";
 import { SYSTEM_READ_ROOTS, buildSeatbeltPolicy } from "./seatbeltProfile.js";
 import type { SeatbeltPolicy } from "./seatbeltProfile.js";
 import { SeatbeltError } from "./errors.js";
 
+/** The cache types the native providers share, from their own module. */
+export type { PackageCacheSetting } from "./packageCaches.js";
+/** The shared native-sandbox mount prep, from its own module. */
+export { preparePackageCaches } from "./nativeSandboxMounts.js";
 /** The construction check, from its own module (it runs a process, synchronously). */
 export { SANDBOX_EXEC, assertSeatbeltUsable } from "./seatbeltPreflight.js";
 export type { IdentityMount, MountConfig } from "./identityMounts.js";
@@ -113,10 +117,10 @@ const realMount = (
 export const sandboxSetup = (
   options: BindMountCreateOptions,
   dirs: PrivateDirs,
-  userMounts: readonly IdentityMount[],
-  packageCaches: readonly ResolvedPackageCache[] = [],
+  input: NativeSandboxMounts,
 ): Effect.Effect<SandboxSetup, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
+    const { userMounts, packageCaches } = input;
     const fs = yield* FileSystem.FileSystem;
     const toolchain = yield* hostPathToolchainFromEnv({
       coveredRoots: SYSTEM_READ_ROOTS,

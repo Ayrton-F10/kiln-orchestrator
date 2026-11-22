@@ -522,9 +522,11 @@ describe("sandcastle init (non-interactive)", () => {
     });
 
     // The project turns the caches off; a re-init keeps that choice.
-    const config = JSON.parse(readFileSync(configPath, "utf8"));
-    config.packageCaches = false;
-    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    const configText = readFileSync(configPath, "utf8");
+    writeFileSync(
+      configPath,
+      configText.replace('"packageCaches": true', '"packageCaches": false'),
+    );
     const second = await runCli(["init"], { cwd: repo.dir });
 
     expect(second).toMatchObject({ exitCode: 0 });

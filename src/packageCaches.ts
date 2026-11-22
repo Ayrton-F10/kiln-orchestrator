@@ -16,10 +16,9 @@
  */
 
 import { FileSystem } from "@effect/platform";
-import { Effect } from "effect";
-import { isAbsolute, relative, resolve } from "node:path";
-import { dirname, join } from "node:path";
-import { z } from "zod";
+import { Effect, Option, Schema } from "effect";
+import { access, readFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   detectProjectToolchainNeeds,
   packageCacheDirs,
@@ -49,7 +48,7 @@ export const relativeToHome = (
   home: string,
 ): string | undefined => {
   const rel = relative(home, path);
-  if (rel === "" || rel === ".." || rel.startsWith(`..${"/"}`)) {
+  if (rel === "" || rel === ".." || rel.startsWith("../")) {
     return undefined;
   }
   return isAbsolute(rel) ? undefined : rel;
@@ -76,18 +75,24 @@ export const packageCachesFromHostPaths = (
     relativePath: relativeToHome(hostPath, home),
   }));
 
+/** Whether `path` exists on the host. */
+const pathExists = (path: string): Effect.Effect<boolean> =>
+  Effect.match(Effect.tryPromise(() => access(path)), {
+    onFailure: () => false,
+    onSuccess: () => true,
+  });
+
 /** The cache dirs the project's manifests and package manager name. */
 const autoDetectedCachePaths = (options: {
   readonly repoDir: string;
   readonly home: string;
   readonly platform: NodeJS.Platform;
-}): Effect.Effect<string[], never, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const needs = yield* detectProjectToolchainNeeds(options.repoDir);
-    return projectPackageCaches(needs.toolchains, needs.packageManager).flatMap(
+}): Effect.Effect<string[]> =>
+  Effect.map(detectProjectToolchainNeeds(options.repoDir), (needs) =>
+    projectPackageCaches(needs.toolchains, needs.packageManager).flatMap(
       (tool) => packageCacheDirs(tool, options),
-    );
-  });
+    ),
+  );
 
 /**
  * The caches a setting asks for: the host dirs that exist. `true` detects
@@ -105,22 +110,18 @@ export const resolvePackageCaches = (
     /** The host platform, which decides the cache layout. */
     readonly platform: NodeJS.Platform;
   },
-): Effect.Effect<ResolvedPackageCache[], never, FileSystem.FileSystem> =>
+): Effect.Effect<ResolvedPackageCache[]> =>
   Effect.gen(function* () {
     if (setting === false) {
       return [];
     }
-    const fs = yield* FileSystem.FileSystem;
     const paths =
       setting === true
         ? yield* autoDetectedCachePaths(options)
         : setting.map((path) => expandPath(path, options.home));
     const existing = yield* Effect.all(
       paths.map((path) =>
-        Effect.map(
-          fs.exists(path).pipe(Effect.orElseSucceed(() => false)),
-          (exists) => (exists ? path : undefined),
-        ),
+        Effect.map(pathExists(path), (exists) => (exists ? path : undefined)),
       ),
     );
     return existing
@@ -146,7 +147,7 @@ export const sandboxPackageCaches = (
     /** The host platform, which decides the cache layout. */
     readonly platform: NodeJS.Platform;
   },
-): Effect.Effect<ResolvedPackageCache[], never, FileSystem.FileSystem> =>
+): Effect.Effect<ResolvedPackageCache[]> =>
   setting === undefined
     ? Effect.succeed(packageCachesFromHostPaths(corePaths ?? [], options.home))
     : resolvePackageCaches(setting, options);
@@ -198,9 +199,13 @@ export const packageCacheMounts = (
   }));
 
 /** The `packageCaches` key of `.sandcastle/config.json`. */
-const configSchema = z.object({
-  packageCaches: z.union([z.boolean(), z.array(z.string())]).optional(),
-});
+const configSchema = Schema.parseJson(
+  Schema.Struct({
+    packageCaches: Schema.optional(
+      Schema.Union(Schema.Boolean, Schema.Array(Schema.String)),
+    ),
+  }),
+);
 
 /**
  * The project's `packageCaches` setting, or undefined when the project has
@@ -208,27 +213,18 @@ const configSchema = z.object({
  */
 export const readPackageCacheSetting = (
   repoDir: string,
-): Effect.Effect<
-  PackageCacheSetting | undefined,
-  never,
-  FileSystem.FileSystem
-> =>
+): Effect.Effect<PackageCacheSetting | undefined> =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const text = yield* fs
-      .readFileString(join(repoDir, ".sandcastle", "config.json"))
-      .pipe(Effect.catchAll(() => Effect.succeed(undefined)));
-    if (text === undefined) {
+    const text = yield* Effect.option(
+      Effect.tryPromise(() =>
+        readFile(join(repoDir, ".sandcastle", "config.json"), "utf8"),
+      ),
+    );
+    if (Option.isNone(text)) {
       return undefined;
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      return undefined;
-    }
-    const config = configSchema.safeParse(parsed);
-    return config.success ? config.data.packageCaches : undefined;
+    const config = Schema.decodeUnknownOption(configSchema)(text.value);
+    return Option.isSome(config) ? config.value.packageCaches : undefined;
   });
 
 /**
@@ -244,7 +240,7 @@ export const resolveProjectPackageCaches = (
     /** The host platform, which decides the cache layout. */
     readonly platform: NodeJS.Platform;
   },
-): Effect.Effect<string[], never, FileSystem.FileSystem> =>
+): Effect.Effect<string[]> =>
   Effect.gen(function* () {
     const setting = yield* readPackageCacheSetting(repoDir);
     if (setting === undefined) {

@@ -4,10 +4,11 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertBwrapUsable } from "./bwrapPreflight.js";
 import { InitError } from "./errors.js";
-import type { PackageCacheSetting } from "./packageCaches.js";
-import { detectProjectToolchainNeeds } from "./projectToolchain.js";
-import type { DockerfileToolchains } from "./projectDockerfile.js";
-import { projectDockerfileToolchains } from "./projectDockerfile.js";
+import type {
+  DockerfileToolchains,
+  PackageCacheSetting,
+} from "./projectDockerfile.js";
+import { projectDockerfileSections } from "./projectDockerfile.js";
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 import { detectRepoVcs, ensureRepository } from "./vcs.js";
@@ -1854,6 +1855,30 @@ const withToolchainSections = (
 };
 
 /**
+ * Writes the Dockerfile for an image provider: the agent's template with the
+ * toolchain sections the project's manifests call for, and only when the file
+ * doesn't exist yet. Returns the created file name, or undefined.
+ */
+const writeDockerfile = (
+  choices: MainFileChoices,
+  template: string,
+): Effect.Effect<string | undefined, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const { image } = choices.sandboxProvider;
+    if (image === undefined) {
+      return undefined;
+    }
+    const sections = yield* projectDockerfileSections(
+      dirname(choices.configDir),
+    );
+    const made = yield* writeFileIfMissing(
+      join(choices.configDir, image.containerfileName),
+      withToolchainSections(template, sections),
+    );
+    return made ? image.containerfileName : undefined;
+  });
+
+/**
  * Writes the Dockerfile (for a provider with an image), `.gitignore`,
  * `.env.example` and `config.json`, and copies the template's files. Every
  * file that already exists is left as it is; config and `.env.example` gain
@@ -1867,27 +1892,12 @@ const writeScaffoldFiles = (
     const fs = yield* FileSystem.FileSystem;
     const { configDir, agent, issueTracker } = choices;
     const created: string[] = [];
-    const { image } = choices.sandboxProvider;
-    if (image !== undefined) {
-      // The image installs the toolchains the project's manifests name, and
-      // pre-bakes the dependencies they pin.
-      const repoDir = dirname(configDir);
-      const needs = yield* detectProjectToolchainNeeds(repoDir);
-      const dockerfile = withToolchainSections(
-        agent.dockerfileTemplate,
-        projectDockerfileToolchains({
-          toolchains: needs.toolchains,
-          packageManager: needs.packageManager,
-          files: needs.files,
-        }),
-      );
-      const made = yield* writeFileIfMissing(
-        join(configDir, image.containerfileName),
-        dockerfile,
-      );
-      if (made) {
-        created.push(image.containerfileName);
-      }
+    const dockerfileMade = yield* writeDockerfile(
+      choices,
+      agent.dockerfileTemplate,
+    );
+    if (dockerfileMade !== undefined) {
+      created.push(dockerfileMade);
     }
     const gitignorePath = join(configDir, ".gitignore");
     const hadGitignore = yield* fs

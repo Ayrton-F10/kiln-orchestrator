@@ -10,10 +10,15 @@
  * Dockerfile text.
  */
 
+import { Effect } from "effect";
+import { detectProjectToolchainNeeds } from "./projectToolchain.js";
 import type {
   ProjectPackageManager,
   ProjectToolchain,
 } from "./projectToolchain.js";
+
+/** The package-cache setting a scaffolded project's config carries. */
+export type { PackageCacheSetting } from "./packageCaches.js";
 
 /** The Dockerfile sections a project needs: one for root, one for the agent. */
 export interface DockerfileToolchains {
@@ -136,26 +141,12 @@ const systemPackageSection = (packages: readonly string[]): string =>
         "  && rm -rf /var/lib/apt/lists/*",
       ].join("\n");
 
-/**
- * The Dockerfile sections for a project: the system packages its toolchains
- * need, and the toolchain setup and pre-baked dependencies that follow.
- *
- * `files` are the manifest and lockfile names the project has, so a
- * pre-bake step only appears when the file it copies exists.
- */
-export const projectDockerfileToolchains = (args: {
-  /** The language toolchains the project's manifests name. */
-  readonly toolchains: readonly ProjectToolchain[];
-  /** The JavaScript package manager the project uses. */
-  readonly packageManager: ProjectPackageManager;
-  /** The manifest and lockfile names present in the project. */
-  readonly files: readonly string[];
-}): DockerfileToolchains => {
-  const { toolchains, packageManager, files } = args;
-  const root = systemPackageSection(
-    toolchains.flatMap((toolchain) => SYSTEM_PACKAGES[toolchain]),
-  );
-
+/** The toolchain setup lines that install tools into the agent's environment. */
+const agentSetupSection = (
+  toolchains: readonly ProjectToolchain[],
+  packageManager: ProjectPackageManager,
+  files: readonly string[],
+): string[] => {
   const agent: string[] = [];
   if (toolchains.includes("rust")) {
     agent.push(
@@ -186,6 +177,16 @@ export const projectDockerfileToolchains = (args: {
       ].join("\n"),
     );
   }
+  return agent;
+};
+
+/** The pre-baked dependency lines, one per toolchain that has a step. */
+const preBakeSection = (
+  toolchains: readonly ProjectToolchain[],
+  packageManager: ProjectPackageManager,
+  files: readonly string[],
+): string[] => {
+  const agent: string[] = [];
   for (const toolchain of toolchains) {
     const copied = preBakeFiles(toolchain, packageManager, files);
     const command = preBakeCommand(toolchain, packageManager, files);
@@ -201,5 +202,47 @@ export const projectDockerfileToolchains = (args: {
       ].join("\n"),
     );
   }
+  return agent;
+};
+
+/**
+ * The Dockerfile sections for a project: the system packages its toolchains
+ * need, and the toolchain setup and pre-baked dependencies that follow.
+ *
+ * `files` are the manifest and lockfile names the project has, so a
+ * pre-bake step only appears when the file it copies exists.
+ */
+export const projectDockerfileToolchains = (args: {
+  /** The language toolchains the project's manifests name. */
+  readonly toolchains: readonly ProjectToolchain[];
+  /** The JavaScript package manager the project uses. */
+  readonly packageManager: ProjectPackageManager;
+  /** The manifest and lockfile names present in the project. */
+  readonly files: readonly string[];
+}): DockerfileToolchains => {
+  const { toolchains, packageManager, files } = args;
+  const root = systemPackageSection(
+    toolchains.flatMap((toolchain) => SYSTEM_PACKAGES[toolchain]),
+  );
+  const agent = [
+    ...agentSetupSection(toolchains, packageManager, files),
+    ...preBakeSection(toolchains, packageManager, files),
+  ];
   return { root, agent: agent.join("\n\n") };
 };
+
+/**
+ * The Dockerfile sections for the project at `repoDir`: the toolchain needs
+ * detected from its manifests, turned into {@link projectDockerfileToolchains}.
+ * The scaffold's one call site, so it needs only this module.
+ */
+export const projectDockerfileSections = (
+  repoDir: string,
+): Effect.Effect<DockerfileToolchains> =>
+  Effect.map(detectProjectToolchainNeeds(repoDir), (needs) =>
+    projectDockerfileToolchains({
+      toolchains: needs.toolchains,
+      packageManager: needs.packageManager,
+      files: needs.files,
+    }),
+  );

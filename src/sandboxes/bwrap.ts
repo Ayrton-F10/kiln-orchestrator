@@ -14,7 +14,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { homedir } from "node:os";
 import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect } from "effect";
@@ -27,6 +26,7 @@ import {
   bwrapMounts,
   killSandboxProcess,
   makePrivateDirs,
+  preparePackageCaches,
   removePrivateDirs,
   sandboxArgs,
   parseChildPid,
@@ -36,6 +36,7 @@ import {
 import type {
   IdentityMount,
   MountConfig,
+  PackageCacheSetting,
   PrivateDirs,
   SandboxProcess,
 } from "../bwrapSandbox.js";
@@ -46,10 +47,8 @@ import type {
   BindMountSandboxProvider,
   ExecResult,
 } from "../SandboxProvider.js";
-import type { PackageCacheSetting } from "../packageCaches.js";
-import { linkPackageCaches, sandboxPackageCaches } from "../packageCaches.js";
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
-import { markNativeSandboxProvider } from "../nativeSandboxProvider.js";
+import { assertExecAllowed, markNativeSandboxProvider } from "../nativeSandboxProvider.js";
 import { registerNativeSandboxShutdown } from "../nativeSandboxShutdown.js";
 
 /** Options for {@link bwrap}. */
@@ -143,17 +142,14 @@ const prepare = async (
 ): Promise<{ dirs: PrivateDirs; baseArgs: string[] }> =>
   Effect.gen(function* () {
     const dirs = yield* makePrivateDirs;
-    const caches = yield* sandboxPackageCaches(
-      packageCaches,
-      options.packageCaches,
-      {
-        repoDir: options.hostRepoPath,
-        home: homedir(),
-        platform: process.platform,
-      },
-    );
-    yield* linkPackageCaches(dirs.home, caches);
-    const baseArgs = yield* sandboxArgs(options, dirs, userMounts, caches);
+    const caches = yield* preparePackageCaches(dirs.home, packageCaches, {
+      corePaths: options.packageCaches,
+      repoDir: options.hostRepoPath,
+    });
+    const baseArgs = yield* sandboxArgs(options, dirs, {
+      userMounts,
+      packageCaches: caches,
+    });
     return { dirs, baseArgs };
   }).pipe(runOnHost);
 
@@ -180,15 +176,7 @@ const createHandle = async (
   return {
     worktreePath: options.worktreePath,
     exec: async (command, opts) => {
-      if (opts?.sudo === true) {
-        throw new Error(
-          "bwrap() has no root: exec with sudo: true isn't supported in a native sandbox. " +
-            "Use docker() for setup that needs root.",
-        );
-      }
-      if (closed) {
-        throw new Error("bwrap() sandbox is closed");
-      }
+      assertExecAllowed("bwrap", opts?.sudo === true, closed);
       const cwd = opts?.cwd ?? options.worktreePath;
       const args = [...baseArgs, "--chdir", cwd, ...watchedCommand(command)];
       return runInBwrap(args, opts, { live, maxTailChars });

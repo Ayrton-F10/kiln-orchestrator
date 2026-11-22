@@ -11,10 +11,15 @@ import type { BindMountCreateOptions } from "./SandboxProvider.js";
 import { hostPathToolchainFromEnv } from "./hostPathToolchain.js";
 import type { HostPathToolchain } from "./hostPathToolchain.js";
 import type { ResolvedPackageCache } from "./packageCaches.js";
+import type { NativeSandboxMounts } from "./nativeSandboxMounts.js";
 import { resolveIdentityMounts } from "./identityMounts.js";
 import type { IdentityMount, MountConfig } from "./identityMounts.js";
 import { BwrapError } from "./errors.js";
 
+/** The cache types the native providers share, from their own module. */
+export type { PackageCacheSetting } from "./packageCaches.js";
+/** The shared native-sandbox mount prep, from its own module. */
+export { preparePackageCaches } from "./nativeSandboxMounts.js";
 /** The construction check, from its own module (it runs a process, synchronously). */
 export { assertBwrapUsable } from "./bwrapPreflight.js";
 export type { IdentityMount, MountConfig } from "./identityMounts.js";
@@ -189,14 +194,44 @@ export const removePrivateDirs = (
       .pipe(Effect.orElse(() => Effect.void));
   });
 
+/** `--bind` each cache at its own host path. */
+const cacheBindArgs = (
+  caches: readonly ResolvedPackageCache[],
+): readonly string[] =>
+  caches.flatMap((cache) => ["--bind", cache.hostPath, cache.hostPath]);
+
+/**
+ * Clears the env, sets `PATH`/`HOME`/`TMPDIR`, and gives the sandbox its own
+ * namespaces for the lifetime of the command.
+ */
+const envAnchorArgs = (
+  toolchain: HostPathToolchain,
+  env: Record<string, string>,
+): string[] => [
+  "--clearenv",
+  ...envArgs({
+    ...env,
+    PATH:
+      toolchain.pathEntries.length > 0
+        ? toolchain.pathEntries.join(":")
+        : FALLBACK_PATH,
+    HOME: SANDBOX_HOME,
+    TMPDIR: SANDBOX_TMP,
+  }),
+  "--unshare-all",
+  "--share-net",
+  "--die-with-parent",
+  "--new-session",
+];
+
 /** The bwrap arguments shared by every exec of one sandbox, up to `--chdir`. */
 export const sandboxArgs = (
   options: BindMountCreateOptions,
   dirs: PrivateDirs,
-  userMounts: readonly IdentityMount[],
-  packageCaches: readonly ResolvedPackageCache[] = [],
+  mounts: NativeSandboxMounts,
 ): Effect.Effect<string[], never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
+    const { userMounts, packageCaches } = mounts;
     const toolchain = yield* hostPathToolchainFromEnv({
       coveredRoots: SYSTEM_DIRS,
       deniedRoots: DENIED_ROOTS,
@@ -218,11 +253,7 @@ export const sandboxArgs = (
       SANDBOX_TMP,
       // The caches first, so a read-only toolchain dir inside a cache stays
       // read-only: the later bind wins for the same path.
-      ...packageCaches.flatMap((cache) => [
-        "--bind",
-        cache.hostPath,
-        cache.hostPath,
-      ]),
+      ...cacheBindArgs(packageCaches),
       ...toolchainArgs(toolchain),
       ...mountArgs(options.mounts),
       ...mountArgs(userMounts),
@@ -230,20 +261,7 @@ export const sandboxArgs = (
       // The read-only core mounts (the #1261 overlays) again, so no user
       // mount can uncover them.
       ...mountArgs(options.mounts.filter((m) => m.readonly === true)),
-      "--clearenv",
-      ...envArgs({
-        ...options.env,
-        PATH:
-          toolchain.pathEntries.length > 0
-            ? toolchain.pathEntries.join(":")
-            : FALLBACK_PATH,
-        HOME: SANDBOX_HOME,
-        TMPDIR: SANDBOX_TMP,
-      }),
-      "--unshare-all",
-      "--share-net",
-      "--die-with-parent",
-      "--new-session",
+      ...envAnchorArgs(toolchain, options.env),
     ];
   });
 

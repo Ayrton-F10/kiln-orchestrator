@@ -13,7 +13,15 @@ import { Effect } from "effect";
 import type { MountConfig } from "./MountConfig.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 import type { MountEntry } from "./SandboxFactory.js";
+import {
+  packageCacheMounts,
+  resolveProjectPackageCaches,
+  sandboxPackageCaches,
+} from "./packageCaches.js";
+import type { PackageCacheSetting } from "./packageCaches.js";
 import { WorktreeError } from "./errors.js";
+
+export type { PackageCacheSetting } from "./packageCaches.js";
 
 /**
  * SELinux volume label suffix applied to bind mounts.
@@ -487,3 +495,41 @@ export const processFileMountParents = (
 
   return [...parentDirs];
 };
+
+/**
+ * The host cache dirs the project shares with its sandboxes: the setting in
+ * `.sandcastle/config.json`, resolved to the dirs that exist.
+ */
+export const resolveProjectPackageCachePaths = (
+  repoDir: string,
+): Effect.Effect<string[]> =>
+  resolveProjectPackageCaches(repoDir, {
+    home: homedir(),
+    platform: process.platform,
+  });
+
+/**
+ * The container mounts for the caches a sandbox shares: each host dir at the
+ * container home, where the tool looks for it. The provider's own setting
+ * wins over the project paths the core already resolved.
+ */
+export const containerPackageCacheMounts = (
+  setting: PackageCacheSetting | undefined,
+  corePaths: readonly string[] | undefined,
+  options: {
+    /** The repo the sandbox runs in: its manifests decide the caches. */
+    readonly repoDir: string;
+    /** The agent's home inside the container. */
+    readonly sandboxHomedir: string;
+  },
+): Effect.Effect<
+  readonly { hostPath: string; sandboxPath: string; readonly?: boolean }[]
+> =>
+  Effect.map(
+    sandboxPackageCaches(setting, corePaths, {
+      repoDir: options.repoDir,
+      home: homedir(),
+      platform: process.platform,
+    }),
+    (caches) => packageCacheMounts(caches, options.sandboxHomedir),
+  );

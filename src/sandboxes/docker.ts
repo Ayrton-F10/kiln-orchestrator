@@ -9,10 +9,8 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import type { StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { Effect } from "effect";
-import { NodeFileSystem } from "@effect/platform-node";
 import { startContainer, removeContainer } from "../DockerLifecycle.js";
 import type { LinuxCapability } from "../DockerLifecycle.js";
 import { createBindMountSandboxProvider } from "../SandboxProvider.js";
@@ -24,14 +22,13 @@ import type {
   InteractiveExecOptions,
 } from "../SandboxProvider.js";
 import type { MountConfig } from "../MountConfig.js";
-import type { SelinuxLabel } from "../mountUtils.js";
+import type { PackageCacheSetting, SelinuxLabel } from "../mountUtils.js";
 import {
+  containerPackageCacheMounts,
   defaultImageName,
   resolveUserMounts,
   processFileMountParents,
 } from "../mountUtils.js";
-import type { PackageCacheSetting } from "../packageCaches.js";
-import { packageCacheMounts, sandboxPackageCaches } from "../packageCaches.js";
 import { BoundedTail, MAX_TAIL_CHARS } from "../boundedTail.js";
 import { registerShutdown } from "../shutdownRegistry.js";
 
@@ -184,19 +181,18 @@ export const docker = (options?: DockerOptions): SandboxProvider => {
 
       // Build volume mount list (internal mounts + package caches + user mounts)
       const caches = await Effect.runPromise(
-        sandboxPackageCaches(
+        containerPackageCacheMounts(
           options?.packageCaches,
           createOptions.packageCaches,
           {
             repoDir: createOptions.hostRepoPath,
-            home: homedir(),
-            platform: process.platform,
+            sandboxHomedir,
           },
-        ).pipe(Effect.provide(NodeFileSystem.layer)),
+        ),
       );
       const allMounts = [
         ...createOptions.mounts,
-        ...packageCacheMounts(caches, sandboxHomedir),
+        ...caches,
         ...userMounts,
       ];
       const volumeMounts = allMounts.map((m) => ({

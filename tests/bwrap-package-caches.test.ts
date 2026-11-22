@@ -69,11 +69,11 @@ describe.skipIf(skipsHere(BWRAP))("bwrap() package caches", () => {
     expect(read).toMatchObject({ exitCode: 0, stdout: "host cache\n" });
     expect(write.exitCode).toBe(0);
     // The write landed in the host's cache: the cache is shared, not copied.
-    expect(
-      await import("node:fs").then((fs) =>
+    await expect(
+      import("node:fs").then((fs) =>
         fs.readFileSync(path.join(cache, "entry.txt"), "utf8"),
       ),
-    ).toBe("written\n");
+    ).resolves.toBe("written\n");
   }, 30_000);
 
   it("detects the cache from the project's manifests", async () => {

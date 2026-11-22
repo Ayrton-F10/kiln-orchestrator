@@ -13,7 +13,6 @@ import {
   listIssueTrackers,
   getIssueTracker,
   getSandboxProvider,
-  defaultSandboxProvider,
   listSandboxProviders,
   beadsVersionWarning,
   parseBdVersion,
@@ -202,20 +201,6 @@ describe("InitService scaffold", () => {
       reviewAgent: "pr-agent",
       packageCaches: true,
     });
-  });
-
-  it("scaffold defaults sandboxProvider to the host native sandbox provider", async () => {
-    const dir = await makeDir();
-    await Effect.runPromise(
-      scaffold(dir, { agent: claudeCodeAgent, model: "claude-opus-4-8" }).pipe(
-        Effect.provide(NodeFileSystem.layer),
-      ),
-    );
-
-    const config = JSON.parse(
-      await readFile(join(dir, ".sandcastle", "config.json"), "utf8"),
-    );
-    expect(config.sandboxProvider).toBe(defaultSandboxProvider());
   });
 
   it("updates an existing scaffold without overwriting user files or config", async () => {

@@ -9,10 +9,8 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import type { StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
 import { createInterface } from "node:readline";
 import { Effect } from "effect";
-import { NodeFileSystem } from "@effect/platform-node";
 import { createBindMountSandboxProvider } from "../SandboxProvider.js";
 import type {
   SandboxProvider,
@@ -22,11 +20,10 @@ import type {
   InteractiveExecOptions,
 } from "../SandboxProvider.js";
 import type { MountConfig } from "../MountConfig.js";
-import type { SelinuxLabel } from "../mountUtils.js";
-import type { PackageCacheSetting } from "../packageCaches.js";
-import { packageCacheMounts, sandboxPackageCaches } from "../packageCaches.js";
+import type { PackageCacheSetting, SelinuxLabel } from "../mountUtils.js";
 import type { LinuxCapability } from "../LinuxCapability.js";
 import {
+  containerPackageCacheMounts,
   defaultImageName,
   resolveUserMounts,
   formatVolumeMount,
@@ -203,19 +200,18 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
 
       // Build volume mount strings with optional SELinux label (internal + caches + user mounts)
       const caches = await Effect.runPromise(
-        sandboxPackageCaches(
+        containerPackageCacheMounts(
           options?.packageCaches,
           createOptions.packageCaches,
           {
             repoDir: createOptions.hostRepoPath,
-            home: homedir(),
-            platform: process.platform,
+            sandboxHomedir,
           },
-        ).pipe(Effect.provide(NodeFileSystem.layer)),
+        ),
       );
       const allMounts = [
         ...createOptions.mounts,
-        ...packageCacheMounts(caches, sandboxHomedir),
+        ...caches,
         ...userMounts,
       ];
       const volumeMounts = allMounts.map((m) =>
