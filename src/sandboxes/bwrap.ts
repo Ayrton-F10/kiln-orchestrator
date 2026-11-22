@@ -14,6 +14,7 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { homedir } from "node:os";
 import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect } from "effect";
@@ -45,6 +46,8 @@ import type {
   BindMountSandboxProvider,
   ExecResult,
 } from "../SandboxProvider.js";
+import type { PackageCacheSetting } from "../packageCaches.js";
+import { linkPackageCaches, sandboxPackageCaches } from "../packageCaches.js";
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
 import { markNativeSandboxProvider } from "../nativeSandboxProvider.js";
 import { registerNativeSandboxShutdown } from "../nativeSandboxShutdown.js";
@@ -69,6 +72,15 @@ export interface BwrapOptions {
    * otherwise. `readonly` defaults to `false`.
    */
   readonly mounts?: readonly MountConfig[];
+  /**
+   * The host's package caches to share with the sandbox: `true` to detect
+   * them from the project's manifests, a list of host paths (`~` expanded),
+   * or `false` for none. Each cache is mounted read-write at its host path
+   * and linked into the sandbox's home, so the agent's installs reuse what
+   * the host already has. A mounted cache is host state the agent can read
+   * and write. Omit to use the project's configured setting.
+   */
+  readonly packageCaches?: PackageCacheSetting;
 }
 
 /** Tracks the sandbox PID bwrap reports on the child's {@link INFO_FD} pipe. */
@@ -127,19 +139,30 @@ const runOnHost = async <A, E>(
 const prepare = async (
   options: BindMountCreateOptions,
   userMounts: readonly IdentityMount[],
+  packageCaches: PackageCacheSetting | undefined,
 ): Promise<{ dirs: PrivateDirs; baseArgs: string[] }> =>
   Effect.gen(function* () {
     const dirs = yield* makePrivateDirs;
-    const baseArgs = yield* sandboxArgs(options, dirs, userMounts);
+    const caches = yield* sandboxPackageCaches(packageCaches, options.packageCaches, {
+      repoDir: options.hostRepoPath,
+      home: homedir(),
+      platform: process.platform,
+    });
+    yield* linkPackageCaches(dirs.home, caches);
+    const baseArgs = yield* sandboxArgs(options, dirs, userMounts, caches);
     return { dirs, baseArgs };
   }).pipe(runOnHost);
 
 const createHandle = async (
   options: BindMountCreateOptions,
-  config: { maxTailChars: number; userMounts: readonly IdentityMount[] },
+  config: {
+    maxTailChars: number;
+    userMounts: readonly IdentityMount[];
+    packageCaches: PackageCacheSetting | undefined;
+  },
 ): Promise<BindMountSandboxHandle> => {
-  const { maxTailChars, userMounts } = config;
-  const { dirs, baseArgs } = await prepare(options, userMounts);
+  const { maxTailChars, userMounts, packageCaches } = config;
+  const { dirs, baseArgs } = await prepare(options, userMounts, packageCaches);
   const live = new Set<SandboxProcess>();
   const killAll = (): void => {
     for (const sandbox of live) {
@@ -214,7 +237,11 @@ export const bwrap = (options?: BwrapOptions): BindMountSandboxProvider => {
       env: options?.env ?? {},
       sandboxHomedir: SANDBOX_HOME,
       create: async (createOptions) =>
-        createHandle(createOptions, { maxTailChars, userMounts }),
+        createHandle(createOptions, {
+          maxTailChars,
+          userMounts,
+          packageCaches: options?.packageCaches,
+        }),
     }),
   );
 };

@@ -70,6 +70,7 @@ export interface BindMountCreateOptions {
         sandboxPath: string;
         readonly?: boolean;
     }[];
+    readonly packageCaches?: readonly string[];
     readonly worktreePath: string;
 }
 
@@ -701,6 +702,21 @@ export interface OutputStringDefinition {
     readonly _tag: "string";
 }
 
+// @public
+export const packageCacheDirs: (tool: PackageCacheTool, options: {
+    readonly home: string;
+    readonly platform: NodeJS.Platform;
+}) => readonly string[];
+
+// @public
+export type PackageCacheTool = ProjectPackageManager | "cargo" | "pip" | "uv" | "go" | "gradle" | "maven";
+
+// @public
+export const packageManagerFor: (args: {
+    readonly packageManagerField?: string | undefined;
+    readonly lockfiles?: readonly string[] | undefined;
+}) => ProjectPackageManager;
+
 // @public (undocumented)
 export const pi: (model: string, options?: PiOptions) => AgentProvider & {
     readonly sessionStorage: AgentSessionStorage;
@@ -875,6 +891,15 @@ export interface PrintCommand {
     // (undocumented)
     readonly stdin?: string;
 }
+
+// @public
+export const projectPackageCaches: (toolchains: readonly ProjectToolchain[], packageManager: ProjectPackageManager) => readonly PackageCacheTool[];
+
+// @public
+export type ProjectPackageManager = "npm" | "pnpm" | "yarn" | "bun";
+
+// @public
+export type ProjectToolchain = "node" | "python" | "rust" | "go" | "java";
 
 // @public
 export type PromptArgs = Record<string, string | number | boolean>;
@@ -1173,6 +1198,9 @@ export interface Timeouts {
     readonly gitSetupMs?: number;
     readonly mergeToHostMs?: number;
 }
+
+// @public
+export const toolchainsFor: (manifests: readonly string[]) => readonly ProjectToolchain[];
 
 // @public
 export const transferClaudeSession: (jsonl: string, fromCwd: string, toCwd: string) => string;

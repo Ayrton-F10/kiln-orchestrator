@@ -51,7 +51,9 @@ A native sandbox contains the agent with your OS's own process sandbox instead o
 
 - **Files.** The agent can write only the repo (or its worktree), the git dirs Sandcastle mounts, a private temp dir and a private home. Your home directory, SSH keys, agent logins and other repos are hidden. The repo appears at its real host path, as it does under `noSandbox()`.
 - **Toolchain.** Every directory on your host `PATH` is readable, plus the install root of each executable symlinked from one, so a `claude` in `~/.local/bin` or an nvm-installed `codex` just works. The install root is the executable's package when it's installed under a `node_modules` dir, and otherwise only the executable's own directory, so an `npm link`ed checkout isn't exposed. A `PATH` entry equal to your home directory or an ancestor of it, and an install root holding a `.git`, are never mounted. Add other paths with `mounts`.
+- **Version managers.** A version manager puts a shim dir on your `PATH`, and the shim asks the manager which version to run: `~/.local/share/mise/shims`, `~/.asdf/shims`, `~/.pyenv/shims`. The manager answers from its own data dir, so the sandbox also makes that dir readable, read-only: the installs the shim resolves to (`mise/installs`, `asdf/installs` and `asdf/plugins`, `pyenv/versions`, and the same for `rbenv`, `jenv` and `nodenv`), and rustup's `~/.rustup/toolchains` behind `~/.cargo/bin`. The same rules as any other readable dir apply: never your home directory or an ancestor of it, and never a dir holding a `.git`.
 - **Logins.** Each sandbox gets a fresh private home, removed on close, so the agent can't use the logins stored in your home directory: `~/.claude`, `~/.codex`, `~/.config/gh`. `seatbelt()` doesn't promise to keep the agent away from your macOS Keychain, so don't rely on it for that. Put the agent's login in `.sandcastle/.env` (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and so on), and a `GH_TOKEN` there for `gh`. Your git identity is still copied in, so commits carry your name. Pi's model catalog is the exception: Sandcastle copies `~/.pi/agent/models.json` into the sandbox, so a custom pi provider resolves there (see [Agent providers](./agent-providers.md#pis-custom-providers)).
+- **Your caches.** A [package cache](./glossary.md#package-cache) is the directory a package manager keeps the packages it has downloaded in. A native sandbox gives the agent a private home, so `~/.npm` and `~/.cargo` are empty inside it and every install re-downloads what your host already has. Sandcastle shares your host's caches with the sandbox instead: each one is mounted read-write at its host path and linked into the sandbox's home, so the agent's installs reuse the packages you already downloaded. **A mounted cache is host state the agent can read and write**, and it can hold private package contents. Turn it off with `packageCaches: false`.
 - **Env.** The agent sees only the env vars Sandcastle passes in, plus `PATH`, `HOME` and `TMPDIR`.
 - **Processes.** The agent can't signal your processes, and every process it started is killed when the sandbox closes. Under `seatbelt()`, a process that leaves its process group (by calling `setsid` or `setpgid`) is the exception: see [Containment](#containment).
 - **Network.** Open, including your host's localhost.
@@ -73,9 +75,12 @@ bwrap({
       readonly: true,
     },
   ],
+  packageCaches: true, // share the host's package caches; false for none
   maxOutputTailChars: 65_536, // same as docker()'s
 });
 ```
+
+`packageCaches` takes `true` to detect the caches from the project's manifests, a list of host paths (`~` expands), or `false` for none. Leave it out to use the project's configured setting.
 
 Constructing a native provider checks, once per process, that your machine can run it. If it can't, it throws `NativeSandboxUnavailableError`, with a `fixCommand` when there's one to run. It throws before any worktree exists, and it never falls back to running the agent unsandboxed.
 

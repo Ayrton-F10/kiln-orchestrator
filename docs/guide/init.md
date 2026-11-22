@@ -120,7 +120,7 @@ Every project has its own toolchain, dependencies, and build steps. If an agent 
   ```
 
   Use `podman build-image` instead if using Podman.
-- **Mount persistent package caches.** When the agent adds or upgrades packages, avoid re-downloading them over the network by mounting host package caches into the container via the `mounts` option in `main.mts`:
+- **Mount persistent caches.** When the agent adds or upgrades packages, avoid re-downloading them over the network by mounting the host's [package caches](./glossary.md#package-cache) into the container via the `mounts` option in `main.mts`:
 
   ```typescript
   docker({

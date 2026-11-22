@@ -152,6 +152,12 @@ The validator, such as a Zod schema, that you pass to `Output.object()` to parse
 
 First explained in [Structured output](./structured-output.md).
 
+## Package cache
+
+The directory a package manager keeps the packages it has downloaded in, so an install reuses them instead of downloading them again. A [native sandbox provider](#native-sandbox-provider) shares your [host](#host)'s caches with the agent, so its installs are as fast as yours. A shared cache is host state the agent can read and write. See [Sandbox providers](./sandbox-providers.md).
+
+First explained in [Sandbox providers](./sandbox-providers.md).
+
 ## Prompt
 
 The instructions the [agent](#agent) gets at the start of each [iteration](#iteration): an [inline prompt](#inline-prompt) or a [prompt template](#prompt-template). See [Prompts](./prompts.md).

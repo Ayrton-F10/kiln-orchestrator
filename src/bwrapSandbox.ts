@@ -10,6 +10,7 @@ import { Effect, Option } from "effect";
 import type { BindMountCreateOptions } from "./SandboxProvider.js";
 import { hostPathToolchainFromEnv } from "./hostPathToolchain.js";
 import type { HostPathToolchain } from "./hostPathToolchain.js";
+import type { ResolvedPackageCache } from "./packageCaches.js";
 import { resolveIdentityMounts } from "./identityMounts.js";
 import type { IdentityMount, MountConfig } from "./identityMounts.js";
 import { BwrapError } from "./errors.js";
@@ -193,6 +194,7 @@ export const sandboxArgs = (
   options: BindMountCreateOptions,
   dirs: PrivateDirs,
   userMounts: readonly IdentityMount[],
+  packageCaches: readonly ResolvedPackageCache[] = [],
 ): Effect.Effect<string[], never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const toolchain = yield* hostPathToolchainFromEnv({
@@ -214,6 +216,13 @@ export const sandboxArgs = (
       "--bind",
       dirs.tmp,
       SANDBOX_TMP,
+      // The caches first, so a read-only toolchain dir inside a cache stays
+      // read-only: the later bind wins for the same path.
+      ...packageCaches.flatMap((cache) => [
+        "--bind",
+        cache.hostPath,
+        cache.hostPath,
+      ]),
       ...toolchainArgs(toolchain),
       ...mountArgs(options.mounts),
       ...mountArgs(userMounts),

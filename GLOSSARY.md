@@ -48,6 +48,10 @@ _Avoid_: "remote provider", "sync provider"
 A **sandbox provider** where no container is created -- the **agent** runs directly on the **host**.
 _Avoid_: "local provider", "none provider", "host provider"
 
+**Package cache**:
+The **host** directory a package manager keeps the packages it has downloaded in, so an install reuses them instead of downloading them again. A **native sandbox provider** shares the **host**'s caches with the **agent**.
+_Avoid_: "cache", "npm cache", "store"
+
 ### Branching
 
 **Branch strategy**:

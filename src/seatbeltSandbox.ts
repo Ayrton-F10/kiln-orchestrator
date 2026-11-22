@@ -11,6 +11,7 @@ import { FileSystem } from "@effect/platform";
 import { Effect, Option } from "effect";
 import type { BindMountCreateOptions } from "./SandboxProvider.js";
 import { hostPathToolchainFromEnv } from "./hostPathToolchain.js";
+import type { ResolvedPackageCache } from "./packageCaches.js";
 import { resolveIdentityMounts } from "./identityMounts.js";
 import type { IdentityMount, MountConfig } from "./identityMounts.js";
 import { SYSTEM_READ_ROOTS, buildSeatbeltPolicy } from "./seatbeltProfile.js";
@@ -113,6 +114,7 @@ export const sandboxSetup = (
   options: BindMountCreateOptions,
   dirs: PrivateDirs,
   userMounts: readonly IdentityMount[],
+  packageCaches: readonly ResolvedPackageCache[] = [],
 ): Effect.Effect<SandboxSetup, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -133,6 +135,7 @@ export const sandboxSetup = (
       ],
       writableRoots: [
         ...mounts.filter((m) => !m.readonly).map((m) => m.hostPath),
+        ...packageCaches.map((cache) => cache.hostPath),
         dirs.home,
         dirs.tmp,
       ],

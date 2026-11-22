@@ -1,6 +1,17 @@
 export { run } from "./run.js";
 export { defaultSandboxProvider } from "./InitService.js";
 export {
+  packageCacheDirs,
+  packageManagerFor,
+  projectPackageCaches,
+  toolchainsFor,
+} from "./projectToolchain.js";
+export type {
+  PackageCacheTool,
+  ProjectPackageManager,
+  ProjectToolchain,
+} from "./projectToolchain.js";
+export {
   planOrchestrationWaves,
   resolveOrchestrateConfig,
 } from "./OrchestrateService.js";

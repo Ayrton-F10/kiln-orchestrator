@@ -97,6 +97,12 @@ export interface BindMountCreateOptions {
   }[];
   /** Environment variables to inject into the sandbox. */
   readonly env: Record<string, string>;
+  /**
+   * The host dirs of the package caches the project shares with the sandbox,
+   * already resolved against the host home. The provider's own
+   * `packageCaches` option wins over these.
+   */
+  readonly packageCaches?: readonly string[];
 }
 
 /** Configuration for createBindMountSandboxProvider. */

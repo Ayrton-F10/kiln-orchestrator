@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { posix } from "node:path";
 import { FileSystem } from "@effect/platform";
 import { Config, Effect, Option } from "effect";
+import { toolchainRootsFor } from "./hostToolchainRoots.js";
 
 /** What to resolve the toolchain from. */
 export interface HostPathToolchainInput {
@@ -182,6 +183,40 @@ const outermost = (dirs: readonly string[]): string[] => {
   );
 };
 
+/**
+ * The roots a version manager's shim dir needs, read-only: the installs the
+ * shim resolves to, and the manager's own state. The same rules as any other
+ * readable dir apply: never the home dir or an ancestor of it, never a dir
+ * holding a `.git`, and never a root the host doesn't have.
+ */
+const toolchainRootDirs = (
+  fs: FileSystem.FileSystem,
+  accepted: readonly AcceptedEntry[],
+  rules: Rules,
+): Effect.Effect<string[]> =>
+  Effect.gen(function* () {
+    const roots = yield* Effect.all(
+      accepted.flatMap((entry) =>
+        toolchainRootsFor(entry.real).map((root) =>
+          Effect.gen(function* () {
+            if (isRefused(root, rules)) {
+              return undefined;
+            }
+            const exists = yield* fs
+              .exists(root)
+              .pipe(Effect.orElseSucceed(() => false));
+            if (!exists) {
+              return undefined;
+            }
+            const isRepo = yield* isRepoRoot(fs, root);
+            return isRepo ? undefined : root;
+          }),
+        ),
+      ),
+    );
+    return roots.filter((root): root is string => root !== undefined);
+  });
+
 /** Resolves the toolchain a sandbox needs from the host `PATH`. */
 export const resolveHostPathToolchain = (
   input: HostPathToolchainInput,
@@ -208,18 +243,25 @@ export const resolveHostPathToolchain = (
         installRootsIn(fs, dir, rules),
       ),
     );
+    const shimRoots = yield* toolchainRootDirs(fs, accepted, rules);
+    const readableDirs = outermost([
+      ...uncovered.map((a) => a.real),
+      ...installRoots.flat(),
+      ...shimRoots,
+    ]);
+    // A symlink inside a mounted dir needs no recreation: the mount brings
+    // the host's own symlink, and bwrap refuses to replace it.
+    const symlinks = uncovered
+      .filter(
+        (a) =>
+          a.real !== a.entry && !isWithinAny(a.entry, rules.coveredRoots),
+      )
+      .map((a) => ({ path: a.entry, target: a.real }))
+      .filter((link) => !isWithinAny(link.path, readableDirs));
     return {
       pathEntries: accepted.map((a) => a.entry),
-      readableDirs: outermost([
-        ...uncovered.map((a) => a.real),
-        ...installRoots.flat(),
-      ]),
-      symlinks: uncovered
-        .filter(
-          (a) =>
-            a.real !== a.entry && !isWithinAny(a.entry, rules.coveredRoots),
-        )
-        .map((a) => ({ path: a.entry, target: a.real })),
+      readableDirs,
+      symlinks,
     };
   });
 
