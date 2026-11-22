@@ -212,11 +212,14 @@ export interface ProjectToolchainNeeds {
   readonly toolchains: readonly ProjectToolchain[];
   /** The JavaScript package manager the project uses. */
   readonly packageManager: ProjectPackageManager;
+  /** The manifest and lockfile names present in the project. */
+  readonly files: readonly string[];
 }
 
 /**
  * What the project in `repoDir` needs from the host: the toolchains its
- * manifests name and the package manager it uses.
+ * manifests name, the package manager it uses, and the manifest and lockfile
+ * names it has.
  */
 export const detectProjectToolchainNeeds = (
   repoDir: string,
@@ -244,5 +247,6 @@ export const detectProjectToolchainNeeds = (
         packageManagerField,
         lockfiles: manifests,
       }),
+      files: manifests,
     };
   });

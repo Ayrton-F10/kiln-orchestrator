@@ -49,6 +49,8 @@ You can also [create your own provider](#custom-sandbox-providers) using `create
 
 A native sandbox contains the agent with your OS's own process sandbox instead of a container: Bubblewrap on Linux and WSL2, Seatbelt on macOS. There's no image to build and no daemon to run. Each `exec` is a fresh sandboxed process that runs your host's own tools, read-only.
 
+**What the agent gets.** Your host's toolchain: every directory on your `PATH`, the install root behind each executable symlinked from one, and the roots a version manager's shims resolve through. Your host's [package caches](./glossary.md#package-cache), mounted read-write and linked into the sandbox's home, so an install inside the sandbox reuses the packages you already downloaded. **What stays hidden:** your home directory, your logins and SSH keys, your other repos, and every env var Sandcastle doesn't pass in.
+
 - **Files.** The agent can write only the repo (or its worktree), the git dirs Sandcastle mounts, a private temp dir and a private home. Your home directory, SSH keys, agent logins and other repos are hidden. The repo appears at its real host path, as it does under `noSandbox()`.
 - **Toolchain.** Every directory on your host `PATH` is readable, plus the install root of each executable symlinked from one, so a `claude` in `~/.local/bin` or an nvm-installed `codex` just works. The install root is the executable's package when it's installed under a `node_modules` dir, and otherwise only the executable's own directory, so an `npm link`ed checkout isn't exposed. A `PATH` entry equal to your home directory or an ancestor of it, and an install root holding a `.git`, are never mounted. Add other paths with `mounts`.
 - **Version managers.** A version manager puts a shim dir on your `PATH`, and the shim asks the manager which version to run: `~/.local/share/mise/shims`, `~/.asdf/shims`, `~/.pyenv/shims`. The manager answers from its own data dir, so the sandbox also makes that dir readable, read-only: the installs the shim resolves to (`mise/installs`, `asdf/installs` and `asdf/plugins`, `pyenv/versions`, and the same for `rbenv`, `jenv` and `nodenv`), and rustup's `~/.rustup/toolchains` behind `~/.cargo/bin`. The same rules as any other readable dir apply: never your home directory or an ancestor of it, and never a dir holding a `.git`.
@@ -81,6 +83,8 @@ bwrap({
 ```
 
 `packageCaches` takes `true` to detect the caches from the project's manifests, a list of host paths (`~` expands), or `false` for none. Leave it out to use the project's configured setting.
+
+**In a container.** `docker()` and `podman()` take the same option. The host cache is mounted read-write at the container home, where the tool looks for it: `~/.npm` becomes `/home/agent/.npm`. The image also installs the toolchains your project's manifests name and pre-bakes the dependencies they pin, so an install inside the container reuses what the image already downloaded. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project).
 
 Constructing a native provider checks, once per process, that your machine can run it. If it can't, it throws `NativeSandboxUnavailableError`, with a `fixCommand` when there's one to run. It throws before any worktree exists, and it never falls back to running the agent unsandboxed.
 

@@ -461,6 +461,43 @@ describe("sandcastle init (non-interactive)", () => {
     ).toMatchObject({ sandboxProvider: defaultSandboxProvider() });
   }, 60_000);
 
+  it("installs the project's toolchains and pre-bakes its dependencies in the image", async () => {
+    writeFileSync(
+      join(repo.dir, "package.json"),
+      JSON.stringify({ name: "demo" }),
+    );
+    writeFileSync(join(repo.dir, "package-lock.json"), "{}\n");
+
+    const result = await runCli(
+      [
+        "init",
+        "--sandbox",
+        "docker",
+        "--agent",
+        "claude-code",
+        "--issue-tracker",
+        "github-issues",
+        "--create-label",
+        "false",
+        "--template",
+        "blank",
+        "--build-image",
+        "false",
+      ],
+      { cwd: repo.dir },
+    );
+
+    expect(result).toMatchObject({ exitCode: 0 });
+    const dockerfile = readFileSync(
+      join(repo.dir, ".sandcastle", "Dockerfile"),
+      "utf8",
+    );
+    expect(dockerfile).toContain(
+      "COPY --chown=agent:agent package.json package-lock.json ./",
+    );
+    expect(dockerfile).toContain("RUN npm ci");
+  }, 60_000);
+
   it("records the package cache setting, and keeps the one it already has", async () => {
     const first = await runCli(
       [

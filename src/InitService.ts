@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { assertBwrapUsable } from "./bwrapPreflight.js";
 import { InitError } from "./errors.js";
 import type { PackageCacheSetting } from "./packageCaches.js";
+import { detectProjectToolchainNeeds } from "./projectToolchain.js";
+import type { DockerfileToolchains } from "./projectDockerfile.js";
+import { projectDockerfileToolchains } from "./projectDockerfile.js";
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 import { detectRepoVcs, ensureRepository } from "./vcs.js";
@@ -1825,6 +1828,32 @@ const mergeEnvExample = (
   });
 
 /**
+ * The toolchain sections of the scaffolded Dockerfile: the system packages
+ * the project's toolchains need, and the toolchain setup and pre-baked
+ * dependencies that follow. The root section goes where the issue tracker's
+ * tools are installed, the agent section after the working directory.
+ */
+const withToolchainSections = (
+  dockerfile: string,
+  sections: DockerfileToolchains,
+): string => {
+  let content = dockerfile;
+  if (sections.root !== "") {
+    content = content.replace(
+      "{{ISSUE_TRACKER_TOOLS}}",
+      (block) => `${block}\n\n${sections.root}`,
+    );
+  }
+  if (sections.agent !== "") {
+    content = content.replace(
+      "WORKDIR /home/agent",
+      (line) => `${line}\n\n${sections.agent}`,
+    );
+  }
+  return content;
+};
+
+/**
  * Writes the Dockerfile (for a provider with an image), `.gitignore`,
  * `.env.example` and `config.json`, and copies the template's files. Every
  * file that already exists is left as it is; config and `.env.example` gain
@@ -1840,9 +1869,21 @@ const writeScaffoldFiles = (
     const created: string[] = [];
     const { image } = choices.sandboxProvider;
     if (image !== undefined) {
+      // The image installs the toolchains the project's manifests name, and
+      // pre-bakes the dependencies they pin.
+      const repoDir = dirname(configDir);
+      const needs = yield* detectProjectToolchainNeeds(repoDir);
+      const dockerfile = withToolchainSections(
+        agent.dockerfileTemplate,
+        projectDockerfileToolchains({
+          toolchains: needs.toolchains,
+          packageManager: needs.packageManager,
+          files: needs.files,
+        }),
+      );
       const made = yield* writeFileIfMissing(
         join(configDir, image.containerfileName),
-        agent.dockerfileTemplate,
+        dockerfile,
       );
       if (made) {
         created.push(image.containerfileName);

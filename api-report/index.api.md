@@ -297,6 +297,12 @@ export interface DashboardRun {
 export const defaultSandboxProvider: (platform?: NodeJS.Platform) => string;
 
 // @public
+export interface DockerfileToolchains {
+    readonly agent: string;
+    readonly root: string;
+}
+
+// @public
 export const encodeProjectPath: (cwd: string) => string;
 
 // @public
@@ -600,7 +606,6 @@ export interface OrchestrateConfig {
     readonly maxIterations: number;
     // (undocumented)
     readonly model: string;
-    // Warning: (ae-forgotten-export) The symbol "PackageCacheSetting" needs to be exported by the entry point index.d.ts
     readonly packageCaches: PackageCacheSetting | undefined;
     // (undocumented)
     readonly port: number | undefined;
@@ -710,6 +715,16 @@ export const packageCacheDirs: (tool: PackageCacheTool, options: {
     readonly home: string;
     readonly platform: NodeJS.Platform;
 }) => readonly string[];
+
+// @public
+export const packageCacheMounts: (caches: readonly ResolvedPackageCache[], sandboxHomedir: string) => readonly {
+    hostPath: string;
+    sandboxPath: string;
+    readonly?: boolean;
+}[];
+
+// @public
+export type PackageCacheSetting = boolean | readonly string[];
 
 // @public
 export type PackageCacheTool = ProjectPackageManager | "cargo" | "pip" | "uv" | "go" | "gradle" | "maven";
@@ -896,6 +911,13 @@ export interface PrintCommand {
 }
 
 // @public
+export const projectDockerfileToolchains: (args: {
+    readonly toolchains: readonly ProjectToolchain[];
+    readonly packageManager: ProjectPackageManager;
+    readonly files: readonly string[];
+}) => DockerfileToolchains;
+
+// @public
 export const projectPackageCaches: (toolchains: readonly ProjectToolchain[], packageManager: ProjectPackageManager) => readonly PackageCacheTool[];
 
 // @public
@@ -906,6 +928,12 @@ export type ProjectToolchain = "node" | "python" | "rust" | "go" | "java";
 
 // @public
 export type PromptArgs = Record<string, string | number | boolean>;
+
+// @public
+export interface ResolvedPackageCache {
+    readonly hostPath: string;
+    readonly relativePath: string | undefined;
+}
 
 // @public
 export const resolveOrchestrateConfig: (params: {

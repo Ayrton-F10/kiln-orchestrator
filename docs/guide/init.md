@@ -115,6 +115,8 @@ Every project has its own toolchain, dependencies, and build steps. If an agent 
   ```
 
   For other languages, copy the equivalent manifests (such as `Cargo.toml`, `pyproject.toml`, or `go.mod`) and download or build dependencies. This ensures that every task starts with dependencies already present in the image.
+
+  Init does this for you: it reads your project's manifests and adds the toolchain installs and the pre-bake steps to the scaffolded image, so a Node project gets its `npm ci`, a Python project its virtualenv and `pip install`, a Rust project its rustup and `cargo fetch`, and a Go project its `go mod download`. Edit the generated file when you need something else.
 - **Build the image after setup.** After adding your dependencies or changing `.sandcastle/Dockerfile`, run build-image so the updated image is ready:
 
   ```bash

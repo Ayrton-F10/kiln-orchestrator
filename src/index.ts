@@ -11,6 +11,13 @@ export type {
   ProjectPackageManager,
   ProjectToolchain,
 } from "./projectToolchain.js";
+export { projectDockerfileToolchains } from "./projectDockerfile.js";
+export type { DockerfileToolchains } from "./projectDockerfile.js";
+export { packageCacheMounts } from "./packageCaches.js";
+export type {
+  PackageCacheSetting,
+  ResolvedPackageCache,
+} from "./packageCaches.js";
 export {
   planOrchestrationWaves,
   resolveOrchestrateConfig,
