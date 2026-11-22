@@ -600,6 +600,8 @@ export interface OrchestrateConfig {
     readonly maxIterations: number;
     // (undocumented)
     readonly model: string;
+    // Warning: (ae-forgotten-export) The symbol "PackageCacheSetting" needs to be exported by the entry point index.d.ts
+    readonly packageCaches: PackageCacheSetting | undefined;
     // (undocumented)
     readonly port: number | undefined;
     // (undocumented)
@@ -620,6 +622,7 @@ export interface OrchestrateFileConfig {
     readonly issueTracker?: string;
     // (undocumented)
     readonly model?: string;
+    readonly packageCaches?: PackageCacheSetting;
     // (undocumented)
     readonly reviewAgent?: ReviewAgent;
     // (undocumented)

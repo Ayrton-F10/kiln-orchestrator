@@ -21,6 +21,7 @@ describe("resolveOrchestrateConfig", () => {
       issueTracker: undefined,
       template: undefined,
       port: undefined,
+      packageCaches: undefined,
     });
   });
 
@@ -47,6 +48,7 @@ describe("resolveOrchestrateConfig", () => {
       port: undefined,
       maxIterations: 10,
       reviewAgent: "pr-agent",
+      packageCaches: undefined,
     });
   });
 
@@ -81,6 +83,7 @@ describe("resolveOrchestrateConfig", () => {
       port: 3000,
       maxIterations: 3,
       reviewAgent: "builtin",
+      packageCaches: undefined,
     });
   });
 
@@ -109,6 +112,18 @@ describe("resolveOrchestrateConfig", () => {
     });
 
     expect(config.reviewAgent).toBe("builtin");
+  });
+
+  it("reads the package cache setting from the config file", () => {
+    expect(
+      resolveOrchestrateConfig({ file: { packageCaches: false } })
+        .packageCaches,
+    ).toBe(false);
+    expect(
+      resolveOrchestrateConfig({ file: { packageCaches: ["~/.npm"] } })
+        .packageCaches,
+    ).toStrictEqual(["~/.npm"]);
+    expect(resolveOrchestrateConfig({}).packageCaches).toBeUndefined();
   });
 
   it("reads the VCS from the config file", () => {

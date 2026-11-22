@@ -9,7 +9,10 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import type { StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { createInterface } from "node:readline";
+import { Effect } from "effect";
+import { NodeFileSystem } from "@effect/platform-node";
 import { createBindMountSandboxProvider } from "../SandboxProvider.js";
 import type {
   SandboxProvider,
@@ -20,6 +23,8 @@ import type {
 } from "../SandboxProvider.js";
 import type { MountConfig } from "../MountConfig.js";
 import type { SelinuxLabel } from "../mountUtils.js";
+import type { PackageCacheSetting } from "../packageCaches.js";
+import { packageCacheMounts, sandboxPackageCaches } from "../packageCaches.js";
 import type { LinuxCapability } from "../LinuxCapability.js";
 import {
   defaultImageName,
@@ -145,6 +150,15 @@ export interface PodmanOptions {
    * When omitted, no `--cpus` flag is added and the container is unconstrained.
    */
   readonly cpus?: number;
+  /**
+   * The host's package caches to share with the container: `true` to detect
+   * them from the project's manifests, a list of host paths (`~` expanded),
+   * or `false` for none. Each cache is mounted read-write at the container
+   * home, where the tool looks for it (`~/.npm` → `/home/agent/.npm`). A
+   * mounted cache is host state the agent can read and write. Omit to use the
+   * project's configured setting.
+   */
+  readonly packageCaches?: PackageCacheSetting;
 }
 
 /**
@@ -187,8 +201,23 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
           (m) => m.hostPath === createOptions.worktreePath,
         )?.sandboxPath ?? "/home/agent/workspace";
 
-      // Build volume mount strings with optional SELinux label (internal + user mounts)
-      const allMounts = [...createOptions.mounts, ...userMounts];
+      // Build volume mount strings with optional SELinux label (internal + caches + user mounts)
+      const caches = await Effect.runPromise(
+        sandboxPackageCaches(
+          options?.packageCaches,
+          createOptions.packageCaches,
+          {
+            repoDir: createOptions.hostRepoPath,
+            home: homedir(),
+            platform: process.platform,
+          },
+        ).pipe(Effect.provide(NodeFileSystem.layer)),
+      );
+      const allMounts = [
+        ...createOptions.mounts,
+        ...packageCacheMounts(caches, sandboxHomedir),
+        ...userMounts,
+      ];
       const volumeMounts = allMounts.map((m) =>
         formatVolumeMount(m, selinuxLabel),
       );

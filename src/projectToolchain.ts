@@ -63,11 +63,10 @@ const isPackageManager = (name: string): name is ProjectPackageManager =>
 export const toolchainsFor = (
   manifests: readonly string[],
 ): readonly ProjectToolchain[] =>
-  (Object.keys(TOOLCHAIN_MANIFESTS) as ProjectToolchain[]).filter(
-    (toolchain) =>
-      TOOLCHAIN_MANIFESTS[toolchain].some((manifest) =>
-        manifests.includes(manifest),
-      ),
+  (Object.keys(TOOLCHAIN_MANIFESTS) as ProjectToolchain[]).filter((toolchain) =>
+    TOOLCHAIN_MANIFESTS[toolchain].some((manifest) =>
+      manifests.includes(manifest),
+    ),
   );
 
 /**
@@ -180,36 +179,32 @@ const hasFile = (
   dir: string,
   name: string,
 ): Effect.Effect<boolean> =>
-  fs
-    .exists(join(dir, name))
-    .pipe(Effect.orElseSucceed(() => false));
+  fs.exists(join(dir, name)).pipe(Effect.orElseSucceed(() => false));
 
 /** The `packageManager` field of a `package.json`, or undefined. */
 const readPackageManagerField = (
   fs: FileSystem.FileSystem,
   repoDir: string,
 ): Effect.Effect<string | undefined> =>
-  fs
-    .readFileString(join(repoDir, "package.json"))
-    .pipe(
-      Effect.map((text) => {
-        try {
-          const parsed: unknown = JSON.parse(text);
-          if (
-            typeof parsed !== "object" ||
-            parsed === null ||
-            Array.isArray(parsed)
-          ) {
-            return undefined;
-          }
-          const field = (parsed as Record<string, unknown>)["packageManager"];
-          return typeof field === "string" ? field : undefined;
-        } catch {
+  fs.readFileString(join(repoDir, "package.json")).pipe(
+    Effect.map((text) => {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (
+          typeof parsed !== "object" ||
+          parsed === null ||
+          Array.isArray(parsed)
+        ) {
           return undefined;
         }
-      }),
-      Effect.catchAll(() => Effect.succeed(undefined)),
-    );
+        const field = (parsed as Record<string, unknown>)["packageManager"];
+        return typeof field === "string" ? field : undefined;
+      } catch {
+        return undefined;
+      }
+    }),
+    Effect.catchAll(() => Effect.succeed(undefined)),
+  );
 
 /** What a project needs from the host: its toolchains and its package manager. */
 export interface ProjectToolchainNeeds {

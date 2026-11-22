@@ -26,6 +26,8 @@ export interface DockerOptions {
     // Warning: (ae-forgotten-export) The symbol "MountConfig" needs to be exported by the entry point docker.d.ts
     readonly mounts?: readonly MountConfig[];
     readonly network?: string | readonly string[];
+    // Warning: (ae-forgotten-export) The symbol "PackageCacheSetting" needs to be exported by the entry point docker.d.ts
+    readonly packageCaches?: PackageCacheSetting;
     // Warning: (ae-forgotten-export) The symbol "SelinuxLabel" needs to be exported by the entry point docker.d.ts
     readonly selinuxLabel?: SelinuxLabel;
 }

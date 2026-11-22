@@ -311,6 +311,7 @@ describe("sandcastle init (non-interactive)", () => {
         expect(main).toContain(`${provider}(sandboxOptions)`);
         const beadsDir = join(repo.dir, ".beads");
         expect(scaffoldedSandboxOptions(main, repo.dir)).toStrictEqual({
+          packageCaches: true,
           mounts: [{ hostPath: beadsDir, sandboxPath: beadsDir }],
           env: { BEADS_DIR: beadsDir },
         });
@@ -328,6 +329,7 @@ describe("sandcastle init (non-interactive)", () => {
       );
       expect(main).toContain("docker(sandboxOptions)");
       expect(scaffoldedSandboxOptions(main, repo.dir)).toStrictEqual({
+        packageCaches: true,
         mounts: [{ hostPath: ".beads", sandboxPath: "/home/agent/host-beads" }],
         env: { BEADS_DIR: "/home/agent/host-beads" },
       });
@@ -457,5 +459,40 @@ describe("sandcastle init (non-interactive)", () => {
         readFileSync(join(repo.dir, ".sandcastle", "config.json"), "utf8"),
       ),
     ).toMatchObject({ sandboxProvider: defaultSandboxProvider() });
+  }, 60_000);
+
+  it("records the package cache setting, and keeps the one it already has", async () => {
+    const first = await runCli(
+      [
+        "init",
+        "--agent",
+        "claude-code",
+        "--issue-tracker",
+        "github-issues",
+        "--create-label",
+        "false",
+        "--template",
+        "blank",
+        "--build-image",
+        "false",
+      ],
+      { cwd: repo.dir },
+    );
+    expect(first).toMatchObject({ exitCode: 0 });
+    const configPath = join(repo.dir, ".sandcastle", "config.json");
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({
+      packageCaches: true,
+    });
+
+    // The project turns the caches off; a re-init keeps that choice.
+    const config = JSON.parse(readFileSync(configPath, "utf8"));
+    config.packageCaches = false;
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    const second = await runCli(["init"], { cwd: repo.dir });
+
+    expect(second).toMatchObject({ exitCode: 0 });
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({
+      packageCaches: false,
+    });
   }, 60_000);
 });

@@ -42,7 +42,9 @@ export const toolchainRootsFor = (dir: string): readonly string[] => {
     const roots = SHIM_ROOTS[parent];
     return roots === undefined
       ? []
-      : roots.map((root) => `${dir.slice(0, dir.length - "shims".length)}${root}`);
+      : roots.map(
+          (root) => `${dir.slice(0, dir.length - "shims".length)}${root}`,
+        );
   }
   if (last === "bin" && parent === ".cargo") {
     return [

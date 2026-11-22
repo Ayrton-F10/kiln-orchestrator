@@ -41,7 +41,10 @@ describe.skipIf(skipsHere(BWRAP))("bwrap() package caches", () => {
     execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
     writeFileSync(path.join(repo, "README.md"), "# repo\n");
     execFileSync("git", ["add", "."], { cwd: repo, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "init"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], {
+      cwd: repo,
+      stdio: "ignore",
+    });
   });
 
   afterEach(() => {
@@ -100,9 +103,40 @@ describe.skipIf(skipsHere(BWRAP))("bwrap() package caches", () => {
       cwd: repo,
     });
     const read = await sandbox.exec("cat $HOME/.npm/marker.txt");
-    const atHostPath = await sandbox.exec(`cat ${path.join(cache, "marker.txt")}`);
+    const atHostPath = await sandbox.exec(
+      `cat ${path.join(cache, "marker.txt")}`,
+    );
 
     expect(read.exitCode).not.toBe(0);
     expect(atHostPath.exitCode).not.toBe(0);
+  }, 30_000);
+
+  it("shares the project's configured caches, unless the provider says otherwise", async () => {
+    const cache = path.join(home, ".npm");
+    mkdirSync(cache);
+    writeFileSync(path.join(cache, "marker.txt"), "host cache\n");
+    writeFileSync(path.join(repo, "package.json"), "{}\n");
+    mkdirSync(path.join(repo, ".sandcastle"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".sandcastle", "config.json"),
+      JSON.stringify({ packageCaches: true }),
+    );
+
+    await using configured = await createSandbox({
+      branch: "work",
+      sandbox: bwrap(),
+      cwd: repo,
+    });
+    const shared = await configured.exec("cat $HOME/.npm/marker.txt");
+
+    await using overridden = await createSandbox({
+      branch: "work",
+      sandbox: bwrap({ packageCaches: false }),
+      cwd: repo,
+    });
+    const notShared = await overridden.exec("cat $HOME/.npm/marker.txt");
+
+    expect(shared).toMatchObject({ exitCode: 0, stdout: "host cache\n" });
+    expect(notShared.exitCode).not.toBe(0);
   }, 30_000);
 });

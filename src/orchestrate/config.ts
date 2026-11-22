@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { defaultSandboxProvider, getAgent } from "../InitService.js";
 import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
+import type { PackageCacheSetting } from "../packageCaches.js";
 import * as WorktreeManager from "../WorktreeManager.js";
 import { detectRepoVcs } from "../vcs.js";
 import type { Vcs } from "../vcs.js";
@@ -37,6 +38,8 @@ export interface OrchestrateFileConfig {
   readonly template?: string;
   readonly vcs?: "git" | "jj";
   readonly reviewAgent?: ReviewAgent;
+  /** The package caches the project shares with its sandboxes. */
+  readonly packageCaches?: PackageCacheSetting;
 }
 
 /** A fully resolved configuration: flags beat file, file beats defaults. */
@@ -51,6 +54,8 @@ export interface OrchestrateConfig {
   readonly port: number | undefined;
   readonly maxIterations: number;
   readonly reviewAgent: ReviewAgent;
+  /** The package caches the project's sandboxes share with the host. */
+  readonly packageCaches: PackageCacheSetting | undefined;
 }
 
 /** One deliverable in the planner's dependency graph. */
@@ -88,6 +93,7 @@ const configFileSchema = z.object({
   template: z.string().optional(),
   vcs: z.enum(["git", "jj"]).optional(),
   reviewAgent: z.enum(["builtin", "pr-agent"]).optional(),
+  packageCaches: z.union([z.boolean(), z.array(z.string())]).optional(),
 });
 
 export const describeError = (error: unknown): string =>
@@ -195,6 +201,7 @@ export const resolveOrchestrateConfig = (params: {
       Math.floor(flags.maxIterations ?? DEFAULT_MAX_ITERATIONS),
     ),
     reviewAgent: flags.reviewAgent ?? file.reviewAgent ?? DEFAULT_REVIEW_AGENT,
+    packageCaches: file.packageCaches,
   };
 };
 

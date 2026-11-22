@@ -20,6 +20,8 @@ You choose a [sandbox provider](./glossary.md#sandbox-provider) during init. Ini
 
 Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and WSL2, `seatbelt` on macOS, `docker` elsewhere. Init records that choice in `.sandcastle/config.json`, so `sandcastle orchestrate` and `kiln doctor` read it back and fall back to the same default when the project says nothing.
 
+Init also records the package-cache setting: `"packageCaches": true` shares your [host](./glossary.md#host)'s [package caches](./glossary.md#package-cache) with the sandbox, so an install inside it reuses the packages you already downloaded. Set it to `false` to share none, or to a list of host paths to share just those. The scaffolded main file passes the same setting to the sandbox provider, and the provider's own option wins over the config file. See [Sandbox providers](./sandbox-providers.md) for what a shared cache means.
+
 - **A native provider** (`bwrap`, `seatbelt`) writes no Dockerfile and skips the [build-image](./glossary.md#build-image) step. Init checks your [host](./glossary.md#host): it warns, with the exact command to run, when the sandbox tool doesn't work yet (for example `bwrap` isn't installed) or the chosen [agent](./glossary.md#agent)'s CLI isn't on your `PATH`, and still writes the files. With Beads, the main file mounts your `.beads/` at its host path and the agent uses your host's `bd`. With GitHub Issues, put a `GH_TOKEN` in `.sandcastle/.env`, because the sandbox hides your host's `gh` login.
 - **Docker** writes a `Dockerfile`; **Podman** writes a `Containerfile` and uses `sandcastle podman build-image` for the build step.
 

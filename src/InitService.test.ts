@@ -200,6 +200,7 @@ describe("InitService scaffold", () => {
       template: "blank",
       vcs: "jj",
       reviewAgent: "pr-agent",
+      packageCaches: true,
     });
   });
 
@@ -278,6 +279,7 @@ describe("InitService scaffold", () => {
       customKey: "keep me",
       vcs: "jj",
       reviewAgent: "pr-agent",
+      packageCaches: true,
     });
   });
 
@@ -2441,8 +2443,8 @@ describe("InitService scaffold", () => {
           join(dir, ".sandcastle", "main.mts"),
           "utf8",
         );
-        expect(main).toContain("docker()");
-        expect(main).not.toContain("sandboxOptions");
+        expect(main).toContain("docker(sandboxOptions)");
+        expect(main).toContain("packageCaches: true");
         expect(main).not.toContain("BEADS_DIR");
       });
     });
@@ -2639,7 +2641,7 @@ describe("InitService scaffold", () => {
       expect(mainTs).toContain(
         'import { podman } from "@ai-hero/sandcastle/sandboxes/podman"',
       );
-      expect(mainTs).toContain("sandbox: podman()");
+      expect(mainTs).toContain("sandbox: podman(sandboxOptions)");
       expect(mainTs).not.toContain("docker");
     });
 
@@ -2655,8 +2657,10 @@ describe("InitService scaffold", () => {
         "utf8",
       );
       expect(mainTs).not.toContain("docker");
-      // parallel-planner calls the factory three times
-      expect(mainTs.match(/sandbox: podman\(\)/gu)).toHaveLength(5);
+      // parallel-planner calls the factory five times
+      expect(mainTs.match(/sandbox: podman\(sandboxOptions\)/gu)).toHaveLength(
+        5,
+      );
     });
 
     it("selecting docker leaves the main file importing and calling docker", async () => {
@@ -2673,7 +2677,7 @@ describe("InitService scaffold", () => {
       expect(mainTs).toContain(
         'import { docker } from "@ai-hero/sandcastle/sandboxes/docker"',
       );
-      expect(mainTs).toContain("sandbox: docker()");
+      expect(mainTs).toContain("sandbox: docker(sandboxOptions)");
     });
   });
 });
@@ -2835,7 +2839,10 @@ describe("init scaffold consistency (every agent x template x sandbox x tracker)
         join(dir, ".sandcastle", mainFilename),
         "utf8",
       );
-      expect(main).toContain(`sandbox: ${sandboxProvider.name}(),`);
+      expect(main).toContain(
+        `sandbox: ${sandboxProvider.name}(sandboxOptions),`,
+      );
+      expect(main).not.toContain("imageName");
     }
   });
 });

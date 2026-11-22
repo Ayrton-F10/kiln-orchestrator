@@ -19,6 +19,7 @@ import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { isAbsolute, relative, resolve } from "node:path";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import {
   detectProjectToolchainNeeds,
   packageCacheDirs,
@@ -76,13 +77,11 @@ export const packageCachesFromHostPaths = (
   }));
 
 /** The cache dirs the project's manifests and package manager name. */
-const autoDetectedCachePaths = (
-  options: {
-    readonly repoDir: string;
-    readonly home: string;
-    readonly platform: NodeJS.Platform;
-  },
-): Effect.Effect<string[], never, FileSystem.FileSystem> =>
+const autoDetectedCachePaths = (options: {
+  readonly repoDir: string;
+  readonly home: string;
+  readonly platform: NodeJS.Platform;
+}): Effect.Effect<string[], never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const needs = yield* detectProjectToolchainNeeds(options.repoDir);
     return projectPackageCaches(needs.toolchains, needs.packageManager).flatMap(
@@ -175,4 +174,85 @@ export const linkPackageCaches = (
         .symlink(cache.hostPath, link)
         .pipe(Effect.catchAll(() => Effect.void));
     }
+  });
+
+/**
+ * The mounts a container gets for the caches: the host dir at the container
+ * home, where the tool looks for it. A cache outside the home keeps its host
+ * path, since the container has no home-relative path for it.
+ */
+export const packageCacheMounts = (
+  caches: readonly ResolvedPackageCache[],
+  sandboxHomedir: string,
+): readonly {
+  hostPath: string;
+  sandboxPath: string;
+  readonly?: boolean;
+}[] =>
+  caches.map((cache) => ({
+    hostPath: cache.hostPath,
+    sandboxPath:
+      cache.relativePath === undefined
+        ? cache.hostPath
+        : `${sandboxHomedir}/${cache.relativePath}`,
+  }));
+
+/** The `packageCaches` key of `.sandcastle/config.json`. */
+const configSchema = z.object({
+  packageCaches: z.union([z.boolean(), z.array(z.string())]).optional(),
+});
+
+/**
+ * The project's `packageCaches` setting, or undefined when the project has
+ * none: no config file, no key, or a file that isn't the shape we expect.
+ */
+export const readPackageCacheSetting = (
+  repoDir: string,
+): Effect.Effect<
+  PackageCacheSetting | undefined,
+  never,
+  FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const text = yield* fs
+      .readFileString(join(repoDir, ".sandcastle", "config.json"))
+      .pipe(Effect.catchAll(() => Effect.succeed(undefined)));
+    if (text === undefined) {
+      return undefined;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    const config = configSchema.safeParse(parsed);
+    return config.success ? config.data.packageCaches : undefined;
+  });
+
+/**
+ * The host cache dirs the project shares with its sandboxes: the setting in
+ * `.sandcastle/config.json`, resolved to the dirs that exist. A project with
+ * no setting shares none.
+ */
+export const resolveProjectPackageCaches = (
+  repoDir: string,
+  options: {
+    /** The host home dir, which the caches resolve against. */
+    readonly home: string;
+    /** The host platform, which decides the cache layout. */
+    readonly platform: NodeJS.Platform;
+  },
+): Effect.Effect<string[], never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const setting = yield* readPackageCacheSetting(repoDir);
+    if (setting === undefined) {
+      return [];
+    }
+    const caches = yield* resolvePackageCaches(setting, {
+      repoDir,
+      ...options,
+    });
+    return caches.map((cache) => cache.hostPath);
   });

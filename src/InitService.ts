@@ -4,6 +4,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertBwrapUsable } from "./bwrapPreflight.js";
 import { InitError } from "./errors.js";
+import type { PackageCacheSetting } from "./packageCaches.js";
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 import { detectRepoVcs, ensureRepository } from "./vcs.js";
@@ -34,6 +35,12 @@ export interface ScaffoldConfig {
   readonly template?: string;
   readonly vcs?: Vcs;
   readonly reviewAgent?: ReviewAgent;
+  /**
+   * The package caches the project shares with its sandboxes: `true` to
+   * detect them from the project's manifests, a list of host paths, or
+   * `false` for none.
+   */
+  readonly packageCaches?: PackageCacheSetting;
   readonly [key: string]: unknown;
 }
 
@@ -639,18 +646,27 @@ export interface IssueTrackerEntry {
   /** Lines to append to `.env.example` for this issue tracker, or empty string if none needed. */
   readonly envExample: string;
   /**
-   * TypeScript source for a `sandboxOptions` object literal (comment included)
-   * that the scaffolded main file passes to every sandbox provider call, or
-   * undefined to leave the calls bare. For trackers whose state must reach
-   * every sandbox, including worktree sandboxes, which get tracked files only.
+   * TypeScript source for the properties of a `sandboxOptions` object literal
+   * (comment included) that the scaffolded main file passes to every sandbox
+   * provider call, or undefined to add none. The scaffold builds one
+   * `sandboxOptions` const from these properties and the project's
+   * package-cache setting, so a tracker's options and the project's setting
+   * share one const. For trackers whose state must reach every sandbox,
+   * including worktree sandboxes, which get tracked files only.
    */
   readonly sandboxOptions?: string;
   /**
-   * The `sandboxOptions` source for a native provider, which shows every
+   * The `sandboxOptions` properties for a native provider, which shows every
    * path at its host path, so mounts must be identity mounts. Falls back to
    * `sandboxOptions` when unset.
    */
   readonly nativeSandboxOptions?: string;
+  /**
+   * The declarations the native `sandboxOptions` properties need, e.g. the
+   * `const beadsDir = ...` its mounts refer to. Written before the
+   * `sandboxOptions` const.
+   */
+  readonly nativeSandboxOptionsPreamble?: string;
 }
 
 const GITHUB_CLI_TOOLS = `# Install GitHub CLI
@@ -674,22 +690,18 @@ const BEADS_SANDBOX_OPTIONS = `// Beads keeps its database in .beads/, which git
 // sandbox never gets it. Mount the host's .beads/ into every sandbox and point
 // bd at it, so every phase reads and closes issues in the one shared database.
 // Run this file from the repo root (hostPath is relative to the cwd).
-const sandboxOptions = {
-  mounts: [{ hostPath: ".beads", sandboxPath: "${BEADS_SANDBOX_DIR}" }],
-  env: { BEADS_DIR: "${BEADS_SANDBOX_DIR}" },
-};`;
+mounts: [{ hostPath: ".beads", sandboxPath: "${BEADS_SANDBOX_DIR}" }],
+env: { BEADS_DIR: "${BEADS_SANDBOX_DIR}" }`;
 
 // A native sandbox shows every path at its host path, so the host's .beads/
 // appears at its own absolute path, and bd (the host's own) is pointed there.
+const BEADS_NATIVE_SANDBOX_PREAMBLE = `const beadsDir = \`\${process.cwd()}/.beads\`;`;
 const BEADS_NATIVE_SANDBOX_OPTIONS = `// Beads keeps its database in .beads/, which git ignores, so a worktree
 // sandbox never gets it. Mount the host's .beads/ into every sandbox, at its
 // own path, and point bd at it, so every phase reads and closes issues in the
 // one shared database. Run this file from the repo root.
-const beadsDir = \`\${process.cwd()}/.beads\`;
-const sandboxOptions = {
-  mounts: [{ hostPath: beadsDir, sandboxPath: beadsDir }],
-  env: { BEADS_DIR: beadsDir },
-};`;
+mounts: [{ hostPath: beadsDir, sandboxPath: beadsDir }],
+env: { BEADS_DIR: beadsDir }`;
 
 const BEADS_TOOLS = `# Install system dependencies for Beads
 RUN apt-get update && apt-get install -y \\
@@ -802,6 +814,7 @@ GH_HOST=
     envExample: "",
     sandboxOptions: BEADS_SANDBOX_OPTIONS,
     nativeSandboxOptions: BEADS_NATIVE_SANDBOX_OPTIONS,
+    nativeSandboxOptionsPreamble: BEADS_NATIVE_SANDBOX_PREAMBLE,
   },
   {
     name: "custom",
@@ -1185,6 +1198,9 @@ const configDefaults = (choices: MainFileChoices): ScaffoldConfig => ({
   template: choices.templateName,
   vcs: choices.vcs,
   reviewAgent: choices.reviewAgent,
+  // Share the host's package caches by default: an install inside the
+  // sandbox then reuses what the host already downloaded.
+  packageCaches: true,
 });
 
 /**
@@ -1353,23 +1369,43 @@ const rewriteMainTs = (
   );
 
 /**
- * Pass the issue tracker's `sandboxOptions` (if any) to every sandbox provider
- * call in a scaffolded main file: declare the options after the provider
- * import, then rewrite each bare `<provider>()` call to
- * `<provider>(sandboxOptions)`. Runs after `rewriteMainTs`, so the provider
- * name is already the selected one.
+ * The `sandboxOptions` const the scaffolded main file passes to every sandbox
+ * provider call: the project's package-cache setting, plus the issue
+ * tracker's own options. One const, so neither replaces the other.
  */
-const applyIssueTrackerSandboxOptions = (
+const buildSandboxOptions = (choices: MainFileChoices): string => {
+  const { issueTracker, sandboxProvider } = choices;
+  const native = sandboxProvider.image === undefined;
+  const properties = native
+    ? (issueTracker.nativeSandboxOptions ?? issueTracker.sandboxOptions)
+    : issueTracker.sandboxOptions;
+  const preamble = native
+    ? issueTracker.nativeSandboxOptionsPreamble
+    : undefined;
+  const indented = (properties ?? "")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => `  ${line}`);
+  return [
+    ...(preamble === undefined ? [] : [preamble]),
+    "const sandboxOptions = {",
+    "  packageCaches: true,",
+    ...indented,
+    "};",
+  ].join("\n");
+};
+
+/**
+ * Pass the `sandboxOptions` const to every sandbox provider call in a
+ * scaffolded main file: declare the options after the provider import, then
+ * rewrite each bare `<provider>()` call to `<provider>(sandboxOptions)`. Runs
+ * after `rewriteMainTs`, so the provider name is already the selected one.
+ */
+const applySandboxOptions = (
   choices: MainFileChoices,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> => {
   const { issueTracker, sandboxProvider, mainFilename } = choices;
-  const sandboxOptions =
-    sandboxProvider.image === undefined
-      ? (issueTracker.nativeSandboxOptions ?? issueTracker.sandboxOptions)
-      : issueTracker.sandboxOptions;
-  if (sandboxOptions === undefined || sandboxOptions === "") {
-    return Effect.void;
-  }
+  const sandboxOptions = buildSandboxOptions(choices);
   const provider = sandboxProvider.name;
   const importRe = new RegExp(
     `^import \\{ ${provider} \\} from "@ai-hero/sandcastle/sandboxes/${provider}";$`,
@@ -1933,8 +1969,9 @@ export const scaffold = (
       // Rewrite the new main file with the selected agent factory, model,
       // and sandbox provider.
       yield* rewriteMainTs(choices);
-      // Pass the issue tracker's sandbox options to every sandbox call.
-      yield* applyIssueTrackerSandboxOptions(choices);
+      // Pass the sandbox options to every sandbox call: the project's
+      // package-cache setting and the issue tracker's own options.
+      yield* applySandboxOptions(choices);
     }
 
     // Fill template arguments in the files this run created. Existing files

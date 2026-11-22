@@ -8,6 +8,7 @@ import {
 } from "../AgentProvider.js";
 import type { AgentProvider } from "../AgentProvider.js";
 import { getAgent, getSandboxProvider } from "../InitService.js";
+import type { PackageCacheSetting } from "../packageCaches.js";
 import type { SandboxProvider } from "../SandboxProvider.js";
 import { bwrap } from "../sandboxes/bwrap.js";
 import { docker } from "../sandboxes/docker.js";
@@ -67,25 +68,35 @@ const availableSandboxProviders = (): readonly string[] => [
   "no-sandbox",
 ];
 
-/** Build a fresh sandbox provider. init's registry names all resolve here. */
-export const makeSandboxProvider = (name: string): SandboxProvider => {
+/**
+ * Build a fresh sandbox provider. init's registry names all resolve here.
+ *
+ * The project's package-cache setting rides along: the provider mounts the
+ * host's caches so an install inside the sandbox reuses what the host
+ * already has.
+ */
+export const makeSandboxProvider = (
+  name: string,
+  options: { readonly packageCaches?: PackageCacheSetting } = {},
+): SandboxProvider => {
   if (name !== "no-sandbox" && getSandboxProvider(name) === undefined) {
     throw new Error(
       `Unknown sandbox provider "${name}". Available: ${availableSandboxProviders().join(", ")}`,
     );
   }
+  const { packageCaches } = options;
   switch (name) {
     case "bwrap": {
-      return bwrap();
+      return bwrap({ packageCaches });
     }
     case "seatbelt": {
-      return seatbelt();
+      return seatbelt({ packageCaches });
     }
     case "docker": {
-      return docker();
+      return docker({ packageCaches });
     }
     case "podman": {
-      return podman();
+      return podman({ packageCaches });
     }
     case "no-sandbox": {
       return noSandbox();

@@ -1,6 +1,8 @@
 import { Effect } from "effect";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, posix } from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
 import {
   ContainerStartTimeoutError,
   CopyToWorktreeTimeoutError,
@@ -22,6 +24,7 @@ import type { SandboxService, MountEntry } from "./SandboxFactory.js";
 import { syncIn } from "./syncIn.js";
 import { createClosingIfAbandoned } from "./createClosingIfAbandoned.js";
 import { normalizeMounts } from "./mountUtils.js";
+import { resolveProjectPackageCaches } from "./packageCaches.js";
 import { protectGitControlFiles } from "./protectGitMounts.js";
 
 export interface StartSandboxBindMountOptions {
@@ -165,35 +168,41 @@ export const startBindMountSandbox = (
 ): Effect.Effect<
   StartSandboxResult<BindMountSandboxHandle>,
   DockerError | WorktreeError | ContainerStartTimeoutError
-> => {
-  const { worktreeOrRepoPath, provider } = options;
-  // The sandbox may write the repo's objects and refs, but never the git
-  // files that decide what git on the host runs.
-  const normalizedMounts = bindMounts(options);
-  return (
-    options.protectGit === false
-      ? Effect.succeed(normalizedMounts)
-      : protectGitControlFiles(normalizedMounts, worktreeOrRepoPath)
-  ).pipe(
-    Effect.flatMap((mounts) =>
-      createClosingIfAbandoned(
-        () =>
-          provider.create({
-            worktreePath:
-              process.platform === "win32"
-                ? worktreeOrRepoPath.replaceAll("\\", "/")
-                : worktreeOrRepoPath,
-            hostRepoPath: options.hostRepoDir,
-            mounts,
-            env: options.env,
-          }),
-        (e) =>
-          new WorktreeError({
-            message: `Provider '${provider.name}' create failed: ${e instanceof Error ? e.message : String(e)}`,
-          }),
-      ),
-    ),
-    Effect.map((handle) => toResult(handle)),
+> =>
+  Effect.gen(function* () {
+    const { worktreeOrRepoPath, provider } = options;
+    // The sandbox may write the repo's objects and refs, but never the git
+    // files that decide what git on the host runs.
+    const normalizedMounts = bindMounts(options);
+    const mounts =
+      options.protectGit === false
+        ? normalizedMounts
+        : yield* protectGitControlFiles(normalizedMounts, worktreeOrRepoPath);
+    // The project's package caches, resolved against the host home. The
+    // provider's own option wins over them.
+    const packageCaches = yield* resolveProjectPackageCaches(
+      options.hostRepoDir,
+      { home: homedir(), platform: process.platform },
+    );
+    const handle = yield* createClosingIfAbandoned(
+      () =>
+        provider.create({
+          worktreePath:
+            process.platform === "win32"
+              ? worktreeOrRepoPath.replaceAll("\\", "/")
+              : worktreeOrRepoPath,
+          hostRepoPath: options.hostRepoDir,
+          mounts,
+          env: options.env,
+          packageCaches,
+        }),
+      (e) =>
+        new WorktreeError({
+          message: `Provider '${provider.name}' create failed: ${e instanceof Error ? e.message : String(e)}`,
+        }),
+    );
+    return toResult(handle);
+  }).pipe(
     withTimeout(
       CONTAINER_START_TIMEOUT_MS,
       () =>
@@ -202,8 +211,8 @@ export const startBindMountSandbox = (
           timeoutMs: CONTAINER_START_TIMEOUT_MS,
         }),
     ),
+    Effect.provide(NodeFileSystem.layer),
   );
-};
 
 /** Copies `paths` (relative to `sourceDir`) into the sandbox's worktree. */
 const copyPathsIn = (

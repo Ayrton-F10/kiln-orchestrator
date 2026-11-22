@@ -35,9 +35,9 @@ describe("toolchainsFor", () => {
   });
 
   it("finds every toolchain a project uses", () => {
-    expect(toolchainsFor(["package.json", "Cargo.toml", "go.mod"])).toStrictEqual(
-      ["node", "rust", "go"],
-    );
+    expect(
+      toolchainsFor(["package.json", "Cargo.toml", "go.mod"]),
+    ).toStrictEqual(["node", "rust", "go"]);
   });
 
   it("finds nothing in a project with no manifests", () => {
@@ -89,7 +89,9 @@ describe("packageCacheDirs", () => {
     expect(packageCacheDirs("bun", linux)).toStrictEqual([
       "/home/dev/.bun/install/cache",
     ]);
-    expect(packageCacheDirs("cargo", linux)).toStrictEqual(["/home/dev/.cargo"]);
+    expect(packageCacheDirs("cargo", linux)).toStrictEqual([
+      "/home/dev/.cargo",
+    ]);
   });
 
   it("puts the pnpm store in the platform's data dir", () => {
@@ -119,7 +121,9 @@ describe("packageCacheDirs", () => {
     expect(packageCacheDirs("pip", mac)).toStrictEqual([
       "/Users/dev/Library/Caches/pip",
     ]);
-    expect(packageCacheDirs("uv", linux)).toStrictEqual(["/home/dev/.cache/uv"]);
+    expect(packageCacheDirs("uv", linux)).toStrictEqual([
+      "/home/dev/.cache/uv",
+    ]);
   });
 
   it("puts the go, gradle and maven caches in the home dir", () => {

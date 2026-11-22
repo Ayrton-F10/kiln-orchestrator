@@ -562,7 +562,10 @@ export const orchestrateRepo = (
       OrchestrateError
     > =>
       Effect.try({
-        try: () => makeSandboxProvider(config.sandbox),
+        try: () =>
+          makeSandboxProvider(config.sandbox, {
+            packageCaches: config.packageCaches,
+          }),
         catch: (error) =>
           new OrchestrateError({ message: describeError(error) }),
       });

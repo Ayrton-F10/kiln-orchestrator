@@ -253,8 +253,7 @@ export const resolveHostPathToolchain = (
     // the host's own symlink, and bwrap refuses to replace it.
     const symlinks = uncovered
       .filter(
-        (a) =>
-          a.real !== a.entry && !isWithinAny(a.entry, rules.coveredRoots),
+        (a) => a.real !== a.entry && !isWithinAny(a.entry, rules.coveredRoots),
       )
       .map((a) => ({ path: a.entry, target: a.real }))
       .filter((link) => !isWithinAny(link.path, readableDirs));
@@ -282,5 +281,9 @@ export const hostPathToolchainFromEnv = (roots: {
       .split(":")
       .filter((entry) => !entry.includes("/dotnet/"))
       .join(":");
-    return yield* resolveHostPathToolchain({ path: filtered, home: homedir(), ...roots });
+    return yield* resolveHostPathToolchain({
+      path: filtered,
+      home: homedir(),
+      ...roots,
+    });
   }).pipe(Effect.orDie);

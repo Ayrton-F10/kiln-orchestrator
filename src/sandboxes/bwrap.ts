@@ -143,11 +143,15 @@ const prepare = async (
 ): Promise<{ dirs: PrivateDirs; baseArgs: string[] }> =>
   Effect.gen(function* () {
     const dirs = yield* makePrivateDirs;
-    const caches = yield* sandboxPackageCaches(packageCaches, options.packageCaches, {
-      repoDir: options.hostRepoPath,
-      home: homedir(),
-      platform: process.platform,
-    });
+    const caches = yield* sandboxPackageCaches(
+      packageCaches,
+      options.packageCaches,
+      {
+        repoDir: options.hostRepoPath,
+        home: homedir(),
+        platform: process.platform,
+      },
+    );
     yield* linkPackageCaches(dirs.home, caches);
     const baseArgs = yield* sandboxArgs(options, dirs, userMounts, caches);
     return { dirs, baseArgs };
