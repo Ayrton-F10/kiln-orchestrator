@@ -1,4 +1,9 @@
-import { formatDuration, formatRunDate } from "../format-run-time.js";
+import { icon } from "../dashboard-icons.js";
+import {
+  formatDuration,
+  formatRunDate,
+  formatRunDay,
+} from "../format-run-time.js";
 import type { DashboardRun } from "../types.js";
 import { defineIssueLink } from "./issue-link.js";
 import { defineStatusBadge } from "./status-badge.js";
@@ -10,19 +15,21 @@ const styles = `
     width: 100%;
     text-align: left;
     background: var(--bg-elev);
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius);
     padding: 12px;
     cursor: pointer;
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .card.active { border-color: var(--accent); }
+  .card:hover { background: var(--hover); }
+  .card.active { background: var(--selected); }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
   .name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; flex: 1 1 auto; }
+  code { color: var(--fg-muted); font: 11px var(--mono); }
   .abort {
-    background: transparent;
+    background: var(--danger-surface);
     color: var(--danger);
-    border: 1px solid var(--danger);
+    border: 0;
     border-radius: var(--radius);
     padding: 2px 8px;
     cursor: pointer;
@@ -30,6 +37,19 @@ const styles = `
     font-size: 11px;
     margin-top: 6px;
   }
+  .row-icon, .row-date { display: none; }
+  :host([compact]) .card { background: transparent; padding: 6px 10px 6px 22px; border-radius: 7px; min-height: 40px; }
+  :host([compact]) .card:hover { background: var(--hover); }
+  :host([compact]) .row { flex-wrap: nowrap; }
+  :host([compact]) status-badge, :host([compact]) .meta,
+  :host([compact]) .abort, :host([compact]) issue-link { display: none; }
+  :host([compact]) .row-icon { display: inline-flex; color: var(--fg-muted); }
+  .hp-icon { width: 16px; height: 16px; }
+  [data-icon="running"] { color: var(--running, var(--accent)); }
+  [data-icon="completed"] { color: var(--success); }
+  [data-icon="failed"] { color: var(--danger); }
+  [data-icon="aborted"] { color: var(--warn); }
+  :host([compact]) .row-date { display: block; flex: 0 0 auto; font-size: 12px; color: var(--fg-muted); }
   .meta { display: block; color: var(--fg-muted); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
 `;
 
@@ -131,7 +151,9 @@ export class RunCard extends HTMLElement {
     card.innerHTML = `
       <div class="row">
         <status-badge status="${run.status}"></status-badge>
-        <span class="name">${escapeHtml(run.label)}</span>
+        <span class="row-icon">${icon(run.status)}</span>
+        <span class="name">${run.displayId === undefined ? "" : `<code>${escapeHtml(run.displayId)}</code> `}${escapeHtml(run.label)}</span>
+        <time class="row-date" datetime="${escapeHtml(run.startedAt)}">${formatRunDay(run.startedAt)}</time>
       </div>
       <span class="meta">${escapeHtml(run.workspaceName ?? "working copy")} · ${formatRunDate(run.startedAt)}${duration}</span>
       ${issue !== undefined ? `<issue-link href="${escapeHtml(issue.url)}" label="#${String(issue.number)} ${escapeHtml(issue.title)}"></issue-link>` : ""}

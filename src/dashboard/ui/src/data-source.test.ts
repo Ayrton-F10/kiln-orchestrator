@@ -1,0 +1,89 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { RealDataSource, mockRuns } from "./data-source.js";
+import type { DashboardState } from "./types.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test("reads recovered run status when the dashboard event stream reconnects", async () => {
+  const events = new EventTarget();
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      readonly addEventListener = events.addEventListener.bind(events);
+      close(): void {}
+    },
+  );
+  const [fixture] = mockRuns();
+  const run = { ...fixture, status: "aborted" };
+  const fetchState = vi.fn<typeof fetch>(async () =>
+    Response.json({ runs: [run], graph: [] }),
+  );
+  vi.stubGlobal("fetch", fetchState);
+  const onState = vi.fn<(state: DashboardState) => void>();
+  const unsubscribe = new RealDataSource("/project").subscribe({
+    onState,
+    onStatus: () => {},
+  });
+
+  events.dispatchEvent(new Event("open"));
+  events.dispatchEvent(new Event("error"));
+  events.dispatchEvent(new Event("open"));
+
+  await vi.waitFor(() => {
+    expect(onState).toHaveBeenCalledWith({ runs: [run], graph: [] });
+  });
+  expect(fetchState).toHaveBeenCalledExactlyOnceWith(
+    "/api/state?cwd=%2Fproject",
+  );
+  unsubscribe();
+});
+
+test("reopens the prefixed event stream after Kiln returns a 503", async () => {
+  vi.useFakeTimers();
+  const originalUrl = location.href;
+  history.replaceState(null, "", "/kiln/");
+
+  class Stream extends EventTarget {
+    static readonly CLOSED = 2;
+    static readonly instances: Stream[] = [];
+    readyState = 0;
+    readonly url: string;
+
+    constructor(url: string) {
+      super();
+      this.url = url;
+      Stream.instances.push(this);
+    }
+
+    close(): void {
+      this.readyState = Stream.CLOSED;
+    }
+  }
+
+  vi.stubGlobal("EventSource", Stream);
+  const fetchState = vi.fn<typeof fetch>(async () =>
+    Response.json({ runs: [] }),
+  );
+  vi.stubGlobal("fetch", fetchState);
+  const unsubscribe = new RealDataSource().subscribe({
+    onState: () => {},
+    onStatus: () => {},
+  });
+
+  try {
+    const first = Stream.instances[0]!;
+    expect(first.url).toBe("/kiln/api/events");
+    first.close();
+    first.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(Stream.instances).toHaveLength(2);
+    Stream.instances[1]?.dispatchEvent(new Event("open"));
+    expect(fetchState).toHaveBeenCalledExactlyOnceWith("/kiln/api/state");
+  } finally {
+    unsubscribe();
+    vi.useRealTimers();
+    history.replaceState(null, "", originalUrl);
+  }
+});

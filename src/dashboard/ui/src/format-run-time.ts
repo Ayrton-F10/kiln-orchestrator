@@ -6,6 +6,16 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
+const shortDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
+export const formatRunDay = (value: string): string => {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? shortDate.format(date) : "Unknown";
+};
+
 export const formatRunDate = (value: string): string => {
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? dateFormat.format(date) : "Unknown";

@@ -773,6 +773,54 @@ export const beadsVersionWarning = (
   return `Your host runs bd ${hostVersion}, but ${shared}, and an older bd can't safely write a database a newer one has migrated. Set ARG BEADS_VERSION in the Dockerfile to ${hostVersion} and rebuild the image, or use bd ${BEADS_VERSION} on the host.`;
 };
 
+// Linear has no official CLI, so the tracker talks to Linear's official
+// GraphQL API with curl + jq, both of which every agent image already installs.
+// The commands build their JSON bodies with `jq -n`, so the GraphQL text never
+// has to survive shell quoting, and `issue(id:)`/`issueUpdate` accept Linear's
+// human identifier (e.g. ENG-123) as well as the UUID.
+const LINEAR_API_URL = "https://api.linear.app/graphql";
+
+const LINEAR_TOOLS = `# Linear is reached through its official GraphQL API (${LINEAR_API_URL})
+# with curl + jq, both of which this image already installs. No extra CLI is
+# required, so there is nothing to install here.`;
+
+/** A Linear GraphQL POST whose request body is the given shell expression. */
+const linearCurl = (body: string): string =>
+  `curl -fsS ${LINEAR_API_URL} -H "Authorization: $LINEAR_API_KEY" -H "Content-Type: application/json" -d "${body}"`;
+
+/**
+ * Prints the open Linear issues carrying the ready label as a JSON array. The
+ * label defaults to `ready-for-agent` and is overridable with
+ * `LINEAR_READY_LABEL`. Fails the run (non-zero exit) on a GraphQL error.
+ */
+const LINEAR_LIST_TASKS_COMMAND = `${linearCurl(
+  `$(jq -n --arg q 'query($l: String!) { issues(filter: { labels: { name: { eq: $l } } }, first: 100) { nodes { identifier title description url state { name } } } }' --arg l "\${LINEAR_READY_LABEL:-ready-for-agent}" '{query: $q, variables: {l: $l}}')`,
+)} | jq -e 'if .errors then (.errors | error) else [.data.issues.nodes[] | {number: .identifier, title, body: .description, url, state: .state.name}] end'`;
+
+/** Prints one Linear issue by identifier, including its description and comments. */
+const LINEAR_VIEW_TASK_COMMAND = `${linearCurl(
+  `$(jq -n --arg q 'query($id: String!) { issue(id: $id) { identifier title description url state { name } comments { nodes { user { name } body } } } }' --arg id '<ID>' '{query: $q, variables: {id: $id}}')`,
+)} | jq -er 'if .errors then (.errors | error) else .data.issue | [.identifier + ": " + .title, .url, "State: " + .state.name, "", (.description // "(no description)"), "", "Comments:", ([.comments.nodes[] | "- " + (.user.name // "unknown") + ": " + .body] | if length == 0 then "(none)" else join("\\n") end)] | join("\\n") end'`;
+
+/**
+ * Moves one Linear issue by identifier to its team's completed state and leaves
+ * a closing comment. Fails the run when the lookup, the comment, or the state
+ * change does not succeed.
+ */
+const LINEAR_CLOSE_TASK_COMMAND =
+  `R=$(${linearCurl(`$(jq -n --arg q 'query($id: String!) { issue(id: $id) { id team { states { nodes { id type } } } } }' --arg id '<ID>' '{query: $q, variables: {id: $id}}')`)}) && ` +
+  `IUUID=$(printf %s "$R" | jq -er '.data.issue.id') && ` +
+  `SID=$(printf %s "$R" | jq -er '[.data.issue.team.states.nodes[] | select(.type == "completed")][0].id') && ` +
+  `${linearCurl(`$(jq -n --arg q 'mutation($i: CommentCreateInput!) { commentCreate(input: $i) { success } }' --arg id "$IUUID" '{query: $q, variables: {i: {issueId: $id, body: "Completed by Sandcastle"}}}')`)} > /dev/null && ` +
+  `${linearCurl(`$(jq -n --arg q 'mutation($id: String!, $s: String!) { issueUpdate(id: $id, input: { stateId: $s }) { success } }' --arg id "$IUUID" --arg s "$SID" '{query: $q, variables: {id: $id, s: $s}}')`)} | jq -er '.data.issueUpdate.success'`;
+
+const LINEAR_ENV_EXAMPLE = `# Linear personal API key — the agent reads and closes Linear issues with it.
+# Create one at https://linear.app/settings/account/security (Personal API keys).
+# The agent lists issues carrying the "ready-for-agent" label by default.
+# Set LINEAR_READY_LABEL to use a different label.
+LINEAR_API_KEY=
+LINEAR_READY_LABEL=`;
+
 // Sentinels baked into the scaffold for the `custom` issue tracker. The
 // project ships deliberately broken-until-configured; the setup agent finds
 // and replaces these markers in place (see SETUP_ISSUE_TRACKER.md). Defined as
@@ -805,6 +853,17 @@ GH_TOKEN=
 GH_HOST=
 # GitHub Enterprise Server only: uncomment and put the token here instead of GH_TOKEN
 # GH_ENTERPRISE_TOKEN=`,
+  },
+  {
+    name: "linear",
+    label: "Linear",
+    templateArgs: {
+      LIST_TASKS_COMMAND: LINEAR_LIST_TASKS_COMMAND,
+      VIEW_TASK_COMMAND: LINEAR_VIEW_TASK_COMMAND,
+      CLOSE_TASK_COMMAND: LINEAR_CLOSE_TASK_COMMAND,
+      ISSUE_TRACKER_TOOLS: LINEAR_TOOLS,
+    },
+    envExample: LINEAR_ENV_EXAMPLE,
   },
   {
     name: "beads",

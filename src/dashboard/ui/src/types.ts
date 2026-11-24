@@ -25,6 +25,35 @@ export interface RunMeta {
   readonly taskIndex?: number;
 }
 
+/** User-managed history metadata. Lifecycle status comes from the orchestration. */
+export interface OrchestrationHistory {
+  readonly orchestrationId: string;
+  readonly tags: readonly string[];
+  readonly archived: boolean;
+}
+
+export type OrchestrationHistoryEdit =
+  | { readonly action: "add-tag" | "remove-tag"; readonly tag: string }
+  | { readonly action: "set-archived"; readonly archived: boolean };
+
+/** Recorded by the scheduler after a deliverable settles. */
+export interface OrchestrationTaskOutcome {
+  readonly status: "completed" | "failed" | "blocked";
+  readonly review:
+    | "approved"
+    | "changes requested"
+    | "skipped"
+    | "not reviewed";
+  readonly noChanges?: boolean;
+  readonly detail?: string;
+}
+
+export interface OrchestrationOutcome {
+  readonly status: "completed" | "failed" | "aborted";
+  readonly finishedAt: string;
+  readonly detail?: string;
+}
+
 /** One deliverable as the planner declared it. */
 export interface OrchestrationPlanTask {
   readonly key: string;
@@ -36,16 +65,19 @@ export interface OrchestrationPlanTask {
   readonly index: number;
   readonly wave: number;
   blocked?: boolean;
+  outcome?: OrchestrationTaskOutcome;
 }
 
 /** The shape of one orchestration, declared once planning finishes. */
 export interface OrchestrationPlan {
   readonly orchestrationId: string;
+  readonly displayId?: string;
   readonly name: string;
   readonly createdAt: string;
   readonly globalPhases: readonly PhaseKind[];
   readonly taskPhases: readonly PhaseKind[];
   readonly tasks: readonly OrchestrationPlanTask[];
+  outcome?: OrchestrationOutcome;
 }
 
 export interface Issue {
@@ -78,6 +110,8 @@ export interface StreamEvent {
 /** Mirrors the backend DashboardRun (dates serialized as ISO strings). */
 export interface DashboardRun {
   readonly runId: string;
+  readonly displayId?: string;
+  readonly orchestrationDisplayId?: string;
   readonly label: string;
   readonly workspaceName?: string;
   readonly vcs?: "git" | "jj";
@@ -86,12 +120,17 @@ export interface DashboardRun {
   readonly reportPath?: string;
   readonly partial?: boolean;
   readonly error?: string;
+  readonly canRerun?: boolean;
   readonly meta?: RunMeta;
   status: RunStatus;
   iteration: number;
   readonly startedAt: string;
   finishedAt?: string;
   readonly latestChanges: Change[];
+  readonly recordedDiff?: {
+    readonly status: "ready" | "empty" | "too-large";
+    readonly version: string;
+  };
   events: StreamEvent[];
 }
 
@@ -99,6 +138,7 @@ export interface DashboardState {
   readonly cwd?: string;
   readonly runs: DashboardRun[];
   readonly plans?: OrchestrationPlan[];
+  readonly orchestrationHistory?: OrchestrationHistory[];
   readonly graph?: Change[];
 }
 
@@ -107,6 +147,7 @@ export type ConnectionStatus = "connecting" | "live" | "reconnecting" | "error";
 export interface AppState {
   runs: DashboardRun[];
   plans: OrchestrationPlan[];
+  orchestrationHistory: OrchestrationHistory[];
   selectedRunId: string | null;
   theme: "light" | "dark";
   connectionStatus: ConnectionStatus;

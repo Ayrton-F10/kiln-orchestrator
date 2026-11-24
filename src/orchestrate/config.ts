@@ -75,6 +75,8 @@ export interface OrchestrateTaskResult {
   readonly review: "approved" | "changes requested" | "not reviewed";
   readonly branch: string;
   readonly detail?: string;
+  readonly reviewSkipped?: boolean;
+  readonly noChanges?: boolean;
 }
 
 const DEFAULT_AGENT = "opencode";

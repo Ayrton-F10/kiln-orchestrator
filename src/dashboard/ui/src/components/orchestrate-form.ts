@@ -1,3 +1,7 @@
+import { dashboardApi } from "../dashboard-url.js";
+import { reviewCheckFailure } from "../../../../orchestrate/review-check.js";
+import { launchPayload, showLaunchParameters } from "./launch-summary.js";
+
 interface AgentEntry {
   readonly name: string;
   readonly defaultModel: string;
@@ -6,10 +10,10 @@ interface AgentEntry {
 const styles = `
   * { box-sizing: border-box; }
   :host { display: block; }
-  .form { display: grid; gap: 14px; max-width: 760px; padding-left: 16px; border-left: 3px solid var(--border); }
+  .form { display: grid; gap: 14px; max-width: 760px; }
   label { display: grid; gap: 4px; font-size: 13px; color: var(--fg-muted); }
   textarea, input, select {
-    background: var(--bg-elev); color: var(--fg); border: 1px solid var(--border);
+    background: var(--bg-elev); color: var(--fg); border: 0;
     border-radius: var(--radius); padding: 8px 10px; font: inherit; font-size: 13px;
   }
   textarea { min-height: 160px; resize: vertical; font-family: var(--mono); }
@@ -22,90 +26,176 @@ const styles = `
   }
   .btn:disabled { opacity: .4; cursor: not-allowed; }
   .file-btn {
-    background: var(--bg-elev); color: var(--fg); border: 1px solid var(--border);
+    background: var(--bg-elev); color: var(--fg); border: 0;
     border-radius: var(--radius); padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px;
   }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .status { font-size: 13px; }
   .status.error { color: var(--danger); }
   .status.success { color: var(--success); }
   .hidden { display: none; }
   .custom-model { margin-top: 4px; }
+  [hidden] { display: none; }
+  .launch h3 { margin: 0 0 6px; font-size: 16px; }
+  .launch h3:focus { outline: none; }
+  .launch p { margin: 0; color: var(--fg-muted); }
+  .launch .error { color: var(--danger); }
+  .launch-parameters {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px 16px;
+    padding: 14px; border-radius: var(--radius); background: var(--bg-elev); margin: 14px 0;
+  }
+  .launch-parameters dt { color: var(--fg-muted); font-size: 12px; }
+  .launch-parameters dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+  .launch-prompt { margin-bottom: 14px; }
+  .launch-prompt summary { cursor: pointer; }
+  .launch-prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+
 `;
 
 export class OrchestrateForm extends HTMLElement {
   private readonly root: ShadowRoot;
   private submitting = false;
-  private statusMessage = "";
-  private statusKind: "info" | "error" | "success" = "info";
+  private launchSucceeded = false;
+  private workspace = "";
+  private cwd = "";
+  private workspaceLoad: AbortController | undefined;
   private agents: AgentEntry[] = [];
   private selectedAgent = "";
   private selectedModel = "";
   private modelIsCustom = false;
   private selectedReviewAgent = "pr-agent";
-  private reviewAgentAvailable = true;
+  private reviewAgentAvailable: boolean | undefined;
   private reviewAgentDetail = "";
-  /** Workspace the dashboard is showing; a non-default one must be sent with the request. */
-  cwd = "";
 
   constructor() {
     super();
     this.root = this.attachShadow({ mode: "open" });
-    void this.loadAgents();
+    this.root.innerHTML = `<style>${styles}</style>
+      <div class="fields"></div>
+      <section class="launch" aria-labelledby="launch-title" hidden>
+        <h3 id="launch-title" tabindex="-1">Starting orchestration…</h3>
+        <p class="launch-status" role="status"></p>
+        <dl class="launch-parameters"></dl>
+        <details class="launch-prompt"><summary>Prompt / task document</summary><pre></pre></details>
+        <button class="btn launch-action" type="button" hidden></button>
+      </section>`;
+    this.root.querySelector(".launch-action")?.addEventListener("click", () => {
+      if (this.launchSucceeded) {
+        this.dispatchEvent(
+          new Event("orchestrate-close", { bubbles: true, composed: true }),
+        );
+      } else {
+        this.showForm();
+        this.root
+          .querySelector<HTMLButtonElement>('button[type="submit"]')
+          ?.focus();
+      }
+    });
     this.render();
   }
 
-  private async loadAgents(): Promise<void> {
+  prepare(cwd: string, workspace: string): void {
+    if (this.submitting) return;
+    this.showForm();
+    if (cwd !== this.cwd) {
+      this.root.querySelector(".fields")?.replaceChildren();
+      this.selectedAgent = "";
+      this.selectedModel = "";
+      this.modelIsCustom = false;
+      this.selectedReviewAgent = "pr-agent";
+    }
+    this.cwd = cwd;
+    this.workspace = workspace;
+    this.workspaceLoad?.abort();
+    const controller = new AbortController();
+    this.workspaceLoad = controller;
+    this.reviewAgentAvailable = undefined;
+    this.reviewAgentDetail = "";
+    this.render();
+    const query = cwd === "" ? "" : `?cwd=${encodeURIComponent(cwd)}`;
+    void this.loadSelections(query, controller.signal);
+    void this.checkReviewAgent(query, controller.signal);
+  }
+
+  private async loadSelections(
+    query: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     try {
-      const response = await fetch("/api/agents");
-      if (!response.ok) return;
-      this.agents = (await response.json()) as AgentEntry[];
-      // Preflight the review engine so the form can warn before submit.
-      try {
-        const review = (await (
-          await fetch("/api/review-agent")
-        ).json()) as { available?: boolean; output?: string };
-        this.reviewAgentAvailable = review.available !== false;
-        this.reviewAgentDetail = review.output ?? "";
-      } catch {
-        // leave defaults
+      const [agents, config] = (await Promise.all([
+        fetch(dashboardApi("/api/agents"), { signal }).then((response) =>
+          response.ok ? response.json() : [],
+        ),
+        fetch(dashboardApi(`/api/config${query}`), { signal }).then(
+          (response) => (response.ok ? response.json() : {}),
+        ),
+      ])) as [
+        AgentEntry[],
+        { agent?: string; model?: string; reviewAgent?: string },
+      ];
+      if (signal.aborted) return;
+      this.agents = agents;
+      if (
+        config.agent !== undefined &&
+        agents.some(({ name }) => name === config.agent)
+      ) {
+        this.selectedAgent = config.agent;
       }
-      // Pre-select from config if available
-      try {
-        const cfg = (await (await fetch("/api/config")).json()) as {
-          agent?: string;
-          model?: string;
-          reviewAgent?: "builtin" | "pr-agent";
-        };
-        if (
-          cfg.agent !== undefined &&
-          this.agents.some((a) => a.name === cfg.agent)
-        ) {
-          this.selectedAgent = cfg.agent;
-        }
-        if (cfg.model !== undefined) this.selectedModel = cfg.model;
-        if (
-          cfg.reviewAgent === "builtin" ||
-          cfg.reviewAgent === "pr-agent"
-        ) {
-          this.selectedReviewAgent = cfg.reviewAgent;
-        }
-      } catch {
-        // ignore
-      }
-      if (this.selectedAgent === "" && this.agents.length > 0) {
-        this.selectedAgent = this.agents[0].name;
-      }
-      if (this.selectedModel === "") {
-        const entry = this.agents.find((a) => a.name === this.selectedAgent);
-        if (entry !== undefined) this.selectedModel = entry.defaultModel;
+      this.selectedAgent ||= agents[0]?.name ?? "opencode";
+      const defaultModel =
+        agents.find(({ name }) => name === this.selectedAgent)?.defaultModel ??
+        "";
+      this.selectedModel = config.model ?? defaultModel;
+      this.modelIsCustom = this.selectedModel !== defaultModel;
+      if (
+        config.reviewAgent === "builtin" ||
+        config.reviewAgent === "pr-agent"
+      ) {
+        this.selectedReviewAgent = config.reviewAgent;
       }
       this.render();
     } catch {
-      // leave defaults
+      // The launch endpoint can still use the selected values.
     }
   }
 
+  private async checkReviewAgent(
+    query: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      const response = await fetch(dashboardApi(`/api/review-agent${query}`), {
+        signal,
+      });
+      if (!response.ok) return;
+      const result = (await response.json()) as {
+        available?: boolean;
+        output?: string;
+      };
+      if (signal.aborted) return;
+      this.reviewAgentAvailable = result.available !== false;
+      this.reviewAgentDetail = this.reviewAgentAvailable
+        ? ""
+        : reviewCheckFailure(result.output ?? "");
+    } catch {
+      // The launch endpoint repeats preflight if the preview request fails.
+    } finally {
+      if (!signal.aborted) {
+        this.reviewAgentAvailable ??= true;
+        this.render();
+      }
+    }
+  }
+
+  private showForm(): void {
+    this.root.querySelector<HTMLElement>(".fields")!.hidden = false;
+    this.root.querySelector<HTMLElement>(".launch")!.hidden = true;
+  }
+
   private render(): void {
+    const fields = this.root.querySelector<HTMLElement>(".fields")!;
+    const previous = fields.querySelector("form");
+    const draft = previous === null ? null : new FormData(previous);
     const agentOptions = this.agents
       .map(
         (a) =>
@@ -120,17 +210,12 @@ export class OrchestrateForm extends HTMLElement {
          <option value="__custom__" ${this.modelIsCustom ? "selected" : ""}>Custom…</option>`
         : `<option value="__custom__" selected>Custom…</option>`;
 
-    const promptValue =
-      this.root.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')
-        ?.value ?? "";
-
-    this.root.innerHTML = `<style>${styles}</style>
-      <form class="form">
+    fields.innerHTML = `      <form class="form">
         <label>Run name
           <input type="text" name="name" placeholder="e.g. add-feature-flags" />
         </label>
         <label>Prompt / task document
-          <textarea name="prompt" placeholder="Describe the task to orchestrate…">${this.esc(promptValue)}</textarea>
+          <textarea name="prompt" placeholder="Describe the task to orchestrate…"></textarea>
         </label>
         <div class="actions">
           <label class="file-btn">Upload .md
@@ -151,7 +236,7 @@ export class OrchestrateForm extends HTMLElement {
         ${
           this.modelIsCustom
             ? `<label class="custom-model">Custom model
-          <input type="text" name="customModel" placeholder="provider/model-id" />
+          <input type="text" name="customModel" value="${this.esc(this.selectedModel)}" placeholder="provider/model-id" />
         </label>`
             : ""
         }
@@ -164,9 +249,13 @@ export class OrchestrateForm extends HTMLElement {
           </label>
         </div>
         ${
-          this.selectedReviewAgent === "pr-agent" && !this.reviewAgentAvailable
-            ? `<div class="status error">PR-Agent unavailable: ${this.esc(this.reviewAgentDetail || "install with uv tool install --python 3.13 pr-agent")}</div>`
-            : ""
+          this.selectedReviewAgent === "pr-agent" &&
+          this.reviewAgentAvailable === false
+            ? `<div class="status error" role="status">${this.esc(this.reviewAgentDetail)}</div>`
+            : this.selectedReviewAgent === "pr-agent" &&
+                this.reviewAgentAvailable === undefined
+              ? '<div class="status" role="status">Checking PR-Agent…</div>'
+              : ""
         }
         <div class="row">
           <label>Sandbox
@@ -188,11 +277,33 @@ export class OrchestrateForm extends HTMLElement {
           </label>
         </div>
         <div class="actions">
-          <button type="submit" class="btn" ${this.submitting || !this.canSubmit() ? "disabled" : ""}>Run orchestration</button>
-          ${this.statusMessage !== "" ? `<span class="status ${this.statusKind}">${this.esc(this.statusMessage)}</span>` : ""}
+          <button type="submit" class="btn" disabled>Run orchestration</button>
         </div>
       </form>`;
+    for (const name of [
+      "name",
+      "prompt",
+      "agents",
+      "sandbox",
+      "vcs",
+      "maxIterations",
+      "customModel",
+    ]) {
+      const value = draft?.get(name);
+      const control = fields.querySelector<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      >(`[name="${name}"]`);
+      if (control !== null && typeof value === "string") control.value = value;
+    }
+    this.syncSubmit();
     this.wire();
+  }
+
+  private syncSubmit(): void {
+    const button = this.root.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
+    if (button !== null) button.disabled = this.submitting || !this.canSubmit();
   }
 
   private canSubmit(): boolean {
@@ -203,7 +314,7 @@ export class OrchestrateForm extends HTMLElement {
     if (prompt.length === 0) return false;
     if (
       this.selectedReviewAgent === "pr-agent" &&
-      !this.reviewAgentAvailable
+      this.reviewAgentAvailable !== true
     ) {
       return false;
     }
@@ -230,8 +341,12 @@ export class OrchestrateForm extends HTMLElement {
       if (file === undefined) return;
       const reader = new FileReader();
       reader.onload = () => {
-        textarea.value = String(reader.result ?? "");
-        this.render();
+        const current = this.root.querySelector<HTMLTextAreaElement>(
+          'textarea[name="prompt"]',
+        );
+        if (current === null) return;
+        current.value = String(reader.result ?? "");
+        this.syncSubmit();
       };
       reader.readAsText(file);
     });
@@ -263,12 +378,7 @@ export class OrchestrateForm extends HTMLElement {
       this.render();
     });
 
-    textarea.addEventListener("input", () => {
-      const btn = this.root.querySelector<HTMLButtonElement>(
-        'button[type="submit"]',
-      );
-      if (btn !== null) btn.disabled = this.submitting || !this.canSubmit();
-    });
+    textarea.addEventListener("input", () => this.syncSubmit());
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -277,75 +387,58 @@ export class OrchestrateForm extends HTMLElement {
   }
 
   private async submit(form: HTMLFormElement): Promise<void> {
-    const data = new FormData(form);
-    const prompt = String(data.get("prompt") ?? "").trim();
-    if (prompt === "") {
-      this.statusMessage = "Prompt is required.";
-      this.statusKind = "error";
-      this.render();
-      return;
-    }
+    if (this.submitting || !this.canSubmit()) return;
+    const payload = launchPayload(form, this.cwd);
     this.submitting = true;
-    this.statusMessage = "Starting…";
-    this.statusKind = "info";
-    this.render();
-
-    const modelSelect = this.root.querySelector<HTMLSelectElement>(
-      'select[name="model"]',
-    );
-    const modelValue =
-      modelSelect?.value === "__custom__"
-        ? String(data.get("customModel") ?? "").trim()
-        : (modelSelect?.value ?? String(data.get("model") ?? ""));
-
-    const name = String(data.get("name") ?? "").trim();
-    const payload = {
-      name: name !== "" ? name : undefined,
-      prompt,
-      agents: Number(data.get("agents")) || 4,
-      agent: String(data.get("agent") ?? "opencode"),
-      model: modelValue,
-      sandbox: String(data.get("sandbox") ?? "bwrap"),
-      vcs: String(data.get("vcs") ?? "") || undefined,
-      maxIterations: Number(data.get("maxIterations")) || 10,
-      reviewAgent: this.selectedReviewAgent,
-      ...(this.cwd === "" ? {} : { cwd: this.cwd }),
-    };
+    this.launchSucceeded = false;
+    showLaunchParameters(this.root, payload, this.workspace);
+    const title = this.root.querySelector<HTMLElement>("#launch-title")!;
+    const status = this.root.querySelector<HTMLElement>(".launch-status")!;
+    const action =
+      this.root.querySelector<HTMLButtonElement>(".launch-action")!;
+    title.textContent = "Starting orchestration…";
+    status.textContent = "";
+    status.classList.remove("error");
+    action.hidden = true;
+    this.root.querySelector<HTMLElement>(".fields")!.hidden = true;
+    this.root.querySelector<HTMLElement>(".launch")!.hidden = false;
+    title.focus();
 
     try {
-      const response = await fetch("/api/orchestrate", {
+      const response = await fetch(dashboardApi("/api/orchestrate"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        const err = (await response.json()) as {
+        const error = (await response.json().catch(() => ({}))) as {
           error?: string;
-          install?: string;
           detail?: string;
         };
-        const headline = err.error ?? `HTTP ${String(response.status)}`;
-        const hint = err.install;
-        throw new Error(
-          hint === undefined || hint === ""
-            ? headline
-            : `${headline} — ${hint}`,
-        );
+        const message =
+          error.error === "PR-Agent is not available"
+            ? reviewCheckFailure(error.detail ?? "")
+            : response.status === 409
+              ? "An orchestration is already running in this workspace."
+              : `Kiln could not start the orchestration (HTTP ${response.status}).`;
+        throw new Error(message);
       }
-      this.statusMessage = "Orchestration started — see Runs tab.";
-      this.statusKind = "success";
+      this.launchSucceeded = true;
+      title.textContent = "Orchestration started";
+      status.textContent = "Follow its progress in Runs.";
       this.dispatchEvent(
-        new CustomEvent("orchestrate-submitted", {
-          bubbles: true,
-          composed: true,
-        }),
+        new Event("orchestrate-submitted", { bubbles: true, composed: true }),
       );
     } catch (error) {
-      this.statusMessage = `Failed: ${String(error)}`;
-      this.statusKind = "error";
+      title.textContent = "Orchestration could not start";
+      status.textContent =
+        error instanceof Error ? error.message : "The launch request failed.";
+      status.classList.add("error");
     } finally {
       this.submitting = false;
-      this.render();
+      action.textContent = this.launchSucceeded ? "Done" : "Back to form";
+      action.hidden = false;
+      this.syncSubmit();
     }
   }
 
@@ -353,7 +446,8 @@ export class OrchestrateForm extends HTMLElement {
     return value
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;");
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
   }
 }
 

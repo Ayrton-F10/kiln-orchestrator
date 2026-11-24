@@ -2,16 +2,16 @@ const styles = `
   * { box-sizing: border-box; }
   :host { display: inline-flex; }
   button {
-    background: transparent;
+    background: var(--bg);
     color: var(--fg-muted);
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius);
     padding: 6px 9px;
     cursor: pointer;
     font: inherit;
     font-size: 12px;
   }
-  button:hover { color: var(--fg); }
+  button:hover { color: var(--fg); background: var(--hover); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;
 

@@ -1,13 +1,18 @@
 /* oxlint-disable eslint/complexity, eslint/max-lines-per-function, eslint/no-nested-ternary */
+import { randomUUID } from "node:crypto";
+import { Context } from "@deepseek-ai/cordis";
+import type { Server } from "node:http";
+import { DashboardState } from "./state.js";
+import { DashboardOrchestration } from "./orchestration.js";
+import { admitDashboardBridge } from "./dsh-bridge.js";
 import { createServer } from "node:http";
-import type { Server, ServerResponse } from "node:http";
 import { Data, Effect, Runtime } from "effect";
 import type { RunOptions, RunResult } from "../run.js";
-import { createDashboardJj } from "./jj.js";
-import { jjWorkspaceManagerService } from "../JjWorkspaceManager.js";
-import { createRegistry } from "./registry.js";
+import {
+  dashboardSessionHeader,
+  dashboardSessionPath,
+} from "./orchestration-recovery.js";
 import { handleRequest } from "./routes.js";
-import { createTracker } from "./tracker.js";
 import type { DashboardStartOptions, SandcastleDashboard } from "./types.js";
 
 export type {
@@ -36,77 +41,14 @@ const listen = (
     });
   });
 
-const closeServer = (
-  server: Server,
-  clients: ReadonlySet<ServerResponse>,
-): Effect.Effect<void, DashboardServerError> =>
-  Effect.async((resume) => {
-    for (const client of clients) {
-      client.end();
-    }
+const closeServer = (server: Server): Promise<void> =>
+  new Promise((resolve, reject) => {
     server.close((error) => {
-      resume(
-        error === undefined
-          ? Effect.void
-          : Effect.fail(new DashboardServerError({ message: error.message })),
-      );
+      if (error === undefined) resolve();
+      else reject(error);
     });
-  });
-
-/** A tracked repository workspace. */
-export interface DashboardWorkspace {
-  readonly cwd: string;
-  readonly label: string;
-  readonly registry: ReturnType<typeof createRegistry>;
-  readonly vcs: "git" | "jj";
-  readonly jj: ReturnType<typeof createDashboardJj>;
-  readonly trackRun: (
-    options: RunOptions,
-    label?: string,
-  ) => Promise<RunResult>;
-}
-
-const makeWorkspace = (
-  options: DashboardStartOptions,
-  runTask: (options: RunOptions) => Promise<RunResult>,
-  cwd: string,
-  jjCommandRunner: DashboardStartOptions["jjCommandRunner"],
-): Effect.Effect<DashboardWorkspace, DashboardServerError> =>
-  Effect.gen(function* () {
-    const registry = createRegistry(cwd);
-    const detectedVcs =
-      options.vcs === "git"
-        ? "git"
-        : options.vcs === "jj"
-          ? "jj"
-          : yield* jjWorkspaceManagerService(jjCommandRunner)
-              .validate(cwd)
-              .pipe(
-                Effect.map(() => "jj" as const),
-                Effect.orElseSucceed(() => "git" as const),
-              );
-    const jj = createDashboardJj(registry, jjCommandRunner, detectedVcs);
-    yield* jj.graph;
-    const runtime = yield* Effect.runtime();
-    const runPromise = Runtime.runPromise(runtime);
-    const trackRun = createTracker({
-      registry,
-      runTask,
-      updateJj: (entry) => runPromise(jj.update(entry)),
-      forkJjUpdate: (entry) => {
-        Runtime.runFork(runtime)(jj.update(entry));
-      },
-      refreshGraph: () => runPromise(jj.graph).then(() => undefined),
-      defaultJjCommandRunner: jjCommandRunner,
-    });
-    return {
-      cwd,
-      label: cwd.split("/").filter(Boolean).pop() ?? cwd,
-      registry,
-      vcs: detectedVcs,
-      jj,
-      trackRun,
-    };
+    // Clients can be holding SSE streams open through dsh when Kiln stops.
+    server.closeAllConnections();
   });
 
 export const startDashboardEffect = (
@@ -114,112 +56,89 @@ export const startDashboardEffect = (
   runTask: (options: RunOptions) => Promise<RunResult>,
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
-    const workspaces = new Map<string, DashboardWorkspace>();
-    const defaultCwd = options.cwd;
-    const defaultWorkspace = yield* makeWorkspace(
-      options,
-      runTask,
-      defaultCwd,
-      options.jjCommandRunner,
-    );
-    workspaces.set(defaultCwd, defaultWorkspace);
-
+    const sessionId = randomUUID();
     const runtime = yield* Effect.runtime();
     const runFork = Runtime.runFork(runtime);
-    const runPromise = Runtime.runPromise(runtime);
-
-    // Mutable reference filled in once the dashboard object is constructed.
-    const dashboardRef: { current: SandcastleDashboard | undefined } = {
-      current: undefined,
-    };
-
+    const ctx = new Context();
+    let ready = false;
+    let dashboard: SandcastleDashboard;
     const server = createServer((request, response) => {
+      if (request.method === "GET" && request.url === dashboardSessionPath) {
+        if (request.headers[dashboardSessionHeader] === sessionId) {
+          response
+            .writeHead(204, { [dashboardSessionHeader]: sessionId })
+            .end();
+        } else {
+          response.writeHead(404).end();
+        }
+        return;
+      }
+      if (!ready) {
+        response.writeHead(503).end();
+        return;
+      }
+      if (!admitDashboardBridge(request, response, options.dshBridgeToken))
+        return;
       runFork(
         handleRequest({
           request,
           response,
-          workspaces,
-          defaultCwd,
-          dashboard: dashboardRef.current!,
-          runFork,
-          ensureWorkspace: (cwd: string) =>
-            runPromise(getWorkspace(cwd)),
+          state: ctx.kilnDashboard,
+          orchestration: ctx.kilnOrchestration,
         }),
       );
     });
     yield* listen(server, options.port ?? 0);
     const address = server.address();
-    const actualPort =
+    const port =
       typeof address === "object" && address !== null
         ? address.port
         : (options.port ?? 0);
-
-    const getWorkspace = (
-      cwd: string,
-    ): Effect.Effect<DashboardWorkspace, DashboardServerError> => {
-      const existing = workspaces.get(cwd);
-      if (existing !== undefined) {
-        return Effect.succeed(existing);
-      }
-      return makeWorkspace(options, runTask, cwd, options.jjCommandRunner).pipe(
-        Effect.tap((ws) =>
-          Effect.sync(() => {
-            workspaces.set(cwd, ws);
-          }),
-        ),
-      );
-    };
-
-    const trackRun = (
-      runOptions: RunOptions,
-      label?: string,
-    ): Promise<RunResult> => {
-      const cwd = runOptions.cwd ?? defaultCwd;
-      const ws = workspaces.get(cwd);
-      if (ws !== undefined) {
-        return ws.trackRun(runOptions, label);
-      }
-      // Create workspace on demand
-      return runPromise(getWorkspace(cwd)).then((ws) =>
-        ws.trackRun(runOptions, label),
-      );
-    };
-
-    const dashboard: SandcastleDashboard = {
-      url: `http://127.0.0.1:${actualPort}/`,
-      runs: defaultWorkspace.registry.runs,
-      plans: defaultWorkspace.registry.plans,
-      workspaces: new Map(
-        [...workspaces.entries()].map(([k, v]) => [
-          k,
-          { cwd: v.cwd, label: v.label },
-        ]),
-      ),
-      createLoggingBridge: defaultWorkspace.registry.createLoggingBridge,
-      createStandaloneBridge: defaultWorkspace.registry.createStandaloneBridge,
-      declarePlan: defaultWorkspace.registry.declarePlan,
-      blockTask: defaultWorkspace.registry.blockTask,
-      trackRun,
-      publish: defaultWorkspace.registry.publish,
-      addWorkspace: (cwd: string) =>
-        runPromise(getWorkspace(cwd)).then(() => undefined),
-      removeWorkspace: (cwd: string) => {
-        if (cwd === defaultCwd) return Promise.resolve(false);
-        const ws = workspaces.get(cwd);
-        if (ws === undefined) return Promise.resolve(false);
-        ws.registry.flush();
-        workspaces.delete(cwd);
-        return Promise.resolve(true);
-      },
-      close: () => {
-        const allClients = new Set<ServerResponse>();
-        for (const ws of workspaces.values()) {
-          ws.registry.flush();
-          for (const c of ws.registry.clients) allClients.add(c);
+    const owner = { pid: process.pid, port, sessionId };
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const state = ctx.plugin(
+          DashboardState.plugin(options, runTask, owner),
+        );
+        try {
+          await state;
+          const orchestration = ctx.plugin(
+            DashboardOrchestration,
+            () => dashboard,
+          );
+          try {
+            await orchestration;
+            let closing: Promise<void> | undefined;
+            dashboard = ctx.kilnDashboard.dashboard(
+              `http://127.0.0.1:${port}/`,
+              () => {
+                if (closing !== undefined) return closing;
+                ready = false;
+                const transportClosed = closeServer(server);
+                closing = Promise.all([
+                  transportClosed,
+                  orchestration.dispose(),
+                ])
+                  .then(() => undefined)
+                  .finally(() => state.dispose());
+                return closing;
+              },
+            );
+            ready = true;
+            return dashboard;
+          } catch (error) {
+            await orchestration.dispose();
+            throw error;
+          }
+        } catch (error) {
+          await state.dispose();
+          await closeServer(server);
+          throw error;
         }
-        return runPromise(closeServer(server, allClients));
       },
-    };
-    dashboardRef.current = dashboard;
-    return dashboard;
+      catch: (error) =>
+        new DashboardServerError({
+          message: error instanceof Error ? error.message : String(error),
+        }),
+    });
   });

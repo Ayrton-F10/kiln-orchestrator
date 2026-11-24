@@ -73,6 +73,8 @@ import { raceAbortSignal } from "./raceAbortSignal.js";
 import { validateTimeoutOptions } from "./validateTimeouts.js";
 
 export interface CreateSandboxOptions {
+  /** @internal Workspace retained for a rerun of an orchestration phase. */
+  readonly _orchestrationWorkspace?: JjWorkspace;
   /** Explicit branch for the worktree (required). */
   readonly branch: string;
   /**
@@ -680,6 +682,10 @@ const buildSandboxHandle = (
               keepSourceBranch: isJj ? true : mergeToHead,
               vcs: isJj ? "jj" : undefined,
               jjCommandRunner: isJj ? ctx.jjCommandRunner : undefined,
+              onRunDiff:
+                resolvedLogging.type === "file"
+                  ? resolvedLogging.onRunDiff
+                  : undefined,
               branchStrategy: isJj ? { type: "head" } : ctx.branchStrategy,
             });
 
@@ -1372,9 +1378,22 @@ const createJjSandbox = async (
   const { jjCommandRunner } = options;
   const manager = jjWorkspaceManagerService(jjCommandRunner);
 
-  const workspace = await Effect.runPromise(
-    manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
-  );
+  const retained = options._orchestrationWorkspace;
+  if (
+    retained !== undefined &&
+    (!/^run-[a-f0-9]{12}$/u.test(retained.name) ||
+      retained.path !==
+        join(hostRepoDir, ".sandcastle", "workspaces", retained.name))
+  ) {
+    throw new Error(
+      "The retained orchestration workspace does not belong to this repository.",
+    );
+  }
+  const workspace =
+    retained ??
+    (await Effect.runPromise(
+      manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
+    ));
 
   const mountsToClean: MountEntry[] = [];
   let providerHandle:

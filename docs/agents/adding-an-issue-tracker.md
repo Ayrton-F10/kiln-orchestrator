@@ -24,6 +24,7 @@ Before implementing, confirm the issue tracker satisfies the must-haves below. I
 ### Must-have CLI capabilities
 
 - **Official / first-party CLI.** We will not ship a third-party CLI as the default integration. Reason: the scaffold prints these commands directly into user prompts and installs the CLI into every generated **sandbox** — recommending an unofficial tool puts users on a maintenance path we don't control.
+- **An official HTTP API counts too, called with `curl`.** Some trackers ship no CLI. Linear, for example, has a first-party GraphQL API, so its entry calls that API with `curl` and `jq` (both already in every agent image). The rule is the same: the API must be the tracker's own, and the commands must be non-interactive shell.
 - **Non-interactive auth via env var.** The CLI must authenticate from an environment variable (typically a personal access token) without an interactive login. The token name goes into `.env.example`.
 - **Non-interactive list command.** A single command that prints open tasks, ideally filterable by some "ready" signal (label, status, query). This becomes `LIST_TASKS_COMMAND`.
 - **Non-interactive view command.** A command that prints a single task by ID, including its description and (ideally) comments. This becomes `VIEW_TASK_COMMAND`.

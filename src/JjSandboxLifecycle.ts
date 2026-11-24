@@ -150,6 +150,14 @@ export const withJjLifecycle = <A>(
       baseHead,
     });
     yield* mapJjError(manager.snapshotWorkspace(path));
+    if (options.captureRecordedDiff !== undefined) {
+      yield* options.captureRecordedDiff({
+        vcs: "jj",
+        cwd: path,
+        iterationBase: baseHead,
+        jjCommandRunner: options.jjCommandRunner,
+      });
+    }
     return yield* finishJj({
       options,
       manager,

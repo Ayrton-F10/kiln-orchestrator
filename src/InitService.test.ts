@@ -184,6 +184,21 @@ describe("InitService scaffold", () => {
     expect(envExample).not.toContain("GH_TOKEN=");
   });
 
+  it("generates .env.example with LINEAR_API_KEY when issue tracker is linear", async () => {
+    const dir = await makeDir();
+    await runScaffold(dir, {
+      issueTracker: getIssueTracker("linear"),
+    });
+
+    const envExample = await readFile(
+      join(dir, ".sandcastle", ".env.example"),
+      "utf8",
+    );
+    expect(envExample).toMatch(/^LINEAR_API_KEY=$/mu);
+    expect(envExample).toMatch(/^LINEAR_READY_LABEL=$/mu);
+    expect(envExample).not.toContain("GH_TOKEN=");
+  });
+
   it("scaffolds config.json with the selected setup for every template", async () => {
     const dir = await makeDir();
     await runScaffold(dir);
@@ -1554,6 +1569,48 @@ describe("InitService scaffold", () => {
       );
     });
 
+    it("listIssueTrackers includes linear", () => {
+      expect(listIssueTrackers().some((m) => m.name === "linear")).toBe(true);
+    });
+
+    it("getIssueTracker returns linear entry with expected templateArgs", () => {
+      const manager = requireIssueTracker("linear");
+      expect(manager.label).toBe("Linear");
+      // All three commands POST to Linear's official GraphQL API with the
+      // personal API key, via the one curl helper.
+      for (const command of [
+        manager.templateArgs.LIST_TASKS_COMMAND,
+        manager.templateArgs.VIEW_TASK_COMMAND,
+        manager.templateArgs.CLOSE_TASK_COMMAND,
+      ]) {
+        expect(command).toContain("curl -fsS https://api.linear.app/graphql");
+        expect(command).toContain("Authorization: $LINEAR_API_KEY");
+      }
+      // List: filter by the ready label, overridable, and emit a JSON array.
+      expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain(
+        "${LINEAR_READY_LABEL:-ready-for-agent}",
+      );
+      expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain("labels");
+      expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain(".errors");
+      // View: one issue by identifier, with description and comments.
+      expect(manager.templateArgs.VIEW_TASK_COMMAND).toContain(
+        "issue(id: $id)",
+      );
+      expect(manager.templateArgs.VIEW_TASK_COMMAND).toContain("comments");
+      expect(manager.templateArgs.VIEW_TASK_COMMAND).toContain("<ID>");
+      // Close: comment, then move to the team's completed state.
+      expect(manager.templateArgs.CLOSE_TASK_COMMAND).toContain(
+        "commentCreate",
+      );
+      expect(manager.templateArgs.CLOSE_TASK_COMMAND).toContain("issueUpdate");
+      expect(manager.templateArgs.CLOSE_TASK_COMMAND).toContain("<ID>");
+      // Linear has no CLI to install: curl + jq are already in every image.
+      expect(manager.templateArgs.ISSUE_TRACKER_TOOLS).toContain("curl");
+      expect(manager.templateArgs.ISSUE_TRACKER_TOOLS).toContain("jq");
+      expect(manager.envExample).toContain("LINEAR_API_KEY=");
+      expect(manager.envExample).toContain("LINEAR_READY_LABEL=");
+    });
+
     it("getIssueTracker returns custom entry with broken-until-configured templateArgs", () => {
       const manager = requireIssueTracker("custom");
       expect(manager.label).toBe("Custom");
@@ -1660,6 +1717,25 @@ describe("InitService scaffold", () => {
       expect(prompt).toContain("bd close");
       expect(prompt).not.toContain("gh issue list");
       expect(prompt).not.toContain("gh issue close");
+      expect(prompt).not.toContain("{{LIST_TASKS_COMMAND}}");
+      expect(prompt).not.toContain("{{CLOSE_TASK_COMMAND}}");
+    });
+
+    it("simple-loop with linear produces prompt with Linear GraphQL commands", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        templateName: "simple-loop",
+        issueTracker: getIssueTracker("linear"),
+      });
+
+      const prompt = await readFile(
+        join(dir, ".sandcastle", "prompt.md"),
+        "utf8",
+      );
+      expect(prompt).toContain("https://api.linear.app/graphql");
+      expect(prompt).toContain("issueUpdate");
+      expect(prompt).not.toContain("gh issue list");
+      expect(prompt).not.toContain("bd ready");
       expect(prompt).not.toContain("{{LIST_TASKS_COMMAND}}");
       expect(prompt).not.toContain("{{CLOSE_TASK_COMMAND}}");
     });

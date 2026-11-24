@@ -1,33 +1,39 @@
+import { dashboardApi } from "../dashboard-url.js";
 const styles = `
   * { box-sizing: border-box; }
   :host { display: block; }
-  .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .tab {
-    display: flex; align-items: center; gap: 6px; background: var(--bg-elev);
-    border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 10px;
-    cursor: pointer; font: inherit; font-size: 12px; color: var(--fg-muted);
+  details { position: relative; min-width: 0; }
+  summary, .tab, .add, .remove {
+    border: 0; border-radius: 8px; cursor: pointer; color: var(--fg); background: transparent; font: inherit;
   }
-  .tab { max-width: 100%; }
-  .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  summary { display: flex; align-items: center; gap: 8px; list-style: none; padding: 6px; }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover, .tab:hover, .add:hover, .remove:hover { background: var(--hover); }
+  summary .label { flex: 1; font-weight: 650; }
+  .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .project-icon {
+    flex: 0 0 30px; height: 30px; display: grid; place-items: center; border-radius: 8px;
+    background: var(--selected); color: var(--accent); font: 650 11px var(--mono);
+  }
+  .menu { position: absolute; z-index: 4; inset: calc(100% + 4px) auto auto 0; width: max(100%, 190px);
+    max-width: calc(100vw - 32px); padding: 5px; border-radius: var(--radius); background: var(--bg-elev);
+    box-shadow: 0 8px 24px #0003; }
+  .option { display: flex; }
+  .tab, .add { display: flex; flex: 1; min-width: 0; width: 100%; gap: 6px; padding: 7px 8px; text-align: start; }
+  .tab.active { background: var(--selected); }
+  .remove { padding-inline: 7px; color: var(--fg-muted); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .tab.active { color: var(--fg); border-color: var(--accent); }
-  .tab .close { background: none; border: none; color: var(--fg-muted); cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
-  .tab .close:hover { color: var(--danger); }
-  .add {
-    background: transparent; color: var(--accent); border: 1px dashed var(--border);
-    border-radius: var(--radius); padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px;
-  }
   .dialog-backdrop {
     position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex;
     align-items: center; justify-content: center; z-index: 1000;
   }
   .dialog {
-    background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg-elev); border-radius: var(--radius);
     padding: 20px; width: min(420px, calc(100% - 32px)); display: grid; gap: 12px;
   }
   .dialog h3 { margin: 0; font-size: 14px; }
   .dialog input {
-    background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); border: 0;
     border-radius: var(--radius); padding: 8px 10px; font: inherit; font-size: 13px; width: 100%;
   }
   .dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
@@ -36,12 +42,12 @@ const styles = `
     border-radius: var(--radius); padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px;
   }
   .dialog .btn.secondary {
-    background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); border: 0;
   }
   .hidden { display: none; }
 `;
 
-interface Workspace {
+export interface Workspace {
   cwd: string;
   label: string;
 }
@@ -62,9 +68,13 @@ export class WorkspaceTabs extends HTMLElement {
     return this.activeCwd;
   }
 
+  get workspace(): Workspace | undefined {
+    return this.workspaces.find(({ cwd }) => cwd === this.activeCwd);
+  }
+
   async loadWorkspaces(): Promise<void> {
     try {
-      const res = await fetch("/api/workspaces");
+      const res = await fetch(dashboardApi("/api/workspaces"));
       if (!res.ok) return;
       this.workspaces = (await res.json()) as Workspace[];
       if (this.activeCwd === "" && this.workspaces.length > 0) {
@@ -78,21 +88,44 @@ export class WorkspaceTabs extends HTMLElement {
   }
 
   private render(): void {
+    const active = this.workspace;
+    const label = active?.label ?? "Workspace";
+    const initials = label
+      .split(/[\s_-]+/u)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("")
+      .toUpperCase();
     const tabs = this.workspaces
       .map(
-        (w) => `
-        <button class="tab ${w.cwd === this.activeCwd ? "active" : ""}" data-cwd="${this.esc(w.cwd)}" title="${this.esc(w.cwd)}" aria-pressed="${w.cwd === this.activeCwd}">
-          <span class="label">${this.esc(w.label)}</span>
-          ${this.workspaces.length > 1 ? `<span class="close" data-close="${this.esc(w.cwd)}">&times;</span>` : ""}
-        </button>`,
+        (workspace, index) => `
+      <div class="option">
+        <button class="tab ${workspace.cwd === this.activeCwd ? "active" : ""}" type="button"
+          data-cwd="${this.esc(workspace.cwd)}" aria-pressed="${workspace.cwd === this.activeCwd}">
+          <span class="label">${this.esc(workspace.label)}</span>
+        </button>
+        ${
+          index === 0
+            ? ""
+            : `<button type="button" class="remove" data-close="${this.esc(workspace.cwd)}"
+          aria-label="Remove ${this.esc(workspace.label)}">×</button>`
+        }
+      </div>`,
       )
       .join("");
 
     this.root.innerHTML = `<style>${styles}</style>
-      <div class="bar">
-        ${tabs}
-        <button class="add" id="add-btn">+ Add workspace</button>
-      </div>
+      <details class="workspace">
+        <summary aria-label="Switch workspace, ${this.esc(label)}">
+          <span class="project-icon" aria-hidden="true">${this.esc(initials)}</span>
+          <span class="label">${this.esc(label)}</span><span aria-hidden="true">⌄</span>
+        </summary>
+        <div class="menu">
+          ${tabs}
+          <button class="add" id="add-btn" type="button">+ Add workspace</button>
+        </div>
+      </details>
       <div class="dialog-backdrop ${this.dialogOpen ? "" : "hidden"}" id="backdrop">
         <div class="dialog">
           <h3>Add workspace folder</h3>
@@ -110,22 +143,29 @@ export class WorkspaceTabs extends HTMLElement {
 
   private wire(): void {
     this.root.querySelectorAll<HTMLButtonElement>(".tab").forEach((tab) => {
-      tab.addEventListener("click", (e) => {
-        const target = e.target as HTMLElement;
-        const closeCwd = target.getAttribute("data-close");
-        if (closeCwd !== null) {
-          e.stopPropagation();
-          void this.removeWorkspace(closeCwd);
-          return;
-        }
-        const cwd = tab.dataset.cwd;
+      tab.addEventListener("click", () => {
+        const { cwd } = tab.dataset;
         if (cwd !== undefined && cwd !== this.activeCwd) {
           this.activeCwd = cwd;
           this.render();
           this.notifyChange();
         }
+        const menu = this.root.querySelector<HTMLDetailsElement>(".workspace");
+        if (menu !== null) {
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }
       });
     });
+
+    this.root
+      .querySelectorAll<HTMLButtonElement>(".remove")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const { close } = button.dataset;
+          if (close !== undefined) void this.removeWorkspace(close);
+        });
+      });
 
     this.root.querySelector("#add-btn")?.addEventListener("click", () => {
       this.dialogOpen = true;
@@ -153,7 +193,7 @@ export class WorkspaceTabs extends HTMLElement {
       .querySelector("#browse-btn")
       ?.addEventListener("click", async () => {
         try {
-          const res = await fetch("/api/pick-folder");
+          const res = await fetch(dashboardApi("/api/pick-folder"));
           if (!res.ok) return;
           const data = (await res.json()) as { path: string | null };
           const input =
@@ -171,7 +211,7 @@ export class WorkspaceTabs extends HTMLElement {
         const cwd = input?.value.trim() ?? "";
         if (cwd === "") return;
         try {
-          const res = await fetch("/api/workspaces", {
+          const res = await fetch(dashboardApi("/api/workspaces"), {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ cwd }),
@@ -196,7 +236,7 @@ export class WorkspaceTabs extends HTMLElement {
   private async removeWorkspace(cwd: string): Promise<void> {
     try {
       const res = await fetch(
-        `/api/workspaces?cwd=${encodeURIComponent(cwd)}`,
+        dashboardApi(`/api/workspaces?cwd=${encodeURIComponent(cwd)}`),
         { method: "DELETE" },
       );
       if (!res.ok) return;

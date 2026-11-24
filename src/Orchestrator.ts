@@ -2,6 +2,12 @@ import { Deferred, Duration, Effect, Fiber, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
 import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
 import { Display } from "./Display.js";
+import { captureRunDiff } from "./runDiff.js";
+import type {
+  CapturedRunDiff,
+  RunDiffObserver,
+  RunDiffSource,
+} from "./runDiff.js";
 import { preprocessPrompt } from "./PromptPreprocessor.js";
 import {
   AgentError,
@@ -344,6 +350,7 @@ export interface OrchestrateOptions {
   readonly branchStrategy?: BranchStrategy;
   readonly jjStrategy?: "rebase" | "squash" | "merge";
   readonly jjCommandRunner?: JjCommandRunnerOption;
+  readonly onRunDiff?: RunDiffObserver;
   readonly onIterationEvent?: (event: {
     readonly type: "iteration_started" | "iteration_completed";
     readonly iteration: number;
@@ -436,6 +443,8 @@ export const orchestrate = (
     let allStdout = "";
     let resolvedBranch = "";
     let iterationPreservedPath: string | undefined;
+    let diffBaseline: string | undefined;
+    const { onRunDiff } = options;
 
     // Helper: check abort signal and bail via defect so run() can
     // re-throw the signal's reason verbatim (no Sandcastle wrapping).
@@ -456,6 +465,13 @@ export const orchestrate = (
         iteration: i,
       });
 
+      let iterationDiff: CapturedRunDiff | undefined;
+      const captureRecordedDiff = (source: RunDiffSource) =>
+        Effect.gen(function* () {
+          diffBaseline ??= source.iterationBase;
+          const baseline = diffBaseline;
+          iterationDiff = yield* captureRunDiff(source, baseline);
+        }).pipe(Effect.catchAllCause(() => Effect.void));
       const sandboxResult = yield* factory
         .withSandbox(
           (
@@ -477,6 +493,8 @@ export const orchestrate = (
                 branchStrategy: options.branchStrategy,
                 jjStrategy: options.jjStrategy,
                 jjCommandRunner: options.jjCommandRunner,
+                captureRecordedDiff:
+                  onRunDiff === undefined ? undefined : captureRecordedDiff,
               },
               sandbox,
               (ctx) =>
@@ -714,6 +732,12 @@ export const orchestrate = (
       bookmark = lifecycleResult.bookmark ?? bookmark;
       workspaceName = lifecycleResult.workspaceName ?? workspaceName;
       hasConflicts ||= lifecycleResult.hasConflicts === true;
+      const recordedDiff = iterationDiff;
+      if (onRunDiff !== undefined && recordedDiff !== undefined) {
+        yield* Effect.tryPromise(() => onRunDiff(recordedDiff)).pipe(
+          Effect.ignore,
+        );
+      }
       notifyIteration(options.onIterationEvent, {
         type: "iteration_completed",
         iteration: i,

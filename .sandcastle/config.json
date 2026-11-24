@@ -1,0 +1,10 @@
+{
+  "agent": "opencode",
+  "model": "opencode/big-pickle",
+  "sandboxProvider": "bwrap",
+  "issueTracker": "github-issues",
+  "template": "blank",
+  "vcs": "jj",
+  "reviewAgent": "pr-agent",
+  "packageCaches": true
+}

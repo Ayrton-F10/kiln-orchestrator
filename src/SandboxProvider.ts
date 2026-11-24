@@ -246,6 +246,8 @@ export interface NoSandboxHandle {
       cwd?: string;
       sudo?: boolean;
       stdin?: string;
+      /** Cancels the host command when the caller interrupts execution. */
+      signal?: AbortSignal;
     },
   ): Promise<ExecResult>;
   /**

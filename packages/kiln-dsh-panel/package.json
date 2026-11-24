@@ -1,0 +1,23 @@
+{
+  "name": "@ai-hero/kiln-dsh-panel",
+  "version": "0.0.0",
+  "description": "Native Kiln orchestration panel for DeepSeek Harness Web",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js"
+  ],
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}

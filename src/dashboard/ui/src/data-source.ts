@@ -1,7 +1,10 @@
+import { dashboardApi } from "./dashboard-url.js";
 import type {
   ConnectionStatus,
   DashboardRun,
   DashboardState,
+  OrchestrationHistory,
+  OrchestrationHistoryEdit,
   StreamEvent,
 } from "./types.js";
 
@@ -10,12 +13,26 @@ export interface DataSourceHandlers {
   readonly onStatus: (status: ConnectionStatus) => void;
 }
 
+export interface ProjectConfig {
+  readonly projectCode?: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly sandboxProvider?: string;
+  readonly reviewAgent?: string;
+}
+
 /** The single seam between the UI and its data, mock or real. */
 export interface DataSource {
   getState(): Promise<DashboardState>;
+  getProjectConfig(signal: AbortSignal): Promise<ProjectConfig>;
   /** Subscribe to live updates. Returns an unsubscribe function. */
   subscribe(handlers: DataSourceHandlers): () => void;
   abort(runId: string): Promise<void>;
+  rerun(runId: string): Promise<void>;
+  editHistory(
+    id: string,
+    edit: OrchestrationHistoryEdit,
+  ): Promise<OrchestrationHistory>;
 }
 
 const event = (
@@ -144,6 +161,18 @@ export class MockDataSource implements DataSource {
     };
   }
 
+  async rerun(): Promise<void> {
+    throw new Error("Rerunning a step requires a live dashboard.");
+  }
+
+  async getProjectConfig(): Promise<ProjectConfig> {
+    return {};
+  }
+
+  async editHistory(): Promise<OrchestrationHistory> {
+    throw new Error("Editing history requires a live dashboard.");
+  }
+
   async abort(runId: string): Promise<void> {
     const run = this.runs.find((candidate) => candidate.runId === runId);
     if (run !== undefined) {
@@ -167,29 +196,108 @@ export class RealDataSource implements DataSource {
   }
 
   async getState(): Promise<DashboardState> {
-    const response = await fetch(this.withCwd("/api/state"));
+    const response = await fetch(this.withCwd(dashboardApi("/api/state")));
     if (!response.ok)
       throw new Error(`Failed to load state: ${String(response.status)}`);
     return (await response.json()) as DashboardState;
   }
 
+  async getProjectConfig(signal: AbortSignal): Promise<ProjectConfig> {
+    const response = await fetch(this.withCwd(dashboardApi("/api/config")), {
+      signal,
+    });
+    if (!response.ok) throw new Error("Could not load project settings.");
+    return (await response.json()) as ProjectConfig;
+  }
+
   subscribe(handlers: DataSourceHandlers): () => void {
     handlers.onStatus("connecting");
-    const source = new EventSource(this.withCwd("/api/events"));
-    source.onopen = () => handlers.onStatus("live");
-    source.onerror = () => handlers.onStatus("reconnecting");
-    source.onmessage = () => {
+    const url = this.withCwd(dashboardApi("/api/events"));
+    let source: EventSource;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let reconnecting = false;
+    const refreshState = (): void => {
       void this.getState()
         .then(handlers.onState)
         .catch(() => handlers.onStatus("error"));
     };
-    return () => source.close();
+    const connect = (): void => {
+      source = new EventSource(url);
+      source.addEventListener("open", () => {
+        handlers.onStatus("live");
+        if (reconnecting) refreshState();
+        reconnecting = false;
+      });
+      source.addEventListener("error", () => {
+        reconnecting = true;
+        handlers.onStatus("reconnecting");
+        // EventSource reconnects after a dropped socket. An HTTP failure such
+        // as a 503 while Kiln restarts closes it permanently.
+        if (source.readyState === EventSource.CLOSED) {
+          retry = setTimeout(connect, 2000);
+        }
+      });
+      source.addEventListener("message", refreshState);
+    };
+    connect();
+    return () => {
+      clearTimeout(retry);
+      source.close();
+    };
+  }
+
+  async editHistory(
+    id: string,
+    edit: OrchestrationHistoryEdit,
+  ): Promise<OrchestrationHistory> {
+    const response = await fetch(
+      this.withCwd(
+        dashboardApi(`/api/orchestrations/${encodeURIComponent(id)}/history`),
+      ),
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(edit),
+      },
+    );
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      throw new Error(
+        body.error ??
+          `Unable to update orchestration (HTTP ${response.status}).`,
+      );
+    }
+    return (await response.json()) as OrchestrationHistory;
+  }
+
+  async rerun(runId: string): Promise<void> {
+    const response = await fetch(
+      this.withCwd(
+        dashboardApi(`/api/runs/${encodeURIComponent(runId)}/rerun`),
+      ),
+      { method: "POST" },
+    );
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      throw new Error(
+        body.error ?? `Could not rerun step (HTTP ${response.status}).`,
+      );
+    }
   }
 
   async abort(runId: string): Promise<void> {
-    await fetch(this.withCwd(`/api/runs/${encodeURIComponent(runId)}/abort`), {
-      method: "POST",
-    });
+    await fetch(
+      this.withCwd(
+        dashboardApi(`/api/runs/${encodeURIComponent(runId)}/abort`),
+      ),
+      {
+        method: "POST",
+      },
+    );
   }
 }
 

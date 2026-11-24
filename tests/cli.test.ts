@@ -279,7 +279,7 @@ describe("sandcastle init: an unknown choice lists the valid ones", () => {
     },
     {
       flags: { "issue-tracker": "nonexistent" },
-      lists: ["github-issues", "beads", "custom"],
+      lists: ["github-issues", "linear", "beads", "custom"],
     },
   ])("$flags", async ({ flags, lists }) => {
     const result = await sandcastle(initArgs(flags), hostRepo());
@@ -460,9 +460,13 @@ describe.skipIf(process.platform === "win32")("sandcastle dashboard", () => {
   it("starts, prints a URL, and exits 0 on SIGINT", async () => {
     const repo = hostRepo();
     const result = await new Promise<CliResult>((resolve, reject) => {
-      const child = spawn(process.execPath, ["--import", TSX, MAIN, "dashboard", "--port", "0"], {
-        cwd: repo,
-      });
+      const child = spawn(
+        process.execPath,
+        ["--import", TSX, MAIN, "dashboard", "--port", "0"],
+        {
+          cwd: repo,
+        },
+      );
       let output = "";
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
         output += chunk;

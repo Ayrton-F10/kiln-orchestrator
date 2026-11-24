@@ -110,7 +110,7 @@ A [sandbox provider](#sandbox-provider) whose [sandbox](#sandbox) has its own fi
 
 ## Issue tracker
 
-Where the agent finds its [tasks](#task), chosen during [init](#init): GitHub Issues or Beads, for example. See [Init](./init.md).
+Where the agent finds its [tasks](#task), chosen during [init](#init): GitHub Issues, Linear or Beads, for example. See [Init](./init.md).
 
 First explained in [Init](./init.md).
 
@@ -134,6 +134,8 @@ The [branch strategy](#branch-strategy) where Sandcastle gives the agent isolate
 
 A [bind-mount sandbox provider](#bind-mount-sandbox-provider) that uses your operating system's own process sandbox (Bubblewrap on Linux, Seatbelt on macOS) instead of a container, so the agent uses the tools already on your [host](#host). See [Sandbox providers](./sandbox-providers.md).
 
+First explained in [Sandbox providers](./sandbox-providers.md).
+
 ## No-sandbox provider
 
 `noSandbox()`, the [sandbox provider](#sandbox-provider) that creates no [sandbox](#sandbox) at all: the agent runs directly on your [host](#host). See [Sandbox providers](./sandbox-providers.md).
@@ -154,7 +156,7 @@ First explained in [Structured output](./structured-output.md).
 
 ## Package cache
 
-The directory a package manager keeps the packages it has downloaded in, so an install reuses them instead of downloading them again. A [native sandbox provider](#native-sandbox-provider) shares your [host](#host)'s caches with the agent, so its installs are as fast as yours. A shared cache is host state the agent can read and write. See [Sandbox providers](./sandbox-providers.md).
+The directory where a package manager keeps downloaded packages for future installs. A [native sandbox provider](#native-sandbox-provider) can share your [host](#host)'s caches with the agent, so it can reuse downloads already in the cache. A shared cache is host state the agent can read and write. See [Sandbox providers](./sandbox-providers.md).
 
 First explained in [Sandbox providers](./sandbox-providers.md).
 

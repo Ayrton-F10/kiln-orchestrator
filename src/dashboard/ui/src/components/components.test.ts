@@ -1,13 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { groupRuns } from "../group-runs.js";
 import type { DashboardRun, OrchestrationPlan } from "../types.js";
+import {
+  defineOrchestrateForm,
+  type OrchestrateForm,
+} from "./orchestrate-form.js";
 import { defineOrchestrationCard } from "./orchestration-card.js";
 import { definePhaseChip } from "./phase-chip.js";
 import { defineStatusBadge } from "./status-badge.js";
+import { defineRunDetail, type RunDetail } from "./run-detail.js";
 
 defineStatusBadge();
 definePhaseChip();
 defineOrchestrationCard();
+defineRunDetail();
 
 const run = (overrides: Partial<DashboardRun> = {}): DashboardRun => ({
   runId: "r1",
@@ -157,16 +163,34 @@ describe("orchestration-card", () => {
     card.group = grouped.orchestrations[0]!;
     document.body.append(card);
 
-    const parent = card.shadowRoot?.querySelector(".parent");
+    const parent = card.shadowRoot?.querySelector(".disclosure");
     expect(parent?.getAttribute("aria-expanded")).toBe("true");
     expect(card.shadowRoot?.textContent).toContain("phase chips");
     expect(card.shadowRoot?.querySelectorAll(".task-row")).toHaveLength(2);
     // Planner + merger globally, then implementer + reviewer per deliverable.
     expect(card.shadowRoot?.querySelectorAll("phase-chip")).toHaveLength(6);
-
-    (parent as HTMLButtonElement).click();
     expect(
-      card.shadowRoot?.querySelector(".parent")?.getAttribute("aria-expanded"),
+      card.shadowRoot?.querySelector(
+        '.task > .chips phase-chip[phase="implementer"]',
+      ),
+    ).toBeTruthy();
+
+    const selected: string[] = [];
+    card.addEventListener("select-orchestration", (event) => {
+      selected.push(
+        (event as CustomEvent<{ orchestrationId: string }>).detail
+          .orchestrationId,
+      );
+    });
+    card.shadowRoot?.querySelector<HTMLButtonElement>(".overview")?.click();
+    expect(selected).toStrictEqual(["orch-1"]);
+    expect(parent?.getAttribute("aria-expanded")).toBe("true");
+    (parent as HTMLButtonElement).click();
+    expect(selected).toStrictEqual(["orch-1"]);
+    expect(
+      card.shadowRoot
+        ?.querySelector(".disclosure")
+        ?.getAttribute("aria-expanded"),
     ).toBe("false");
     expect(card.shadowRoot?.querySelector(".body")?.className).toContain(
       "hidden",
@@ -216,4 +240,114 @@ describe("orchestration-card", () => {
     (chip.shadowRoot?.querySelector(".chip") as HTMLButtonElement).click();
     expect(selected).toStrictEqual(["orch-1:planner"]);
   });
+});
+
+describe("run-detail", () => {
+  it("offers rerun only for a resumable failure and shows its request error", async () => {
+    const detail = document.createElement("run-detail") as RunDetail;
+    const rerun = vi.fn(async () => {
+      throw new Error("Workspace busy");
+    });
+    detail.rerun = rerun;
+    detail.run = run({ status: "failed" });
+    const button = () =>
+      detail.shadowRoot?.querySelector<HTMLButtonElement>(".rerun");
+    expect(button()).toBeNull();
+    detail.run = run({ status: "failed", canRerun: true });
+    button()?.click();
+    expect(button()?.disabled).toBe(true);
+    await vi.waitFor(() => {
+      expect(
+        detail.shadowRoot?.querySelector('[role="alert"]')?.textContent,
+      ).toBe("Workspace busy");
+    });
+    expect(rerun).toHaveBeenCalledExactlyOnceWith("r1");
+    expect(button()?.disabled).toBe(false);
+    detail.run = run({ status: "running", canRerun: true });
+    expect(button()).toBeNull();
+  });
+});
+
+it("shows the exact launch values while waiting and restores the form after failure", async () => {
+  defineOrchestrateForm();
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetcher = vi.fn((url: string) => {
+    if (url === "/api/orchestrate") return pending;
+    if (url === "/api/agents")
+      return Promise.resolve(
+        Response.json([{ name: "opencode", defaultModel: "default" }]),
+      );
+    if (url === "/api/config?cwd=%2Fdemo")
+      return Promise.resolve(
+        Response.json({ model: "custom/example", reviewAgent: "builtin" }),
+      );
+    return Promise.resolve(
+      Response.json({
+        available: false,
+        output: "AuthenticationError: Bearer fixture-secret",
+      }),
+    );
+  });
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const element = document.createElement(
+      "orchestrate-form",
+    ) as OrchestrateForm;
+    document.body.append(element);
+    element.prepare("/demo", "Demo");
+    const root = element.shadowRoot!;
+    await vi.waitFor(() =>
+      expect(
+        root.querySelector<HTMLInputElement>('[name="customModel"]')?.value,
+      ).toBe("custom/example"),
+    );
+    const prompt = root.querySelector("textarea")!;
+    prompt.value = "Write the task";
+    prompt.dispatchEvent(new Event("input"));
+    root.querySelector<HTMLInputElement>('[name="name"]')!.value =
+      "Example run";
+    root.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+
+    expect(root.querySelector(".launch h3")?.textContent).toBe(
+      "Starting orchestration…",
+    );
+    expect(root.querySelector(".launch-parameters")?.textContent).toContain(
+      "custom/example",
+    );
+    expect(root.querySelector(".launch-prompt pre")?.textContent).toBe(
+      "Write the task",
+    );
+    expect(
+      fetcher.mock.calls.filter(([url]) => url === "/api/orchestrate"),
+    ).toHaveLength(1);
+    expect(root.textContent).not.toContain("fixture-secret");
+    finish(
+      Response.json(
+        {
+          error: "PR-Agent is not available",
+          detail: "AuthenticationError: Bearer fixture-secret",
+        },
+        { status: 400 },
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(root.querySelector(".launch h3")?.textContent).toBe(
+        "Orchestration could not start",
+      ),
+    );
+    expect(root.querySelector(".launch-status")?.textContent).toMatch(
+      /provider rejected/i,
+    );
+    expect(root.textContent).not.toContain("fixture-secret");
+    root.querySelector<HTMLButtonElement>(".launch-action")!.click();
+    expect(root.querySelector("textarea")?.value).toBe("Write the task");
+    expect(root.querySelector<HTMLInputElement>('[name="name"]')?.value).toBe(
+      "Example run",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

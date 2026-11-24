@@ -1,25 +1,38 @@
+import { dashboardApi } from "../dashboard-url.js";
 /*
  * Structured PR-Agent report panel. Every model-provided string is written
  * with textContent, never innerHTML, so a finding cannot inject markup.
  */
 
+import { renderReviewText, reviewTextStyles } from "../review-text.js";
+
 const styles = `
   * { box-sizing: border-box; }
   :host { display: block; }
-  .panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elev); padding: 12px; }
-  .heading { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--fg-muted); margin: 0 0 10px; }
+  .panel { overflow-wrap: anywhere; border-radius: var(--radius); background: var(--bg); padding: 16px; }
+  .heading { font-size: 16px; margin: 0 0 12px; }
+  .section { margin: 16px 0 6px; font-size: 13px; }
+  .review-text { font-size: 13px; }
+  .skipped { color: var(--fg-muted); margin: 0; }
   .empty { color: var(--fg-muted); font-size: 12px; }
+  .load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .retry {
+    color: var(--fg); background: var(--bg-elev); border: 0; border-radius: 7px;
+    padding: 4px 8px; font: inherit; cursor: pointer;
+  }
+  .retry:hover { background: var(--hover); }
+  .retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .stat { border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 11px; }
+  .stat { background: var(--bg-elev); border-radius: 8px; padding: 4px 8px; font-size: 11px; }
   .stat b { color: var(--fg-muted); font-weight: 500; margin-right: 4px; }
   .findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-  .finding { border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: 8px; padding: 8px 10px; }
-  .finding strong { display: block; font-size: 12px; margin-bottom: 2px; }
+  .finding { background: var(--danger-surface); border-radius: 8px; padding: 8px 10px; }
+  .finding > strong { display: block; font-size: 12px; margin-bottom: 2px; }
   .finding .file { color: var(--fg-muted); font-family: var(--mono); font-size: 11px; }
-  .finding p { margin: 4px 0 0; font-size: 12px; white-space: pre-wrap; }
+  .finding .review-text { margin-top: 8px; }
   .footer { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .footer a { color: var(--accent); font-size: 12px; }
-  pre { margin: 0; max-height: 420px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+  ${reviewTextStyles}
 `;
 
 interface Finding {
@@ -30,6 +43,9 @@ interface Finding {
 }
 
 interface ReportModel {
+  readonly skipped: string;
+  readonly effort: string;
+  readonly priorityFiles: readonly string[];
   readonly findings: readonly Finding[];
   readonly security: string;
   readonly score: string;
@@ -86,6 +102,9 @@ export const reportModel = (input: unknown): ReportModel => {
   const coverage = asRecord(report.coverage ?? record.coverage);
   const findingsValue = report.key_issues_to_review ?? report.keyIssues ?? [];
   return {
+    skipped: asText(record.review_skipped),
+    effort: asText(report["estimated_effort_to_review_[1-5]"]),
+    priorityFiles: asLines(report.review_priority_files),
     findings: Array.isArray(findingsValue)
       ? findingsValue.map((finding) => findingOf(finding))
       : [],
@@ -108,7 +127,45 @@ const reportUrl = (runId: string, cwd: string, json: boolean): string => {
   if (json) params.set("format", "json");
   if (cwd !== "") params.set("cwd", cwd);
   const query = params.toString();
-  return `/api/runs/${encodeURIComponent(runId)}/report${query === "" ? "" : `?${query}`}`;
+  return dashboardApi(
+    `/api/runs/${encodeURIComponent(runId)}/report${query === "" ? "" : `?${query}`}`,
+  );
+};
+
+type LoadedReport =
+  | { readonly model: ReportModel }
+  | { readonly markdown: string };
+
+const requestReport = async (
+  url: string,
+  signal: AbortSignal,
+): Promise<Response> => {
+  try {
+    return await fetch(url, { signal });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error("Could not reach the dashboard server.");
+  }
+};
+
+const readReport = async (
+  runId: string,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<LoadedReport> => {
+  const response = await requestReport(reportUrl(runId, cwd, true), signal);
+  if (response.ok) {
+    const payload: unknown = await response.json().catch(() => undefined);
+    if (payload !== undefined) return { model: reportModel(payload) };
+  }
+  const fallback = await requestReport(reportUrl(runId, cwd, false), signal);
+  if (fallback.status === 404)
+    throw new Error("The report files are unavailable for this run.");
+  if (!fallback.ok)
+    throw new Error(
+      `Could not load the review report (HTTP ${fallback.status}).`,
+    );
+  return { markdown: await fallback.text() };
 };
 
 const element = <T extends HTMLElement>(tag: string, className: string): T => {
@@ -125,7 +182,7 @@ export class ReviewReport extends HTMLElement {
   private error: string | null = null;
   private model: ReportModel | null = null;
   private markdown: string | null = null;
-  private request = 0;
+  private request: AbortController | undefined;
 
   constructor() {
     super();
@@ -134,10 +191,23 @@ export class ReviewReport extends HTMLElement {
       <h3 class="heading">Review report</h3>
       <div class="content"></div>
     </section>`;
+    this.root.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).matches(".retry")) this.load();
+    });
   }
 
   connectedCallback(): void {
-    this.load();
+    if (!this.loading && this.model === null && this.markdown === null)
+      this.load();
+  }
+
+  disconnectedCallback(): void {
+    this.request?.abort();
+    this.loading = false;
+  }
+
+  retryIfUnavailable(): void {
+    if (this.error !== null && !this.loading) this.load();
   }
 
   get runId(): string {
@@ -161,49 +231,31 @@ export class ReviewReport extends HTMLElement {
   }
 
   private load(): void {
-    if (this._runId === "") {
-      this.model = null;
-      this.markdown = null;
-      this.error = null;
-      this.render();
-      return;
-    }
-    const id = ++this.request;
-    this.loading = true;
+    this.request?.abort();
+    this.model = null;
+    this.markdown = null;
     this.error = null;
+    this.loading = this._runId !== "";
     this.render();
-    const jsonUrl = reportUrl(this._runId, this._cwd, true);
-    void fetch(jsonUrl)
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
-        return reportModel((await response.json()) as unknown);
-      })
-      .then((model) => {
-        if (id !== this.request) return;
-        this.model = model;
+    if (!this.loading) return;
+    const controller = new AbortController();
+    this.request = controller;
+    void readReport(this._runId, this._cwd, controller.signal)
+      .then((report) => {
+        if (controller.signal.aborted) return;
+        if ("model" in report) this.model = report.model;
+        else this.markdown = report.markdown;
         this.loading = false;
         this.render();
       })
-      .catch(() => {
-        void fetch(reportUrl(this._runId, this._cwd, false))
-          .then(async (response) => {
-            if (!response.ok)
-              throw new Error(`HTTP ${String(response.status)}`);
-            return response.text();
-          })
-          .then((text) => {
-            if (id !== this.request) return;
-            this.markdown = text;
-            this.loading = false;
-            this.render();
-          })
-          .catch((error: unknown) => {
-            if (id !== this.request) return;
-            this.loading = false;
-            this.error =
-              error instanceof Error ? error.message : "Report unavailable";
-            this.render();
-          });
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        this.loading = false;
+        this.error =
+          error instanceof Error
+            ? error.message
+            : "Could not load the review report.";
+        this.render();
       });
   }
 
@@ -219,27 +271,38 @@ export class ReviewReport extends HTMLElement {
       );
       return;
     }
+    if (this.error !== null) {
+      const notice = element("div", "load-error");
+      const message = element("span", "empty");
+      message.setAttribute("role", "status");
+      message.textContent = this.error;
+      const retry = element<HTMLButtonElement>("button", "retry");
+      retry.type = "button";
+      retry.textContent = "Retry";
+      retry.setAttribute("aria-label", "Retry loading the review report");
+      notice.append(message, retry);
+      content.append(notice);
+      return;
+    }
     if (this.model === null && this.markdown === null) {
-      content.append(
-        Object.assign(element("div", "empty"), {
-          textContent:
-            this.error === null
-              ? "No review report for this run."
-              : `Could not load the review report (${this.error}).`,
-        }),
-      );
+      const empty = element("div", "empty");
+      empty.textContent = "No review report for this run.";
+      content.append(empty);
       return;
     }
     if (this.model !== null) {
       content.append(this.renderModel(this.model));
       return;
     }
-    const pre = element("pre", "");
-    pre.textContent = this.markdown ?? "";
-    content.append(pre);
+    content.append(renderReviewText(this.markdown ?? ""));
   }
 
   private renderModel(model: ReportModel): HTMLElement {
+    if (model.skipped !== "") {
+      const note = element<HTMLParagraphElement>("p", "skipped");
+      note.textContent = model.skipped;
+      return note;
+    }
     const fragment = document.createDocumentFragment();
     const stats = element("div", "stats");
     const stat = (label: string, value: string): HTMLSpanElement => {
@@ -251,7 +314,7 @@ export class ReviewReport extends HTMLElement {
     stats.append(
       stat("Score", model.score),
       stat("Risk", model.risk),
-      stat("Tests", model.tests),
+
       stat(
         "Coverage",
         model.notReviewed.length === 0 &&
@@ -273,14 +336,38 @@ export class ReviewReport extends HTMLElement {
               .join(", "),
       ),
     );
+    if (model.effort !== "")
+      stats.append(stat("Review effort", `${model.effort}/5`));
     fragment.append(stats);
+
+    const section = (title: string, text: string): void => {
+      if (text === "") return;
+      const heading = element("h4", "section");
+      heading.textContent = title;
+      fragment.append(heading, renderReviewText(text));
+    };
+    section(
+      "Tests",
+      model.tests.toLowerCase() === "no"
+        ? "No relevant tests identified."
+        : model.tests,
+    );
+    if (model.priorityFiles.length > 0) {
+      section(
+        "Priority files",
+        model.priorityFiles.map((file) => `- \`${file}\``).join("\n"),
+      );
+    }
+    const security = model.security.toLowerCase();
+    if (security !== "" && security !== "no")
+      section("Security concerns", model.security);
+    const heading = element("h4", "section");
+    heading.textContent = "Findings";
+    fragment.append(heading);
 
     if (model.findings.length === 0) {
       const clean = element("div", "empty");
-      clean.textContent =
-        model.security !== "" && model.security.toLowerCase() !== "no"
-          ? `Security concern: ${model.security}`
-          : "No blocking findings.";
+      clean.textContent = "No code findings reported.";
       fragment.append(clean);
     } else {
       const list = element("ul", "findings");
@@ -292,9 +379,7 @@ export class ReviewReport extends HTMLElement {
         file.textContent = `${finding.file}${finding.location}`;
         item.append(header, file);
         if (finding.detail !== "") {
-          const detail = element("p", "");
-          detail.textContent = finding.detail;
-          item.append(detail);
+          item.append(renderReviewText(finding.detail));
         }
         list.append(item);
       }

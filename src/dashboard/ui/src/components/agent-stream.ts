@@ -1,19 +1,23 @@
 import type { StreamEvent } from "../types.js";
 
+import { renderReviewText, reviewTextStyles } from "../review-text.js";
+
 const styles = `
   * { box-sizing: border-box; }
   :host { display: block; min-width: 0; }
-  .header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--border); }
+  .header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 14px 20px; }
   .heading { font-size: 14px; margin: 0; }
   .filters { display: flex; align-items: center; gap: 12px; }
   .count, .empty { color: var(--fg-muted); font-size: 12px; }
   select {
-    color: var(--fg); background: var(--bg); border: 1px solid var(--border);
+    color: var(--fg); background: var(--bg); border: 0;
     border-radius: 7px; font: inherit; font-size: 12px; padding: 5px 8px;
   }
-  .stream { padding-inline: 20px; }
-  .event { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 8px 16px; padding-block: 14px; }
-  .event + .event { border-top: 1px solid var(--border); }
+  .stream { display: grid; gap: 4px; padding: 0 20px 14px; }
+  .event {
+    display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 8px 16px;
+    padding: 12px; border-radius: 8px; background: var(--bg);
+  }
   .meta { display: flex; flex-direction: column; gap: 2px; color: var(--fg-muted); font-size: 11px; }
   .timestamp { font-family: var(--mono); }
   .kind { color: var(--accent); font-weight: 600; }
@@ -22,6 +26,7 @@ const styles = `
   .raw .message, .toolCall .message { font-family: var(--mono); font-size: 12px; }
   .empty { margin: 0; padding-block: 24px; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ${reviewTextStyles}
   @media (max-width: 580px) {
     .event { grid-template-columns: 1fr; gap: 5px; }
     .meta { flex-direction: row; flex-wrap: wrap; gap: 8px; }
@@ -44,6 +49,7 @@ export class AgentStream extends HTMLElement {
   private _events: StreamEvent[] = [];
   private rendered: StreamEvent[] = [];
   private renderedMode = "";
+  private formattedReview = false;
   private hadEvents = false;
 
   constructor() {
@@ -75,6 +81,13 @@ export class AgentStream extends HTMLElement {
 
   set events(events: StreamEvent[]) {
     this._events = events;
+    this.render();
+  }
+
+  set formatReview(value: boolean) {
+    if (this.formattedReview === value) return;
+    this.formattedReview = value;
+    this.renderedMode = "";
     this.render();
   }
 
@@ -131,10 +144,16 @@ export class AgentStream extends HTMLElement {
       : "—";
     row.querySelector(".iteration")!.textContent =
       `Iteration ${event.iteration}`;
-    row.querySelector(".message")!.textContent =
+    const message = row.querySelector(".message")!;
+    const text =
       event.line ??
       event.message ??
       [event.name, event.formattedArgs].filter(Boolean).join("\n");
+    if (this.formattedReview && event.type === "text") {
+      message.append(renderReviewText(text));
+    } else {
+      message.textContent = text;
+    }
     return row;
   }
 }

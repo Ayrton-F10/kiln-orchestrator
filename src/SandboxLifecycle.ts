@@ -17,6 +17,7 @@ import type {
 import type { BranchStrategy } from "./SandboxProvider.js";
 import { withJjLifecycle } from "./JjSandboxLifecycle.js";
 import { withGitLifecycle } from "./GitSandboxLifecycle.js";
+import type { RunDiffSource } from "./runDiff.js";
 
 export interface SandboxHooks {
   readonly host?: {
@@ -85,6 +86,7 @@ export interface SandboxLifecycleOptions {
   readonly branchStrategy?: BranchStrategy;
   readonly jjStrategy?: "rebase" | "squash" | "merge";
   readonly jjCommandRunner?: JjCommandRunnerOption;
+  readonly captureRecordedDiff?: (source: RunDiffSource) => Effect.Effect<void>;
 }
 
 export interface SandboxContext {

@@ -7,7 +7,7 @@ const styles = `
     font-size: 11px;
     border-radius: 999px;
     padding: 2px 8px;
-    background: var(--border);
+    background: var(--bg-strong);
     color: var(--fg-muted);
     text-transform: capitalize;
     white-space: nowrap;

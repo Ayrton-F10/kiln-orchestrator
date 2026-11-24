@@ -1,6 +1,9 @@
 import type {
   DashboardRun,
+  OrchestrationHistory,
+  OrchestrationOutcome,
   OrchestrationPlan,
+  OrchestrationTaskOutcome,
   OrchestrationPlanTask,
   PhaseKind,
   RunStatus,
@@ -38,6 +41,7 @@ export interface PhaseChipModel {
   readonly runId?: string;
   /** The review saw only part of the diff. */
   readonly partial?: boolean;
+  readonly error?: string;
 }
 
 /** One deliverable row under an orchestration. */
@@ -50,6 +54,7 @@ export interface TaskRowModel {
   readonly branch: string;
   readonly dependsOn: readonly string[];
   readonly blocked: boolean;
+  readonly outcome?: OrchestrationTaskOutcome;
   readonly status: RunStatus;
   readonly chips: readonly PhaseChipModel[];
 }
@@ -57,11 +62,14 @@ export interface TaskRowModel {
 /** One orchestration: a parent row with global phases and deliverable rows. */
 export interface OrchestrationGroupModel {
   readonly orchestrationId: string;
+  readonly displayId?: string;
   readonly name: string;
   readonly createdAt: string;
   readonly status: RunStatus;
   readonly startedAt: string;
   readonly finishedAt?: string;
+  readonly outcome?: OrchestrationOutcome;
+  readonly history?: OrchestrationHistory;
   readonly globalChips: readonly PhaseChipModel[];
   readonly tasks: readonly TaskRowModel[];
   readonly runIds: readonly string[];
@@ -118,6 +126,7 @@ const chipFor = (
     run === undefined && task?.blocked === true ? "blocked" : chipStatusOf(run),
   ...(run === undefined ? {} : { runId: run.runId }),
   ...(run?.partial === true ? { partial: true } : {}),
+  error: run?.error,
 });
 
 const doneAt = (runs: readonly DashboardRun[]): Date | undefined => {
@@ -157,8 +166,12 @@ const buildTaskRow = (
     wave: task.wave,
     branch: task.branch,
     dependsOn: task.dependsOn,
-    blocked: task.blocked === true,
-    status: aggregate(chips.map((chip) => asRunStatus(chip.status))),
+    blocked: task.blocked === true || task.outcome?.status === "blocked",
+    outcome: task.outcome,
+    status:
+      task.outcome === undefined
+        ? aggregate(chips.map((chip) => asRunStatus(chip.status)))
+        : asRunStatus(task.outcome.status),
     chips,
   };
 };
@@ -183,23 +196,29 @@ const buildGroup = (
         : left.wave - right.wave,
     )
     .map((task) => buildTaskRow(task, plan.taskPhases, runs));
-  const status = aggregate(
-    [...globalChips, ...tasks.flatMap((task) => task.chips)].map((chip) =>
-      asRunStatus(chip.status),
-    ),
-  );
+  const status =
+    plan.outcome?.status ??
+    aggregate([
+      ...globalChips.map((chip) => asRunStatus(chip.status)),
+      ...tasks.map((task) => task.status),
+    ]);
   const startedAt = runs
     .map((run) => run.startedAt)
     .sort((left, right) => left.localeCompare(right))[0];
   return {
     orchestrationId: plan.orchestrationId,
+    displayId:
+      plan.displayId ??
+      runs.find((run) => run.orchestrationDisplayId !== undefined)
+        ?.orchestrationDisplayId,
     name: plan.name,
     createdAt: plan.createdAt,
     status,
     startedAt: startedAt ?? plan.createdAt,
-    ...(isTerminal(status) && doneAt(runs) !== undefined
-      ? { finishedAt: doneAt(runs)!.toISOString() }
-      : {}),
+    finishedAt:
+      plan.outcome?.finishedAt ??
+      (isTerminal(status) ? doneAt(runs)?.toISOString() : undefined),
+    outcome: plan.outcome,
     globalChips,
     tasks,
     runIds: runs.map((run) => run.runId),
@@ -279,6 +298,7 @@ const buildSyntheticGroup = (
     .sort((left, right) => left.localeCompare(right))[0];
   return {
     orchestrationId,
+    displayId: first?.orchestrationDisplayId,
     name: first?.meta?.orchestrationName ?? orchestrationId,
     createdAt: startedAt ?? new Date().toISOString(),
     status,
@@ -299,6 +319,7 @@ const buildSyntheticGroup = (
 export const groupRuns = (
   runs: readonly DashboardRun[],
   plans: readonly OrchestrationPlan[],
+  history: readonly OrchestrationHistory[] = [],
 ): GroupedRuns => {
   const runsByOrchestration = new Map<string, DashboardRun[]>();
   const standalone: DashboardRun[] = [];
@@ -325,5 +346,14 @@ export const groupRuns = (
     if (seen.has(id)) continue;
     orchestrations.push(buildSyntheticGroup(id, orchestrationRuns));
   }
-  return { orchestrations, standalone };
+  const historyById = new Map(
+    history.map((entry) => [entry.orchestrationId, entry]),
+  );
+  return {
+    orchestrations: orchestrations.map((group) => ({
+      ...group,
+      history: historyById.get(group.orchestrationId),
+    })),
+    standalone,
+  };
 };

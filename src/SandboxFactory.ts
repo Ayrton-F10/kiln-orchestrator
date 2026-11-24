@@ -103,7 +103,10 @@ export const makeSandboxFromHandle = (
 ): SandboxService => ({
   exec: (command, options) =>
     Effect.tryPromise({
-      try: () => handle.exec(command, options),
+      try: (signal) =>
+        "copyIn" in handle
+          ? handle.exec(command, options)
+          : handle.exec(command, { ...options, signal }),
       catch: (e) =>
         new ExecError({
           command,

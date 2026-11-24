@@ -1,9 +1,11 @@
+import type { JjWorkspace } from "../jjWorkspaceTypes.js";
 import type { AgentStreamEvent } from "../AgentStreamEmitter.js";
 import type {
   JjChangeInfo,
   JjCommandRunnerOption,
 } from "../JjWorkspaceManager.js";
 import type { LoggingOption, RunOptions, RunResult } from "../run.js";
+import type { RunDiffMetadata } from "../runDiff.js";
 
 /** Resolved issue metadata attached to a dashboard run. */
 export interface Issue {
@@ -46,6 +48,35 @@ export interface RunMeta {
   readonly taskIndex?: number;
 }
 
+/** User-managed history metadata. Lifecycle status comes from the orchestration. */
+export interface OrchestrationHistory {
+  readonly orchestrationId: string;
+  readonly tags: readonly string[];
+  readonly archived: boolean;
+}
+
+export type OrchestrationHistoryEdit =
+  | { readonly action: "add-tag" | "remove-tag"; readonly tag: string }
+  | { readonly action: "set-archived"; readonly archived: boolean };
+
+/** Recorded by the scheduler after a deliverable settles. */
+export interface OrchestrationTaskOutcome {
+  readonly status: "completed" | "failed" | "blocked";
+  readonly review:
+    | "approved"
+    | "changes requested"
+    | "skipped"
+    | "not reviewed";
+  readonly noChanges?: boolean;
+  readonly detail?: string;
+}
+
+export interface OrchestrationOutcome {
+  readonly status: "completed" | "failed" | "aborted";
+  readonly finishedAt: string;
+  readonly detail?: string;
+}
+
 /** One deliverable as the planner declared it. */
 export interface OrchestrationPlanTask {
   /** Stable key used in run IDs and branches. */
@@ -66,6 +97,7 @@ export interface OrchestrationPlanTask {
   readonly wave: number;
   /** Set once a dependency fails before the deliverable starts. */
   blocked?: boolean;
+  outcome?: OrchestrationTaskOutcome;
 }
 
 /** The shape of one orchestration, declared once planning finishes. */
@@ -82,6 +114,9 @@ export interface OrchestrationPlan {
   readonly taskPhases: readonly PhaseKind[];
   /** Deliverables in plan order. */
   readonly tasks: readonly OrchestrationPlanTask[];
+  outcome?: OrchestrationOutcome;
+  /** @internal Deliverables already integrated by a successful merger. */
+  integratedTasks?: readonly string[];
 }
 
 /** An agent stream or lifecycle update published to dashboard subscribers. */
@@ -106,9 +141,15 @@ export type DashboardEvent =
         | "iteration_completed"
         | "run_completed"
         | "run_failed"
+        | "run_aborted"
+        | "run_diff_updated"
         | "jj_updated"
         | "plan_declared"
-        | "task_blocked";
+        | "task_blocked"
+        | "task_finished"
+        | "orchestration_started"
+        | "orchestration_finished"
+        | "orchestration_history_updated";
       /** Run that produced this update. */
       readonly runId: string;
       /** jj workspace active when the update was emitted. */
@@ -143,6 +184,12 @@ export interface DashboardRun {
   error?: string;
   /** Whether the review saw only part of the diff. */
   partial?: boolean;
+  /** @internal Data needed to reopen a failed deliverable phase. */
+  checkpoint?: {
+    readonly workspace?: JjWorkspace;
+    readonly baseRef?: string;
+    readonly feedback?: string;
+  };
   /** Orchestration identity, when this run is one phase of an orchestration. */
   meta?: RunMeta;
   /** Current lifecycle state of the run. */
@@ -157,6 +204,8 @@ export interface DashboardRun {
   readonly abortController: AbortController;
   /** Most recently observed jj changes. */
   latestChanges: JjChangeInfo[];
+  /** Metadata for the cumulative patch recorded for this run. */
+  recordedDiff?: RunDiffMetadata;
   /** Recent agent stream events for this run. */
   readonly events: AgentStreamEvent[];
 }
@@ -181,7 +230,10 @@ export interface SandcastleDashboard {
     meta: RunMeta,
   ) => LoggingOption;
   /** Attach a standalone (non-orchestration) run's agent stream to the dashboard. */
-  readonly createStandaloneBridge: (runId: string, label: string) => LoggingOption;
+  readonly createStandaloneBridge: (
+    runId: string,
+    label: string,
+  ) => LoggingOption;
   /** Declare the structural shape of an orchestration so the UI can render it. */
   readonly declarePlan: (plan: OrchestrationPlan) => void;
   /** Mark one plan task as blocked because a dependency failed. */
@@ -203,6 +255,8 @@ export interface SandcastleDashboard {
 
 /** Options for starting a local dashboard server. */
 export interface DashboardStartOptions {
+  /** Enable the local dsh dashboard bridge with this server-only token. */
+  readonly dshBridgeToken?: string;
   /** Port to listen on, or zero for an ephemeral port. */
   readonly port?: number;
   /** Host jj repository directory used for change inspection. */

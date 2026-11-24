@@ -17,12 +17,14 @@ import { execFile } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
 import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { hostGit } from "../hostGit.js";
 import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
 import { describeError, OrchestrateError } from "./config.js";
+import { reviewCheckFailure } from "./review-check.js";
 import { resolveEnv } from "../EnvResolver.js";
 
 /** The binary used for reviews and the preflight. Override with `PR_AGENT_BIN`. */
@@ -58,6 +60,7 @@ export interface PrAgentCoverage {
  * `{"review": {...}}` wrapper are accepted; `reviewPolicy` normalises either.
  */
 export interface PrAgentReport {
+  readonly review_skipped?: string;
   readonly review?: PrAgentReport;
   readonly key_issues_to_review?: readonly PrAgentFinding[];
   readonly keyIssues?: readonly PrAgentFinding[];
@@ -161,8 +164,7 @@ const normalizeReport = (input: PrAgentReport): NormalizedReport => {
         coverage.files_not_reviewed ?? report.files_not_reviewed,
       ),
       files_partially_reviewed: asLines(
-        coverage.files_partially_reviewed ??
-          report.files_partially_reviewed,
+        coverage.files_partially_reviewed ?? report.files_partially_reviewed,
       ),
       failed_chunks:
         asNumber(coverage.failed_chunks ?? report.failed_chunks) ?? 0,
@@ -225,6 +227,7 @@ export const reviewPolicy = (
 
   return {
     approved: !(
+      report.review_skipped !== undefined ||
       blockedByFindings ||
       blockedBySecurity ||
       blockedByPartial ||
@@ -261,7 +264,9 @@ export const formatReviewFeedback = (
       parts.push(`not reviewed: ${notReviewed.join(", ")}`);
     }
     if (normalized.coverage.failed_chunks > 0) {
-      parts.push(`${String(normalized.coverage.failed_chunks)} failed chunk(s)`);
+      parts.push(
+        `${String(normalized.coverage.failed_chunks)} failed chunk(s)`,
+      );
     }
     lines.push(`- Partial review: ${parts.join("; ")}`);
   }
@@ -319,6 +324,8 @@ export interface PrAgentReviewRequest {
 
 /** Everything the orchestration needs from one review attempt. */
 export interface PrAgentReviewResult {
+  /** Empty patch. No PR-Agent process was started. */
+  readonly skipped?: true;
   readonly report: PrAgentReport;
   readonly policy: ReviewPolicy;
   readonly feedback: string;
@@ -373,26 +380,34 @@ const resolvePrAgentEnv = (
 
 /** Build the host environment for PR-Agent, merging .sandcastle/.env and stripping
  *  any variable that could redirect PR-Agent to a repository config. */
-const prAgentEnv = (resolved: Record<string, string> = {}): NodeJS.ProcessEnv => {
+const prAgentEnv = (
+  resolved: Record<string, string> = {},
+): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env, ...resolved };
-  // Alias the OpenCode Go key onto the names PR-Agent (OPENAI__KEY) and
-  // litellm/doctor (OPENAI_API_KEY) expect.
-  if (env.OPENAI__KEY === undefined && env.OPENCODE_API_KEY !== undefined) {
-    env.OPENAI__KEY = env.OPENCODE_API_KEY;
+  // Use one credential for PR-Agent settings and LiteLLM's environment.
+  // A configured gateway key must not be replaced by the OpenCode fallback.
+  const credential =
+    resolved.OPENAI__KEY ||
+    resolved.OPENAI_API_KEY ||
+    env.OPENAI__KEY ||
+    env.OPENAI_API_KEY ||
+    env.OPENCODE_API_KEY;
+  if (credential !== undefined && credential !== "") {
+    env.OPENAI__KEY = credential;
+    env.OPENAI_API_KEY = credential;
   }
-  if (env.OPENAI_API_KEY === undefined && env.OPENCODE_API_KEY !== undefined) {
-    env.OPENAI_API_KEY = env.OPENCODE_API_KEY;
-  }
+  const goBase = "https://opencode.ai/inference/go/openai/v1";
+  const configuredBase =
+    env.OPENAI__API_BASE || env.OPENAI_BASE_URL || env.OPENAI_API_BASE;
   if (
-    env.OPENAI_API_KEY !== undefined &&
-    env.OPENAI__API_BASE === undefined
+    configuredBase === undefined &&
+    credential !== undefined &&
+    credential === env.OPENCODE_API_KEY
   ) {
-    env.OPENAI__API_BASE = "https://opencode.ai/inference/go/openai/v1";
+    env.OPENAI__API_BASE = goBase;
   }
-  if (
-    env.OPENAI_API_KEY !== undefined &&
-    env.CONFIG__MODEL === undefined
-  ) {
+  const usingGo = (env.OPENAI__API_BASE || configuredBase) === goBase;
+  if (usingGo && env.CONFIG__MODEL === undefined) {
     env.CONFIG__MODEL = "openai/deepseek-v4.1-flash";
   }
   // PR-Agent does not know this model's 1M-token window from LiteLLM metadata,
@@ -403,10 +418,7 @@ const prAgentEnv = (resolved: Record<string, string> = {}): NodeJS.ProcessEnv =>
   ) {
     env.CONFIG__CUSTOM_MODEL_MAX_TOKENS = "1000000";
   }
-  if (
-    env.OPENAI_API_KEY !== undefined &&
-    env.LITELLM__EXTRA_HEADERS === undefined
-  ) {
+  if (usingGo && env.LITELLM__EXTRA_HEADERS === undefined) {
     env.LITELLM__EXTRA_HEADERS = JSON.stringify({
       "x-opencode-session": "sandcastle",
     });
@@ -418,6 +430,26 @@ const prAgentEnv = (resolved: Record<string, string> = {}): NodeJS.ProcessEnv =>
   return env;
 };
 
+const redactPrAgentOutput = (
+  output: string,
+  env: NodeJS.ProcessEnv,
+): string => {
+  const clean = stripVTControlCharacters(output)
+    .replaceAll(/\bBearer\s+[^\s"'<>]+/giu, "Bearer <redacted>")
+    .replaceAll(/\b(?:thk_(?:live|test)_|sk-)[a-z0-9_.-]+/giu, "<redacted>");
+  const values = Object.entries(env).flatMap(([name, value]) =>
+    /key|token|secret|password|credential|authorization/iu.test(name) &&
+    value !== undefined &&
+    value.length >= 4
+      ? [value]
+      : [],
+  );
+  return values.reduce(
+    (text, value) => text.replaceAll(value, "<redacted>"),
+    clean,
+  );
+};
+
 const runProcess = (
   bin: string,
   args: readonly string[],
@@ -426,6 +458,7 @@ const runProcess = (
   env?: NodeJS.ProcessEnv,
 ): Promise<string> =>
   new Promise((done, fail) => {
+    const childEnv = env ?? prAgentEnv();
     execFile(
       bin,
       [...args],
@@ -435,20 +468,19 @@ const runProcess = (
         maxBuffer: 16 * 1024 * 1024,
         timeout: 10 * 60 * 1000,
         ...(signal === undefined ? {} : { signal }),
-        env: env ?? prAgentEnv(),
+        env: childEnv,
       },
       (error, stdout, stderr) => {
         if (error) {
           fail(
             new Error(
-              `${bin} ${args.join(" ")} failed: ${
-                stderr.trim() || stdout.trim() || describeError(error)
-              }`,
+              redactPrAgentOutput(stderr + "\n" + stdout, childEnv).trim() ||
+                `${bin} exited with ${String(error.code ?? error.signal ?? "an error")}.`,
             ),
           );
           return;
         }
-        done(stdout);
+        done(redactPrAgentOutput(stdout, childEnv));
       },
     );
   });
@@ -457,7 +489,7 @@ const runProcess = (
 const exportDiff = (
   request: PrAgentReviewRequest,
   patchPath: string,
-): Effect.Effect<void, OrchestrateError> =>
+): Effect.Effect<string, OrchestrateError> =>
   Effect.gen(function* () {
     const diff =
       request.vcs === "git"
@@ -492,6 +524,7 @@ const exportDiff = (
           message: `Could not write diff ${patchPath}: ${describeError(error)}`,
         }),
     });
+    return diff;
   });
 
 /** jj workspaces have no task branch checked out, so name the current rev. */
@@ -565,9 +598,38 @@ export const runPrAgentReview = (
           message: `Could not create review directory: ${describeError(error)}`,
         }),
     });
+    const diff = yield* exportDiff(request, paths.patchPath);
+    if (diff.trim() === "") {
+      const reason =
+        "No changes to review. The task branch has no patch against the orchestration base.";
+      const report = { review_skipped: reason } satisfies PrAgentReport;
+      yield* Effect.tryPromise({
+        try: () =>
+          Promise.all([
+            writeFile(paths.jsonPath, JSON.stringify(report), "utf8"),
+            writeFile(
+              paths.reportPath,
+              `# Review skipped\n\n${reason}\n`,
+              "utf8",
+            ),
+          ]),
+        catch: (error) =>
+          new OrchestrateError({
+            message: `Could not write skipped review report: ${describeError(error)}`,
+          }),
+      });
+      return {
+        skipped: true,
+        report,
+        policy: reviewPolicy(report),
+        feedback: reason,
+        paths,
+        patchPath: paths.patchPath,
+        reportPath: paths.reportPath,
+      } satisfies PrAgentReviewResult;
+    }
     const resolvedEnv = yield* resolvePrAgentEnv(request.cwd);
     const env = prAgentEnv(resolvedEnv);
-    yield* exportDiff(request, paths.patchPath);
     const configPath = yield* Effect.tryPromise({
       try: ensureHostConfig,
       catch: (error) =>
@@ -682,18 +744,18 @@ export const prAgentDoctor = (
     }
     const env = prAgentEnv(resolved);
     try {
-      const output = await runProcess(bin, ["doctor"], processCwd, undefined, env);
+      await runProcess(bin, ["doctor"], processCwd, undefined, env);
       return {
         available: true,
         bin,
-        output: output.trim().slice(0, 4000),
+        output: "PR-Agent model check passed.",
         checkedAt: new Date().toISOString(),
       };
     } catch (error) {
       return {
         available: false,
         bin,
-        output: describeError(error).slice(0, 4000),
+        output: reviewCheckFailure(describeError(error)),
         checkedAt: new Date().toISOString(),
       };
     }

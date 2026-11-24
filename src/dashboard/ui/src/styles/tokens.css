@@ -1,6 +1,9 @@
 :root {
   --radius: 10px;
   --font: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --hover: color-mix(in srgb, var(--fg) 8%, var(--bg-elev));
+  --selected: color-mix(in srgb, var(--accent) 20%, var(--bg-elev));
+  --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-elev));
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
@@ -8,10 +11,10 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #111418;
-  --bg-elev: #1a1f25;
+  --bg-elev: #1e242b;
   --fg: #edf1f5;
   --fg-muted: #a2adba;
-  --border: #303943;
+  --bg-strong: #303943;
   --accent: #73e2b4;
   --accent-fg: #111418;
   --success: #5cd6a0;
@@ -21,11 +24,11 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f3f5f7;
+  --bg: #eef1f4;
   --bg-elev: #ffffff;
   --fg: #202830;
   --fg-muted: #566575;
-  --border: #d9e0e7;
+  --bg-strong: #d9e0e7;
   --accent: #126b54;
   --accent-fg: #ffffff;
   --success: #246d51;

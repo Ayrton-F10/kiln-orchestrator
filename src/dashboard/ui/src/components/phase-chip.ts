@@ -19,9 +19,9 @@ const styles = `
     align-items: center;
     gap: 6px;
     max-width: 100%;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: 999px;
-    background: var(--bg-elev);
+    background: var(--bg-strong);
     color: var(--fg);
     font: inherit;
     font-size: 11px;
@@ -31,7 +31,9 @@ const styles = `
     white-space: nowrap;
   }
   .chip[aria-disabled="true"] { cursor: default; }
-  .chip:hover { border-color: var(--fg-muted); }
+  .chip:not(.active):not([aria-disabled="true"]):hover {
+    background: color-mix(in srgb, var(--fg) 8%, var(--bg-strong));
+  }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .dot {
     width: 8px;
@@ -58,18 +60,13 @@ const styles = `
     content: "";
     position: absolute;
     inset: -1px;
-    border-top: 2px solid var(--bg-elev);
+    background: linear-gradient(var(--bg) 2px, transparent 2px);
     transform: rotate(-45deg);
   }
-  /* Partial coverage is a shape on a completed chip. */
-  .partial { border-style: dashed; }
+  .partial .dot { background: linear-gradient(90deg, var(--success) 50%, var(--fg-muted) 50%); }
   .compact { padding: 5px; gap: 0; }
   .compact .name { display: none; }
-  /* Selection is a rail in the foreground colour, never a status colour. */
-  .active {
-    border-color: var(--fg);
-    box-shadow: inset 3px 0 0 var(--fg);
-  }
+  .chip.active { background: var(--selected); }
   .active .name { font-weight: 600; }
 `;
 

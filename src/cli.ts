@@ -6,6 +6,7 @@ import { execFile, execSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { styleText } from "node:util";
 
+import { readDashboardBridgeToken } from "./dashboard/dsh-bridge.js";
 import { Display } from "./Display.js";
 import { buildImage, removeImage } from "./DockerLifecycle.js";
 import {
@@ -223,7 +224,7 @@ const sandboxOption = Options.text("sandbox").pipe(
 
 const issueTrackerOption = Options.text("issue-tracker").pipe(
   Options.withDescription(
-    "Issue tracker to use (e.g. github-issues, beads, custom)",
+    "Issue tracker to use (e.g. github-issues, linear, beads, custom)",
   ),
   Options.optional,
 );
@@ -1369,14 +1370,21 @@ const dashboardCommand = Command.make(
     Effect.gen(function* () {
       const d = yield* Display;
       const cwd = process.cwd();
+      const dshBridgeTokenFile = process.env.KILN_DSH_TOKEN_FILE;
       const restoreSignalShutdown = suspendSignalShutdown();
       const dashboard = yield* Effect.tryPromise({
-        try: () =>
-          startDashboard({
+        try: async () => {
+          const dshBridgeToken =
+            dshBridgeTokenFile === undefined
+              ? undefined
+              : await readDashboardBridgeToken(dshBridgeTokenFile);
+          return startDashboard({
             cwd,
+            ...(dshBridgeToken ? { dshBridgeToken } : {}),
             ...(port._tag === "Some" ? { port: port.value } : {}),
             ...(vcs._tag === "Some" ? { vcs: vcs.value } : {}),
-          }),
+          });
+        },
         catch: (error) => error,
       }).pipe(
         Effect.catchAll((error) =>
