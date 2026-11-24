@@ -6,11 +6,13 @@ const styles = `
     color: var(--fg-muted);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 4px 10px;
+    padding: 6px 9px;
     cursor: pointer;
     font: inherit;
     font-size: 12px;
   }
+  button:hover { color: var(--fg); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;
 
 export class ThemeToggle extends HTMLElement {
@@ -19,7 +21,7 @@ export class ThemeToggle extends HTMLElement {
   constructor() {
     super();
     this.root = this.attachShadow({ mode: "open" });
-    this.root.innerHTML = `<style>${styles}</style><button type="button" aria-label="Toggle theme">🌗 Theme</button>`;
+    this.root.innerHTML = `<style>${styles}</style><button type="button" aria-label="Toggle theme">◐ Theme</button>`;
     this.root.querySelector("button")?.addEventListener("click", () => {
       this.dispatchEvent(
         new CustomEvent("theme-toggle", { bubbles: true, composed: true }),

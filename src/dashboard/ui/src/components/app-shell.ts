@@ -2,47 +2,55 @@ import { createDataSource, type DataSource } from "../data-source.js";
 import type { AppState, DashboardState } from "../types.js";
 import { defineOrchestrateForm } from "./orchestrate-form.js";
 import { defineRunDetail } from "./run-detail.js";
-import { defineRunList } from "./run-list.js";
+import { defineRunList, type RunList } from "./run-list.js";
 import { defineThemeToggle } from "./theme-toggle.js";
-import { defineWorkspaceTabs } from "./workspace-tabs.js";
+import { defineWorkspaceTabs, type WorkspaceTabs } from "./workspace-tabs.js";
 
 const styles = `
   * { box-sizing: border-box; }
   :host { display: block; }
-  .shell { padding: 16px 18px; }
-  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  header { border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+  .topbar, .shell { max-width: 1680px; margin-inline: auto; padding-inline: clamp(16px, 3vw, 44px); }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-height: 64px; padding-block: 12px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 19px; letter-spacing: -.04em; }
+  .mark { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: var(--accent-fg); }
+  .mark::before { content: ""; width: 9px; height: 10px; border: 2px solid currentColor; border-radius: 2px 2px 5px 5px; }
+  workspace-tabs { flex: 1 1 220px; min-width: 0; }
+  .actions { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
+  .connection { display: flex; gap: 6px; align-items: center; color: var(--fg-muted); font-size: 12px; white-space: nowrap; }
+  .connection::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .connection[data-status="live"]::before { background: var(--success); }
+  .shell { padding-block: 24px 40px; }
   .new-run-btn {
     background: var(--accent); color: var(--accent-fg); border: none;
-    border-radius: var(--radius); padding: 8px 16px; cursor: pointer; font: inherit; font-weight: 600; font-size: 13px;
+    border-radius: 8px; padding: 8px 12px; cursor: pointer; font: inherit; font-weight: 650; font-size: 13px;
   }
-  .banners { margin-bottom: 12px; }
-  .banner { padding: 10px 12px; border-radius: var(--radius); margin-bottom: 8px; font-size: 13px; }
-  .banner.error { background: rgba(255,107,107,.12); border: 1px solid var(--danger); color: var(--danger); }
-  .banner.warn { background: rgba(240,180,41,.12); border: 1px solid var(--warn); color: var(--warn); }
-  .banner.success { background: rgba(62,207,178,.12); border: 1px solid var(--accent); color: var(--accent); }
-  .columns { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; }
-  aside, .detail { overflow: auto; max-height: calc(100vh - 180px); min-width: 0; }
-  .detail { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 18px; }
-  .skeleton { background: linear-gradient(90deg, var(--bg-elev), var(--border), var(--bg-elev)); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 6px; height: 14px; margin: 8px 0; }
-  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-  .header-row { display: flex; justify-content: flex-end; padding-bottom: 10px; }
-  /* modal */
-  .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex;
-    align-items: center; justify-content: center; z-index: 2000; padding: 24px;
+  .new-run-btn:hover { filter: brightness(.92); }
+  .banners:empty { display: none; }
+  .banner { padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 13px; border: 1px solid; }
+  .error { color: var(--danger); }
+  .success { position: fixed; z-index: 1; right: 20px; bottom: 10px; background: var(--bg-elev); color: var(--accent); box-shadow: 0 8px 28px #0003; }
+  .banner button { margin-inline-start: 6px; color: inherit; background: transparent; border: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+  .columns { display: grid; grid-template-columns: minmax(280px, 350px) minmax(0, 1fr); gap: clamp(16px, 2vw, 28px); align-items: start; }
+  aside, run-detail { min-width: 0; }
+  @media (min-width: 851px) {
+    aside { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow: auto; scrollbar-width: thin; }
   }
-  .modal-backdrop.hidden { display: none; }
-  .modal {
-    background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 20px; max-width: 800px; width: 100%; max-height: 90vh; overflow: auto;
-  }
-  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-  .modal-header h2 { margin: 0; font-size: 16px; }
-  .modal-close { background: transparent; color: var(--fg-muted); border: none; font-size: 20px; cursor: pointer; padding: 0 4px; }
-  @media (max-width: 900px) {
+  @media (max-width: 850px) {
     .columns { grid-template-columns: 1fr; }
-    aside, .detail { max-height: none; }
+    aside { max-height: 45dvh; overflow: auto; }
   }
+  @media (max-width: 600px) {
+    workspace-tabs { flex-basis: 100%; order: 1; }
+    .connection { font-size: 11px; }
+    .actions { gap: 8px; }
+  }
+  dialog { color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; width: min(800px, calc(100% - 32px)); max-height: 90dvh; }
+  dialog::backdrop { background: rgba(0,0,0,.65); }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .modal-header h2 { margin: 0; font-size: 18px; }
+  .modal-close { background: transparent; color: var(--fg-muted); border: none; font-size: 22px; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;
 
 const escapeHtml = (value: string): string =>
@@ -64,6 +72,7 @@ export class AppShell extends HTMLElement {
     error: null,
   };
   private successBanner = "";
+  private successTimer: ReturnType<typeof setTimeout> | undefined;
   private activeWorkspace = "";
   private unsubscribe: (() => void) | null = null;
 
@@ -77,80 +86,49 @@ export class AppShell extends HTMLElement {
     this.source = createDataSource();
     this.root = this.attachShadow({ mode: "open" });
     this.root.innerHTML = `<style>${styles}</style>
-      <div class="header-row"><theme-toggle></theme-toggle></div>
-      <workspace-tabs></workspace-tabs>
-      <div class="toolbar">
-        <h2 style="margin:0;font-size:14px;text-transform:uppercase;letter-spacing:.1em;color:var(--fg-muted)">Runs</h2>
-        <button class="new-run-btn" id="new-run-btn">+ New orchestration</button>
-      </div>
-      <div class="banners" aria-live="polite"></div>
-      <div class="columns">
-        <aside><run-list></run-list></aside>
-        <div class="detail">
-          <run-detail></run-detail>
-        </div>
-      </div>
-      <div class="modal-backdrop hidden" id="modal">
-        <div class="modal">
-          <div class="modal-header">
-            <h2>New orchestration</h2>
-            <button class="modal-close" id="modal-close">&times;</button>
+      <header>
+        <div class="topbar">
+          <strong class="brand"><span class="mark" aria-hidden="true"></span>Kiln</strong>
+          <workspace-tabs></workspace-tabs>
+          <div class="actions">
+            <span id="connection" class="connection" role="status">Connecting…</span>
+            <theme-toggle></theme-toggle>
+            <button class="new-run-btn" id="new-run-btn" type="button">+ New orchestration</button>
           </div>
-          <orchestrate-form></orchestrate-form>
         </div>
-      </div>`;
-  }
+      </header>
+      <div class="shell">
+        <div class="banners" aria-live="polite"></div>
+        <div class="columns">
+          <aside aria-label="Run history"><run-list></run-list></aside>
+          <run-detail tabindex="-1"></run-detail>
+        </div>
+      </div>
+      <dialog id="modal" aria-labelledby="modal-title">
+        <div class="modal-header">
+          <h2 id="modal-title">New orchestration</h2>
+          <button class="modal-close" id="modal-close" type="button" aria-label="Close">&times;</button>
+        </div>
+        <orchestrate-form></orchestrate-form>
+      </dialog>`;
 
-  connectedCallback(): void {
-    this.initTheme();
-    const tabs = this.root.querySelector<HTMLElement>("workspace-tabs") as
-      | (HTMLElement & {
-          loadWorkspaces(): Promise<void>;
-          activeWorkspace: string;
-        })
-      | null;
-    if (tabs !== null) {
-      tabs.addEventListener("workspace-change", (event) => {
-        const cwd = (event as CustomEvent<{ cwd: string }>).detail.cwd;
-        if (cwd !== this.activeWorkspace) {
-          this.switchWorkspace(cwd);
-        }
-      });
-      void tabs.loadWorkspaces().then(() => {
-        this.activeWorkspace = tabs.activeWorkspace;
-        this.source = createDataSource(this.activeWorkspace);
-        this.subscribeSource();
-        void this.source
-          .getState()
-          .then((s) => this.onState(s))
-          .catch((e) => {
-            this.state.loading = false;
-            this.state.error = String(e);
-            this.renderBanners();
-          });
-      });
-    } else {
-      this.activeWorkspace = "";
-      this.source = createDataSource("");
-      this.subscribeSource();
-      void this.source
-        .getState()
-        .then((s) => this.onState(s))
-        .catch((e) => {
-          this.state.loading = false;
-          this.state.error = String(e);
-          this.renderBanners();
-        });
-    }
-
+    this.root.addEventListener("workspace-change", (event) => {
+      const { cwd } = (event as CustomEvent<{ cwd: string }>).detail;
+      if (cwd !== this.activeWorkspace) this.switchWorkspace(cwd);
+    });
     this.root.addEventListener("select-run", (event) => {
-      const detail = (event as CustomEvent<{ runId: string }>).detail;
-      this.state.selectedRunId = detail.runId;
+      const { runId } = (event as CustomEvent<{ runId: string }>).detail;
+      this.state.selectedRunId = runId;
       this.render();
+      if (window.matchMedia?.("(max-width: 850px)").matches) {
+        const detail = this.root.querySelector<HTMLElement>("run-detail");
+        detail?.focus({ preventScroll: true });
+        detail?.scrollIntoView({ block: "start" });
+      }
     });
     this.root.addEventListener("abort-run", (event) => {
-      const detail = (event as CustomEvent<{ runId: string }>).detail;
-      void this.source.abort(detail.runId);
+      const { runId } = (event as CustomEvent<{ runId: string }>).detail;
+      void this.source.abort(runId);
     });
     this.root.addEventListener("theme-toggle", () => {
       this.state.theme = this.state.theme === "dark" ? "light" : "dark";
@@ -161,68 +139,86 @@ export class AppShell extends HTMLElement {
         // Persistence is best-effort.
       }
     });
+    const modal = this.root.querySelector<HTMLDialogElement>("#modal");
     this.root.addEventListener("orchestrate-submitted", () => {
-      this.successBanner = "Orchestration started — see Runs list.";
-      this.closeModal();
+      this.successBanner = "Orchestration started.";
+      clearTimeout(this.successTimer);
+      this.successTimer = setTimeout(() => {
+        this.successBanner = "";
+        this.renderBanners();
+      }, 5000);
+      modal?.close();
       this.renderBanners();
     });
+    this.root
+      .querySelector("#new-run-btn")
+      ?.addEventListener("click", () => modal?.showModal());
+    this.root
+      .querySelector("#modal-close")
+      ?.addEventListener("click", () => modal?.close());
+    this.root.querySelector(".banners")?.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).hasAttribute("data-retry")) {
+        this.loadState();
+      }
+    });
+  }
 
-    this.root.querySelector("#new-run-btn")?.addEventListener("click", () => {
-      this.openModal();
-    });
-    this.root.querySelector("#modal-close")?.addEventListener("click", () => {
-      this.closeModal();
-    });
-    this.root.querySelector("#modal")?.addEventListener("click", (e) => {
-      if (e.target === this.root.querySelector("#modal")) {
-        this.closeModal();
+  connectedCallback(): void {
+    this.initTheme();
+    this.render();
+    const tabs = this.root.querySelector<WorkspaceTabs>("workspace-tabs");
+    void tabs?.loadWorkspaces().then(() => {
+      if (this.isConnected && this.unsubscribe === null) {
+        this.switchWorkspace(tabs.activeWorkspace);
       }
     });
   }
 
   disconnectedCallback(): void {
+    clearTimeout(this.successTimer);
     this.unsubscribe?.();
     this.unsubscribe = null;
-  }
-
-  private openModal(): void {
-    this.root.querySelector("#modal")?.classList.remove("hidden");
-  }
-
-  private closeModal(): void {
-    this.root.querySelector("#modal")?.classList.add("hidden");
   }
 
   private switchWorkspace(cwd: string): void {
     this.unsubscribe?.();
-    this.unsubscribe = null;
     this.activeWorkspace = cwd;
     this.state.runs = [];
     this.state.plans = [];
     this.state.selectedRunId = null;
     this.state.loading = true;
     this.state.error = null;
-    this.source = createDataSource(cwd);
-    this.subscribeSource();
-    void this.source
-      .getState()
-      .then((s) => this.onState(s))
-      .catch((e) => {
-        this.state.loading = false;
-        this.state.error = String(e);
-        this.renderBanners();
-      });
-  }
-
-  private subscribeSource(): void {
-    this.unsubscribe = this.source.subscribe({
-      onState: (state) => this.onState(state),
+    this.successBanner = "";
+    const source = createDataSource(cwd);
+    this.source = source;
+    this.render();
+    this.unsubscribe = source.subscribe({
+      onState: (state) => {
+        if (this.isConnected && this.source === source) this.onState(state);
+      },
       onStatus: (status) => {
+        if (!this.isConnected || this.source !== source) return;
         this.state.connectionStatus = status;
         this.renderHeader();
         this.renderBanners();
       },
     });
+    this.loadState();
+  }
+
+  private loadState(): void {
+    const source = this.source;
+    void source
+      .getState()
+      .then((state) => {
+        if (this.isConnected && this.source === source) this.onState(state);
+      })
+      .catch((error: unknown) => {
+        if (!this.isConnected || this.source !== source) return;
+        this.state.loading = false;
+        this.state.error = String(error);
+        this.render();
+      });
   }
 
   private initTheme(): void {
@@ -250,15 +246,18 @@ export class AppShell extends HTMLElement {
       this.state.selectedRunId === null ||
       !state.runs.some((run) => run.runId === this.state.selectedRunId)
     ) {
-      this.state.selectedRunId = state.runs[0]?.runId ?? null;
+      const latest = state.runs.reduce<AppState["runs"][number] | null>(
+        (current, run) =>
+          current === null || run.startedAt > current.startedAt ? run : current,
+        null,
+      );
+      this.state.selectedRunId = latest?.runId ?? null;
     }
-    const repo = document.querySelector<HTMLElement>("#repo");
-    if (repo !== null) repo.textContent = state.cwd ?? this.activeWorkspace;
     this.render();
   }
 
   private renderHeader(): void {
-    const connection = document.querySelector<HTMLElement>("#connection");
+    const connection = this.root.querySelector<HTMLElement>("#connection");
     if (connection === null) return;
     const labels: Record<AppState["connectionStatus"], string> = {
       connecting: "Connecting…",
@@ -267,8 +266,7 @@ export class AppShell extends HTMLElement {
       error: "Offline",
     };
     connection.textContent = labels[this.state.connectionStatus];
-    connection.style.color =
-      this.state.connectionStatus === "live" ? "var(--success)" : "var(--warn)";
+    connection.dataset.status = this.state.connectionStatus;
   }
 
   private renderBanners(): void {
@@ -277,15 +275,7 @@ export class AppShell extends HTMLElement {
     const parts: string[] = [];
     if (this.state.error !== null) {
       parts.push(
-        `<div class="banner error">Failed to load runs: ${escapeHtml(this.state.error)}. <a href="#" data-retry>Retry</a></div>`,
-      );
-    }
-    if (
-      this.state.connectionStatus === "reconnecting" ||
-      this.state.connectionStatus === "error"
-    ) {
-      parts.push(
-        '<div class="banner warn">Reconnecting to live updates…</div>',
+        `<div class="banner error">Failed to load runs. ${escapeHtml(this.state.error)} <button type="button" data-retry>Retry</button></div>`,
       );
     }
     if (this.successBanner !== "") {
@@ -293,27 +283,18 @@ export class AppShell extends HTMLElement {
         `<div class="banner success">${escapeHtml(this.successBanner)}</div>`,
       );
     }
-    if (this.state.loading) {
-      parts.push(
-        '<div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div>',
-      );
-    }
     banners.innerHTML = parts.join("");
   }
 
   private render(): void {
-    const list = this.root.querySelector<
-      HTMLElement & {
-        runs: AppState["runs"];
-        plans: AppState["plans"];
-        selectedRunId: string | null;
-      }
-    >("run-list");
-    if (list !== null) {
-      list.runs = this.state.runs;
-      list.plans = this.state.plans;
-      list.selectedRunId = this.state.selectedRunId;
-    }
+    this.root
+      .querySelector<RunList>("run-list")
+      ?.update(
+        this.state.runs,
+        this.state.plans,
+        this.state.selectedRunId,
+        this.state.loading,
+      );
     const detail = this.root.querySelector<
       HTMLElement & {
         run: AppState["runs"][number] | null;
@@ -324,8 +305,8 @@ export class AppShell extends HTMLElement {
       (run) => run.runId === this.state.selectedRunId,
     );
     if (detail !== null) {
-      detail.run = selected ?? null;
       detail.cwd = this.activeWorkspace;
+      detail.run = selected ?? null;
     }
     const form = this.root.querySelector<HTMLElement & { cwd: string }>(
       "orchestrate-form",

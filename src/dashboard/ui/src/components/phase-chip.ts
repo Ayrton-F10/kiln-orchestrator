@@ -32,6 +32,7 @@ const styles = `
   }
   .chip[aria-disabled="true"] { cursor: default; }
   .chip:hover { border-color: var(--fg-muted); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .dot {
     width: 8px;
     height: 8px;
@@ -129,6 +130,8 @@ export class PhaseChip extends HTMLElement {
     const description = `${label}, ${status}${partial ? ", partial coverage" : ""}`;
     chip.setAttribute("aria-label", description);
     chip.title = description;
+    chip.toggleAttribute("aria-current", active);
+    if (active) chip.setAttribute("aria-current", "true");
     if (runId === null || runId === "") {
       chip.setAttribute("aria-disabled", "true");
     } else {

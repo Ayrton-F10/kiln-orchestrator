@@ -72,6 +72,7 @@ export interface StreamEvent {
   readonly message?: string;
   readonly name?: string;
   readonly formattedArgs?: string;
+  readonly line?: string;
 }
 
 /** Mirrors the backend DashboardRun (dates serialized as ISO strings). */

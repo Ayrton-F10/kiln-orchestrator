@@ -1,3 +1,4 @@
+import { formatDuration, formatRunDate } from "../format-run-time.js";
 import type { OrchestrationGroupModel, PhaseChipModel } from "../group-runs.js";
 import type { RunStatus } from "../types.js";
 import { definePhaseChip } from "./phase-chip.js";
@@ -10,8 +11,9 @@ const styles = `
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-elev);
-    overflow: hidden;
   }
+  .orch.active { border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .parent {
     width: 100%;
     display: flex;
@@ -26,13 +28,12 @@ const styles = `
     cursor: pointer;
   }
   .parent:hover, .task-row:hover { background: rgba(127, 127, 127, .08); }
+  .identity { flex: 1; min-width: 0; display: grid; gap: 3px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 2px 8px; }
   .name {
-    flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
+    overflow-wrap: anywhere;
+    font-weight: 650;
   }
   .count, .elapsed, .wave, .index {
     color: var(--fg-muted);
@@ -46,6 +47,7 @@ const styles = `
   .task { min-width: 0; }
   .task + .task { border-top: 1px solid var(--border); }
   .task-row {
+    border-radius: 0 0 9px 9px;
     width: 100%;
     display: flex;
     align-items: center;
@@ -61,9 +63,7 @@ const styles = `
   .task-title {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-size: 13px;
   }
   .blocked-badge {
@@ -96,16 +96,6 @@ const styles = `
   .dot.failed { background: var(--danger); }
   .dot.aborted { background: var(--warn); }
 `;
-
-const elapsed = (start: string, end?: string): string => {
-  const endMs = end === undefined ? Date.now() : new Date(end).getTime();
-  const seconds = Math.max(
-    0,
-    Math.floor((endMs - new Date(start).getTime()) / 1000),
-  );
-  const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, "0")}m ${String(seconds % 60).padStart(2, "0")}s`;
-};
 
 const span = (className: string, text: string): HTMLSpanElement => {
   const element = document.createElement("span");
@@ -151,8 +141,20 @@ export class OrchestrationCard extends HTMLElement {
   }
 
   set selectedRunId(value: string | null) {
+    if (this._selectedRunId === value) return;
     this._selectedRunId = value;
-    this.render();
+    this.root
+      .querySelector(".orch")
+      ?.classList.toggle(
+        "active",
+        value !== null && this._group?.runIds.includes(value) === true,
+      );
+    for (const chip of this.root.querySelectorAll("phase-chip")) {
+      chip.toggleAttribute(
+        "active",
+        value !== null && chip.getAttribute("run-id") === value,
+      );
+    }
   }
 
   private signature(): string {
@@ -166,12 +168,15 @@ export class OrchestrationCard extends HTMLElement {
       group.status,
       group.startedAt,
       group.finishedAt ?? "",
-      this._selectedRunId ?? "",
       this.collapsed ? "collapsed" : "open",
       this.openTaskKey ?? "",
       ...group.globalChips.map(chip),
       ...group.tasks.flatMap((task) => [
         task.key,
+        task.title,
+        task.body,
+        String(task.index),
+        String(task.wave),
         task.status,
         task.blocked ? "blocked" : "",
         ...task.chips.map(chip),
@@ -210,7 +215,10 @@ export class OrchestrationCard extends HTMLElement {
       return;
     }
 
-    const article = element("article", "orch");
+    const active =
+      this._selectedRunId !== null &&
+      group.runIds.includes(this._selectedRunId);
+    const article = element("article", active ? "orch active" : "orch");
     const parent = element<HTMLButtonElement>("button", "parent");
     parent.type = "button";
     parent.setAttribute("aria-expanded", String(!this.collapsed));
@@ -218,17 +226,29 @@ export class OrchestrationCard extends HTMLElement {
       "aria-label",
       `${group.name}, ${group.status}, ${String(group.tasks.length)} deliverables`,
     );
+    const identity = element("span", "identity");
+    const date = formatRunDate(group.startedAt);
+    const facts = element("span", "facts");
+    facts.append(
+      span("count", group.status[0].toUpperCase() + group.status.slice(1)),
+      span("count", date),
+    );
+    if (group.finishedAt !== undefined) {
+      facts.append(
+        span("elapsed", formatDuration(group.startedAt, group.finishedAt)),
+      );
+    }
+    identity.append(span("name", group.name), facts);
     parent.append(
       dot(group.status),
-      span("name", group.name),
-      span("count", `${String(group.tasks.length)} deliverables`),
-      span("elapsed", elapsed(group.startedAt, group.finishedAt)),
+      identity,
       span("chevron", this.collapsed ? "›" : "⌄"),
     );
     parent.addEventListener("click", () => {
       this.collapsed = !this.collapsed;
       this.lastSignature = "";
       this.render();
+      this.root.querySelector<HTMLButtonElement>(".parent")?.focus();
     });
     article.append(parent);
 
@@ -250,6 +270,7 @@ export class OrchestrationCard extends HTMLElement {
       const bodyId = this.taskBodyId(task.key);
       const toggle = element<HTMLButtonElement>("button", "task-row");
       toggle.type = "button";
+      toggle.id = `toggle-${bodyId}`;
       toggle.setAttribute("aria-expanded", String(open));
       toggle.setAttribute("aria-controls", bodyId);
       toggle.append(span("index", `${String(task.index)}.`));
@@ -263,6 +284,7 @@ export class OrchestrationCard extends HTMLElement {
         this.openTaskKey = open ? null : task.key;
         this.lastSignature = "";
         this.render();
+        this.root.getElementById(`toggle-${bodyId}`)?.focus();
       });
       row.append(toggle);
 

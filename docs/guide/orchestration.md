@@ -26,7 +26,7 @@ Once every deliverable that can proceed is done, the merger agent integrates the
 
 ## Watching it run
 
-`kiln orchestrate` keeps a local dashboard open. The left pane shows one row per orchestration, a chip for every phase and a row per deliverable, so you can see what is running, what failed and what is still queued. Full transcripts are written to [run logs](./glossary.md#run-log).
+The dashboard shows each orchestration in Run history. Search by title or filter by status, then select a phase to see when it started, how long it ran, and its activity. Use the activity filter to inspect tool calls or raw output. Review reports open with their associated review phase. Full transcripts are written to [run logs](./glossary.md#run-log).
 
 Flags win over settings written by [init](./glossary.md#init) to the [config directory](./glossary.md#config-directory).
 

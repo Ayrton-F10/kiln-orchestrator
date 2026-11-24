@@ -6,10 +6,20 @@ import { defineRunCard } from "./run-card.js";
 
 const styles = `
   * { box-sizing: border-box; }
-  :host { display: block; min-width: 0; overflow: hidden; }
-  .heading { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--fg-muted); margin: 0 0 10px; }
+  :host { display: block; min-width: 0; }
+  .heading { font-size: 19px; letter-spacing: -.025em; margin: 0; }
+  .header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-block: 1px 12px; }
+  .count, .empty { color: var(--fg-muted); font-size: 12px; }
+  .filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 14px; }
+  input, select {
+    width: 100%; min-width: 0; color: var(--fg); background: var(--bg-elev);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 12px;
+  }
+  input::placeholder { color: var(--fg-muted); }
   .list { display: grid; gap: 8px; min-width: 0; }
-  .empty { color: var(--fg-muted); font-size: 12px; padding: 12px 0; }
+  .empty { margin: 0; padding: 16px; border: 1px dashed var(--border); border-radius: var(--radius); }
+  .empty[hidden] { display: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;
 
 type ListItem =
@@ -35,6 +45,8 @@ export class RunList extends HTMLElement {
   private _runs: DashboardRun[] = [];
   private _plans: OrchestrationPlan[] = [];
   private selectedId: string | null = null;
+  private loading = true;
+  private grouped = groupRuns([], []);
 
   constructor() {
     super();
@@ -42,63 +54,110 @@ export class RunList extends HTMLElement {
     defineRunCard();
     this.root = this.attachShadow({ mode: "open" });
     this.root.innerHTML = `<style>${styles}</style>
-      <h2 class="heading">Runs</h2>
-      <div class="list" aria-live="polite"></div>`;
+      <div class="header"><h2 class="heading">Run history</h2><span class="count"></span></div>
+      <div class="filters">
+        <input type="search" aria-label="Search run history" placeholder="Search runs…">
+        <select aria-label="Filter by status">
+          <option value="">All statuses</option>
+          <option value="running">Running</option>
+          <option value="queued">Queued</option>
+          <option value="completed">Completed</option>
+          <option value="failed">Failed</option>
+          <option value="aborted">Aborted</option>
+        </select>
+      </div>
+      <p class="empty" role="status"></p>
+      <div class="list"></div>`;
+    this.root
+      .querySelector("input")
+      ?.addEventListener("input", () => this.render());
+    this.root
+      .querySelector("select")
+      ?.addEventListener("change", () => this.render());
   }
 
-  get runs(): DashboardRun[] {
-    return this._runs;
-  }
-
-  set runs(value: DashboardRun[]) {
-    this._runs = value;
-    this.render();
-  }
-
-  get plans(): OrchestrationPlan[] {
-    return this._plans;
-  }
-
-  set plans(value: OrchestrationPlan[]) {
-    this._plans = value;
-    this.render();
-  }
-
-  get selectedRunId(): string | null {
-    return this.selectedId;
-  }
-
-  set selectedRunId(value: string | null) {
-    this.selectedId = value;
+  update(
+    runs: DashboardRun[],
+    plans: OrchestrationPlan[],
+    selectedId: string | null,
+    loading: boolean,
+  ): void {
+    if (this._runs !== runs || this._plans !== plans) {
+      this.grouped = groupRuns(runs, plans);
+      this._runs = runs;
+      this._plans = plans;
+    }
+    this.selectedId = selectedId;
+    this.loading = loading;
     this.render();
   }
 
   private render(): void {
-    const list = this.root.querySelector<HTMLElement>(".list");
-    if (list === null) return;
-    if (this._runs.length === 0 && this._plans.length === 0) {
-      list.replaceChildren(
-        Object.assign(document.createElement("div"), {
-          className: "empty",
-          textContent: "No runs yet — start one to see progress.",
-        }),
-      );
-      return;
-    }
-
-    const grouped = groupRuns(this._runs, this._plans);
+    const list = this.root.querySelector<HTMLElement>(".list")!;
+    const count = this.root.querySelector<HTMLElement>(".count")!;
+    const empty = this.root.querySelector<HTMLElement>(".empty")!;
+    const query = this.root
+      .querySelector<HTMLInputElement>("input")!
+      .value.trim()
+      .toLowerCase();
+    const status = this.root.querySelector<HTMLSelectElement>("select")!.value;
+    const { orchestrations, standalone } = this.grouped;
+    const matches = (
+      runStatus: string,
+      ...fields: (string | undefined)[]
+    ): boolean =>
+      (status === "" || status === runStatus) &&
+      (query === "" ||
+        fields.some((field) => field?.toLowerCase().includes(query)));
     const items: ListItem[] = [
-      ...grouped.orchestrations.map(
-        (group): ListItem => ({
-          key: `orchestration:${group.orchestrationId}`,
-          kind: "orchestration",
-          group,
-        }),
-      ),
-      ...grouped.standalone.map(
-        (run): ListItem => ({ key: `run:${run.runId}`, kind: "run", run }),
-      ),
+      ...orchestrations
+        .filter((group) =>
+          matches(
+            group.status,
+            group.name,
+            ...group.tasks.flatMap((task) => [task.title, task.key]),
+          ),
+        )
+        .map(
+          (group): ListItem => ({
+            key: `orchestration:${group.orchestrationId}`,
+            kind: "orchestration",
+            group,
+          }),
+        ),
+      ...standalone
+        .filter((run) =>
+          matches(
+            run.status,
+            run.label,
+            run.issue?.title,
+            run.issueRef,
+            run.workspaceName,
+          ),
+        )
+        .map(
+          (run): ListItem => ({ key: `run:${run.runId}`, kind: "run", run }),
+        ),
     ];
+    items.sort((left, right) => {
+      const start = (item: ListItem): string =>
+        item.kind === "orchestration"
+          ? item.group.startedAt
+          : item.run.startedAt;
+      return start(right).localeCompare(start(left));
+    });
+    const total = orchestrations.length + standalone.length;
+    count.textContent = this.loading
+      ? ""
+      : items.length === total
+        ? String(total)
+        : `${items.length} of ${total}`;
+    empty.hidden = items.length > 0;
+    empty.textContent = this.loading
+      ? "Loading runs…"
+      : total === 0
+        ? "No runs yet. Start an orchestration to see it here."
+        : "No runs match these filters.";
 
     // Reuse elements by key so an accordion stays open across live updates.
     const existing = new Map<string, HTMLElement>();
@@ -107,7 +166,7 @@ export class RunList extends HTMLElement {
       if (key !== null) existing.set(key, child);
     }
 
-    const next: HTMLElement[] = [];
+    let position = 0;
     for (const item of items) {
       let entry = existing.get(item.key);
       if (entry === undefined) {
@@ -126,9 +185,11 @@ export class RunList extends HTMLElement {
         card.run = item.run;
         card.active = item.run.runId === this.selectedId;
       }
-      next.push(entry);
+      const current = list.children[position] ?? null;
+      if (current !== entry) list.insertBefore(entry, current);
+      position++;
     }
-    list.replaceChildren(...next);
+    for (const entry of existing.values()) entry.remove();
   }
 }
 
