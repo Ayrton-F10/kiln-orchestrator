@@ -68,6 +68,7 @@ export interface OrchestrationTaskOutcome {
     | "skipped"
     | "not reviewed";
   readonly noChanges?: boolean;
+  readonly reviewedRevision?: string;
   readonly detail?: string;
 }
 

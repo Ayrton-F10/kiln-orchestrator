@@ -26,6 +26,14 @@ const gitRepo = (): string => {
   return dir;
 };
 
+const orchestrationRepo = (vcs: "git" | "jj"): string => {
+  const root = gitRepo();
+  if (vcs === "jj") {
+    execFileSync("jj", ["git", "init", "--colocate"], { cwd: root });
+  }
+  return root;
+};
+
 const readResponse = async (
   outgoing: ReturnType<typeof request>,
 ): Promise<IncomingMessage> => {
@@ -640,11 +648,151 @@ process.exit(1);
     15_000,
   );
 
-  const retryVcs = (process.env.PATH ?? "")
+  const hasJj = (process.env.PATH ?? "")
     .split(delimiter)
-    .some((dir) => existsSync(join(dir, "jj")))
-    ? (["git", "jj"] as const)
-    : (["git"] as const);
+    .some((dir) => existsSync(join(dir, "jj")));
+  const retryVcs = hasJj ? (["git", "jj"] as const) : (["git"] as const);
+
+  const skipDirectJj = process.platform === "win32" || !hasJj;
+
+  it.skipIf(skipDirectJj)(
+    "executes one declared Jujutsu deliverable, reviews its exact patch and retains it by bookmark",
+    async () => {
+      const root = gitRepo();
+      const bin = mkdtempSync(join(tmpdir(), "dashboard-direct-bin-"));
+      dirs.push(root, bin);
+      const jj = (...args: string[]) =>
+        execFileSync("jj", args, { cwd: root, encoding: "utf8" }).trim();
+      jj("git", "init", "--colocate");
+      mkdirSync(join(root, ".sandcastle"));
+      writeFileSync(join(root, ".git", "info", "exclude"), "/.sandcastle/\n");
+      writeFileSync(
+        join(root, ".sandcastle", "config.json"),
+        JSON.stringify({
+          agent: "opencode",
+          sandboxProvider: "no-sandbox",
+          reviewAgent: "pr-agent",
+        }),
+      );
+      writeFileSync(
+        join(bin, "opencode"),
+        `#!/bin/sh
+for arg do prompt="$arg"; done
+case "$prompt" in *'Key: direct-fixture'*) ;; *) exit 21 ;; esac
+printf 'reviewed content\n' > result.txt
+printf '%s\n' '{"type":"text","part":{"type":"text","text":"<promise>COMPLETE</promise>"}}'
+`,
+        { mode: 0o755 },
+      );
+      const reviewer = join(bin, "pr-agent");
+      writeFileSync(
+        reviewer,
+        `#!/bin/sh
+[ "$1" != doctor ] || exit 0
+[ "$1" = --diff-file ] || exit 22
+grep -q '^diff --git a/result.txt b/result.txt$' "$2" || exit 23
+[ "$5" = --json-output ] || exit 24
+printf '%s\n' '{"review":{"key_issues_to_review":[],"security_concerns":"No"}}' > "$6"
+`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
+      vi.stubEnv("PR_AGENT_BIN", reviewer);
+      const dashboard = await startDashboard({ cwd: root, vcs: "jj" });
+      try {
+        const endpoint = new URL("/api/orchestrate", dashboard.url);
+        const task = {
+          key: "direct-fixture",
+          title: "Direct fixture",
+          body: "Create result.txt with one line.",
+          acceptance: ["result.txt contains reviewed content"],
+        };
+        await expect(
+          postJson(endpoint, { task, prompt: "ambiguous" }),
+        ).resolves.toMatchObject({ status: 400 });
+        await expect(
+          postJson(endpoint, { task: { ...task, acceptance: [] } }),
+        ).resolves.toMatchObject({ status: 400 });
+        await expect(
+          postJson(endpoint, {
+            task,
+            bookmark: "work/direct-fixture",
+            maxIterations: 1,
+          }),
+        ).resolves.toMatchObject({ status: 202 });
+        await expect
+          .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
+            timeout: 10_000,
+          })
+          .toBe("completed");
+        const [plan] = dashboard.plans.values();
+        expect(plan?.globalPhases).toStrictEqual(["merger"]);
+        expect(plan?.tasks[0]?.outcome?.review).toBe("approved");
+        expect(
+          [...dashboard.runs.values()].map((run) => run.meta?.phase),
+        ).toStrictEqual(["implementer", "reviewer", "merger"]);
+        expect(readFileSync(join(root, "result.txt"), "utf8")).toBe(
+          "reviewed content\n",
+        );
+        expect(
+          jj(
+            "diff",
+            "--name-only",
+            "--from",
+            "work/direct-fixture",
+            "--to",
+            "@",
+          ),
+        ).toBe("");
+        expect(
+          jj(
+            "log",
+            "-r",
+            "work/direct-fixture",
+            "--no-graph",
+            "-T",
+            "commit_id",
+          ),
+        ).toBe(plan?.tasks[0]?.outcome?.reviewedRevision);
+      } finally {
+        await dashboard.close();
+        vi.unstubAllEnvs();
+      }
+    },
+    15_000,
+  );
+
+  it.each(retryVcs)(
+    "rejects source changes at dashboard launch with %s",
+    async (vcs) => {
+      const root = orchestrationRepo(vcs);
+      dirs.push(root);
+      mkdirSync(join(root, ".sandcastle"));
+      writeFileSync(
+        join(root, ".sandcastle", "config.json"),
+        JSON.stringify({ reviewAgent: "builtin" }),
+      );
+      writeFileSync(join(root, "dirty.txt"), "uncommitted source");
+      const dashboard = await startDashboard({ cwd: root, vcs });
+      try {
+        await expect(
+          postJson(new URL("/api/orchestrate", dashboard.url), {
+            prompt: "Leave the source change alone.",
+            vcs,
+          }),
+        ).resolves.toMatchObject({ status: 202 });
+        await expect
+          .poll(() => [...dashboard.runs.values()][0]?.error)
+          .toMatch(/uncommitted changes/u);
+        expect(dashboard.plans.size).toBe(0);
+        expect(readFileSync(join(root, "dirty.txt"), "utf8")).toBe(
+          "uncommitted source",
+        );
+      } finally {
+        await dashboard.close();
+      }
+    },
+  );
 
   it.skipIf(process.platform === "win32").each(retryVcs)(
     "resumes a persisted planner failure and then reruns only the failed reviewer with %s",

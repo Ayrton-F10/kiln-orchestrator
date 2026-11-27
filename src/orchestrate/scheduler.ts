@@ -15,6 +15,27 @@ export const planSchema = z.object({
   ),
 });
 
+/** A complete, single deliverable supplied directly by the caller. */
+export const directTaskSchema = z.strictObject({
+  key: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+  title: z.string().trim().min(1),
+  body: z.string().trim().min(1),
+  acceptance: z.array(z.string().trim().min(1)).min(1),
+});
+
+export const encodeDirectTask = (
+  task: z.infer<typeof directTaskSchema>,
+): string => JSON.stringify(task);
+
+export const parseDirectTaskDocument = (document: string): OrchestrateTask => {
+  const task = directTaskSchema.parse(JSON.parse(document));
+  return {
+    ...task,
+    branch: `sandcastle/task-${task.key}`,
+    dependsOn: [],
+  };
+};
+
 /**
  * Validate the planner's output and its dependency graph: unique keys, known
  * dependencies and no cycles. `Output.object` has already checked the shape;

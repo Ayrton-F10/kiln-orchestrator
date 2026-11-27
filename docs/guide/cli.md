@@ -33,7 +33,9 @@ Plans one [task](./glossary.md#task) document into parallel deliverables, gives 
 
 | Option             | Required | Default                       | Description                                                         |
 | ------------------ | -------- | ----------------------------- | ------------------------------------------------------------------- |
-| `task-file.md`     | Yes      | —                             | Markdown document describing the work to orchestrate                |
+| `task-file`        | Yes      | —                             | Markdown task document, or a JSON deliverable with `--direct`       |
+| `--direct`         | No       | `false`                       | Read one complete JSON deliverable and skip the planner             |
+| `--bookmark`       | No       | —                             | Bookmark for the integrated revision of one approved Jujutsu task   |
 | `--agents`         | No       | `4`                           | Maximum number of concurrent [agents](./glossary.md#agent)          |
 | `--agent`          | No       | `opencode`                    | [Agent](./glossary.md#agent) to use for every phase                 |
 | `--model`          | No       | Agent's default model         | Model id for the chosen agent                                       |

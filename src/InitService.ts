@@ -17,6 +17,12 @@ import type { Vcs } from "./vcs.js";
 const GITIGNORE = `.env
 logs/
 worktrees/
+workspaces/
+reviews/
+dashboard-state.json
+dashboard-ids/
+orchestrate-*.md
+orchestrate-*.json
 `;
 
 /**

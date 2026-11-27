@@ -25,6 +25,8 @@ import type {
   OrchestrateTaskResult,
   ReviewAgent,
 } from "./orchestrate/index.js";
+import { parseDirectTaskDocument } from "./orchestrate/scheduler.js";
+import { integrateReviewedJjTask, readJjRevision } from "./orchestrate/jj.js";
 import { createSandbox } from "./createSandbox.js";
 import { Display } from "./Display.js";
 import { Output } from "./Output.js";
@@ -129,6 +131,7 @@ interface TaskContext {
 
 interface ReviewVerdict {
   readonly skipped?: true;
+  readonly reviewedRevision?: string;
   readonly approved: boolean;
   /** Actionable feedback for the fixer and the final summary. */
   readonly feedback: string;
@@ -361,6 +364,7 @@ const executeTask = (
           const prAgentReview = (
             phase: "reviewer" | "re-reviewer",
             attemptNumber: number,
+            reviewedRevision: string | undefined,
           ): Effect.Effect<ReviewVerdict, OrchestrateError> => {
             const reviewTracking = track(phase);
             return Effect.gen(function* () {
@@ -370,6 +374,7 @@ const executeTask = (
                 branch: context.task.branch,
                 vcs: context.vcs,
                 baseRef: sandbox.workspace?.baseRev ?? context.baseRef,
+                reviewedRevision,
                 orchestrationId: context.orchestrationId,
                 taskKey: context.task.key,
                 taskTitle: context.task.title,
@@ -421,9 +426,35 @@ const executeTask = (
             OrchestrateError,
             FileSystem.FileSystem
           > =>
-            context.reviewAgent === "pr-agent"
-              ? prAgentReview(phase, attemptNumber)
-              : builtinReview(phase);
+            Effect.gen(function* () {
+              const reviewedRevision =
+                sandbox.workspace === undefined
+                  ? undefined
+                  : yield* readJjRevision(sandbox.worktreePath);
+              const review =
+                context.reviewAgent === "pr-agent"
+                  ? yield* prAgentReview(phase, attemptNumber, reviewedRevision)
+                  : yield* builtinReview(phase);
+              if (
+                review.approved &&
+                reviewedRevision !== undefined &&
+                reviewedRevision !==
+                  (yield* readJjRevision(sandbox.worktreePath))
+              ) {
+                const error = new OrchestrateError({
+                  message:
+                    "The deliverable changed during review. Retry review to verify the new revision.",
+                });
+                finishPhase(
+                  context.dashboard,
+                  `${context.orchestrationId}:${phase}:${context.task.key}`,
+                  "failed",
+                  error.message,
+                );
+                return yield* error;
+              }
+              return { ...review, reviewedRevision };
+            });
 
           const previousFeedback = context.retryRun?.checkpoint?.feedback;
           let review: ReviewVerdict =
@@ -492,6 +523,9 @@ const executeTask = (
             branch: context.task.branch,
             reviewSkipped: review.skipped === true,
             noChanges,
+            reviewedRevision: review.approved
+              ? review.reviewedRevision
+              : undefined,
             detail: review.approved ? undefined : review.feedback,
           } satisfies OrchestrateTaskResult;
         }).pipe(Effect.ensuring(closeSandbox(sandbox))),
@@ -539,23 +573,28 @@ const printSummary = (
     yield* display.summary("Orchestration summary", rows);
   });
 
-/**
- * Run one orchestration in the current repository. The dashboard stays open
- * until SIGINT; the final table is printed when it closes.
- */
-export const orchestrateRepo = (
-  options: OrchestrateRepoOptions,
-): Effect.Effect<void, OrchestrateError, FileSystem.FileSystem | Display> =>
+const mergePromptInput = (
+  completed: readonly OrchestrateTaskResult[],
+  vcs: "git" | "jj",
+) => ({
+  BRANCHES: completed.map((result) => `- ${result.branch}`).join("\n"),
+  TASKS: completed
+    .map((result) => `- ${result.task.key}: ${result.task.title}`)
+    .join("\n"),
+  VCS: vcs,
+});
+
+const prepareOrchestration = (options: OrchestrateRepoOptions) =>
   Effect.gen(function* () {
+    const { cwd, flags, taskFile, retryRun } = options;
     const fs = yield* FileSystem.FileSystem;
-    const display = yield* Display;
-    const fileConfig = yield* readOrchestrateConfigFile(options.cwd);
+    const fileConfig = yield* readOrchestrateConfigFile(cwd);
     if (fileConfig === undefined) {
       return yield* new OrchestrateError({
-        message: `No .sandcastle/config.json found in ${options.cwd}. Run \`kiln init\` first.`,
+        message: `No .sandcastle/config.json found in ${cwd}. Run \`kiln init\` first.`,
       });
     }
-    const taskPath = resolve(options.cwd, options.taskFile);
+    const taskPath = resolve(cwd, taskFile);
     const taskDocument = yield* fs.readFileString(taskPath).pipe(
       Effect.mapError(
         (error) =>
@@ -564,20 +603,55 @@ export const orchestrateRepo = (
           }),
       ),
     );
-    const detectedVcs = yield* detectVcs(options.cwd);
+    const detectedVcs = yield* detectVcs(cwd);
     const config = resolveOrchestrateConfig({
-      flags: options.flags,
+      flags,
       file: fileConfig,
       detectedVcs,
     });
-    if (options.dashboard === undefined) {
-      yield* assertCleanWorkingTree(options.cwd, config.vcs);
+    if (retryRun === undefined) {
+      yield* assertCleanWorkingTree(cwd, config.vcs);
     }
+    const { bookmark } = flags;
+    if (
+      bookmark !== undefined &&
+      (config.vcs !== "jj" || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/u.test(bookmark))
+    ) {
+      return yield* new OrchestrateError({
+        message:
+          "An integration bookmark requires Jujutsu and a valid bookmark name.",
+      });
+    }
+    const directTask =
+      flags.direct === true
+        ? yield* Effect.try({
+            try: () => parseDirectTaskDocument(taskDocument),
+            catch: (error) =>
+              new OrchestrateError({
+                message: `Invalid direct task: ${describeError(error)}`,
+              }),
+          })
+        : undefined;
+    return { config, taskDocument, directTask, bookmark };
+  });
+
+/**
+ * Run one orchestration in the current repository. The dashboard stays open
+ * until SIGINT; the final table is printed when it closes.
+ */
+export const orchestrateRepo = (
+  options: OrchestrateRepoOptions,
+): Effect.Effect<void, OrchestrateError, FileSystem.FileSystem | Display> =>
+  Effect.gen(function* () {
+    const display = yield* Display;
+    const { config, taskDocument, directTask, bookmark } =
+      yield* prepareOrchestration(options);
     const orchestrationId = options.orchestrationId ?? crypto.randomUUID();
     const orchestrationName =
       options.name !== undefined && options.name.trim() !== ""
         ? options.name
-        : basename(options.taskFile).replace(/\.md$/u, "");
+        : (directTask?.title ??
+          basename(options.taskFile).replace(/\.md$/u, ""));
     const baseRef =
       options.retryRun?.checkpoint?.baseRef ??
       (config.vcs === "git"
@@ -701,6 +775,8 @@ export const orchestrateRepo = (
       let tasks: readonly OrchestrateTask[];
       if (resumePlan !== undefined) {
         tasks = resumePlan.tasks;
+      } else if (directTask !== undefined) {
+        tasks = [directTask];
       } else {
         yield* display.status("Planning the task document...", "info");
         if (signal.aborted) {
@@ -771,6 +847,11 @@ export const orchestrateRepo = (
       if (signal.aborted) {
         return;
       }
+      if (bookmark !== undefined && tasks.length !== 1) {
+        return yield* new OrchestrateError({
+          message: "An integration bookmark requires a single deliverable.",
+        });
+      }
       const waves = yield* Effect.try({
         try: () => planOrchestrationWaves(tasks, config.agents),
         catch: (error) =>
@@ -794,7 +875,8 @@ export const orchestrateRepo = (
         orchestrationId,
         name: orchestrationName,
         createdAt: new Date().toISOString(),
-        globalPhases: ["planner", "merger"],
+        globalPhases:
+          directTask === undefined ? ["planner", "merger"] : ["merger"],
         taskPhases: ["implementer", "reviewer"],
         tasks: tasks.map((task, index) => ({
           key: task.key,
@@ -823,6 +905,7 @@ export const orchestrateRepo = (
           status: result.status,
           review: result.reviewSkipped === true ? "skipped" : result.review,
           noChanges: result.noChanges,
+          reviewedRevision: result.reviewedRevision,
           detail: result.detail,
         };
         dashboard.publish({
@@ -855,6 +938,7 @@ export const orchestrateRepo = (
               outcome.review === "skipped" ? "not reviewed" : outcome.review,
             reviewSkipped: outcome.review === "skipped",
             noChanges: outcome.noChanges,
+            reviewedRevision: outcome.reviewedRevision,
             detail: outcome.detail,
           });
           return false;
@@ -927,37 +1011,60 @@ export const orchestrateRepo = (
           !integratedTasks.has(result.task.key),
       );
       if (completed.length > 0) {
-        const mergerSandbox = yield* makeSandbox();
-        const mergePrompt = yield* loadAndRenderPrompt("merge", {
-          BRANCHES: completed.map((result) => `- ${result.branch}`).join("\n"),
-          TASKS: completed
-            .map((result) => `- ${result.task.key}: ${result.task.title}`)
-            .join("\n"),
-          VCS: config.vcs,
-        });
-        if (signal.aborted) {
-          return;
-        }
         const mergerTracking = trackPhase(dashboard, {
           orchestrationId,
           orchestrationName,
           phase: "merger",
         });
-        yield* attempt("Integration failed", () =>
-          run({
-            agent,
-            sandbox: mergerSandbox,
-            cwd: options.cwd,
-            vcs: config.vcs,
-            name: "merger",
-            maxIterations: 1,
-            prompt: mergePrompt,
-            signal,
-            ...(mergerTracking.bridge !== undefined
-              ? { logging: mergerTracking.bridge }
-              : {}),
-          }),
-        ).pipe(
+        const integrate = Effect.gen(function* () {
+          const single = tasks.length === 1 ? completed[0] : undefined;
+          if (config.vcs === "jj" && single?.reviewedRevision !== undefined) {
+            const applied = yield* integrateReviewedJjTask({
+              cwd: options.cwd,
+              revision: single.reviewedRevision,
+              bookmark,
+            });
+            if (applied) {
+              return;
+            }
+            if (bookmark !== undefined) {
+              return yield* new OrchestrateError({
+                message:
+                  "The Jujutsu target changed since review. Restore the original integration base and retry to publish the reviewed bookmark.",
+              });
+            }
+          }
+          if (bookmark !== undefined) {
+            return yield* new OrchestrateError({
+              message:
+                "The task has no approved revision for the requested bookmark.",
+            });
+          }
+          const mergerSandbox = yield* makeSandbox();
+          const mergePrompt = yield* loadAndRenderPrompt(
+            "merge",
+            mergePromptInput(completed, config.vcs),
+          );
+          if (signal.aborted) {
+            return;
+          }
+          yield* attempt("Integration failed", () =>
+            run({
+              agent,
+              sandbox: mergerSandbox,
+              cwd: options.cwd,
+              vcs: config.vcs,
+              name: "merger",
+              maxIterations: 1,
+              prompt: mergePrompt,
+              signal,
+              ...(mergerTracking.bridge !== undefined
+                ? { logging: mergerTracking.bridge }
+                : {}),
+            }),
+          );
+        });
+        yield* integrate.pipe(
           Effect.tap(() =>
             Effect.sync(() =>
               finishPhase(dashboard, mergerTracking.runId, "completed"),

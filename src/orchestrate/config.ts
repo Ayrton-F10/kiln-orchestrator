@@ -5,7 +5,7 @@ import { z } from "zod";
 import { defaultSandboxProvider, getAgent } from "../InitService.js";
 import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
 import type { PackageCacheSetting } from "../packageCaches.js";
-import * as WorktreeManager from "../WorktreeManager.js";
+import { hostGit } from "../hostGit.js";
 import { detectRepoVcs } from "../vcs.js";
 import type { Vcs } from "../vcs.js";
 
@@ -27,6 +27,8 @@ export interface OrchestrateFlags {
   readonly port?: number;
   readonly maxIterations?: number;
   readonly reviewAgent?: ReviewAgent;
+  readonly direct?: boolean;
+  readonly bookmark?: string;
 }
 
 /** The subset of `.sandcastle/config.json` that orchestration consumes. */
@@ -77,6 +79,7 @@ export interface OrchestrateTaskResult {
   readonly detail?: string;
   readonly reviewSkipped?: boolean;
   readonly noChanges?: boolean;
+  readonly reviewedRevision?: string;
 }
 
 const DEFAULT_AGENT = "opencode";
@@ -211,51 +214,45 @@ export const resolveOrchestrateConfig = (params: {
 export const detectVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
   detectRepoVcs(cwd);
 
-/**
- * Git asks `git status --porcelain` through the existing worktree helper. jj
- * has no equivalent clean-tree helper, so this uses the host jj command seam
- * to check that `jj diff --stat` is empty in the working copy.
- */
+const isKilnOutput = (path: string): boolean =>
+  /^\.sandcastle\/(?:dashboard-state\.json$|(?:dashboard-ids|logs|reviews|workspaces|worktrees)\/|orchestrate-[^/]+\.(?:md|json)$)/u.test(
+    path,
+  );
+
+/** Dashboard scaffolding can leave new setup files before the first launch. */
 export const assertCleanWorkingTree = (
   cwd: string,
   vcs: "git" | "jj",
 ): Effect.Effect<void, OrchestrateError> => {
-  const dirty = (message: string) =>
-    new OrchestrateError({
-      message: `${message} Commit or stash your changes before orchestrating.`,
-    });
-  return vcs === "jj"
-    ? jjCommandRunnerService()
-        .run(["diff", "--stat"], cwd)
-        .pipe(
-          Effect.map((output) => output.trim().length > 0),
-          Effect.mapError(
-            (error) =>
-              new OrchestrateError({
-                message: `Could not check the Jujutsu working copy: ${error.message}`,
-              }),
-          ),
-          Effect.flatMap((hasChanges) =>
-            hasChanges
-              ? Effect.fail(
-                  dirty("The Jujutsu working copy has uncommitted changes."),
-                )
-              : Effect.void,
-          ),
-        )
-    : WorktreeManager.hasUncommittedChanges(cwd).pipe(
-        Effect.mapError(
-          (error) =>
+  const jj = vcs === "jj";
+  const status: Effect.Effect<string, { readonly message: string }> = jj
+    ? jjCommandRunnerService().run(["diff", "--summary"], cwd)
+    : hostGit(["status", "--porcelain=v1", "--untracked-files=all"], cwd);
+  return status.pipe(
+    Effect.mapError(
+      (error) =>
+        new OrchestrateError({
+          message: `Could not check the working copy: ${error.message}`,
+        }),
+    ),
+    Effect.flatMap((output) => {
+      const hasChanges = output
+        .split("\n")
+        .filter(Boolean)
+        .some((entry) => {
+          const path = entry.slice(jj ? 2 : 3);
+          const added = entry.startsWith(jj ? "A " : "?? ");
+          return (
+            !isKilnOutput(path) && !(added && path.startsWith(".sandcastle/"))
+          );
+        });
+      return hasChanges
+        ? Effect.fail(
             new OrchestrateError({
-              message: `Could not check the Git working tree: ${error.message}`,
+              message: `The ${jj ? "Jujutsu working copy" : "Git working tree"} has uncommitted changes. Commit or stash your changes before orchestrating.`,
             }),
-        ),
-        Effect.flatMap((hasChanges) =>
-          hasChanges
-            ? Effect.fail(
-                dirty("The Git working tree has uncommitted changes."),
-              )
-            : Effect.void,
-        ),
-      );
+          )
+        : Effect.void;
+    }),
+  );
 };

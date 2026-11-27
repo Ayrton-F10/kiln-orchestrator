@@ -15,6 +15,10 @@ import {
   listAgents,
 } from "../InitService.js";
 import type { InitializeWorkspaceOptions } from "../InitService.js";
+import {
+  directTaskSchema,
+  encodeDirectTask,
+} from "../orchestrate/scheduler.js";
 import type { OrchestrateFlags } from "../orchestrate/index.js";
 import { JjError } from "../JjWorkspaceManager.js";
 import { createDashboardJj } from "./jj.js";
@@ -447,6 +451,8 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
       let parsed: {
         name?: string;
         prompt?: string;
+        task?: unknown;
+        bookmark?: string;
         cwd?: string;
         agents?: number;
         agent?: string;
@@ -462,8 +468,29 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         json(response, 400, { error: "Invalid JSON body" });
         return;
       }
-      if (typeof parsed.prompt !== "string" || parsed.prompt.trim() === "") {
-        json(response, 400, { error: "prompt is required" });
+      const direct = parsed.task !== undefined;
+      if (direct && parsed.prompt !== undefined) {
+        json(response, 400, { error: "Supply either prompt or task." });
+        return;
+      }
+      const task = direct ? directTaskSchema.safeParse(parsed.task) : undefined;
+      if (task !== undefined && !task.success) {
+        json(response, 400, {
+          error: `Invalid direct task: ${task.error.message}`,
+        });
+        return;
+      }
+      const prompt =
+        task?.success === true ? encodeDirectTask(task.data) : parsed.prompt;
+      if (typeof prompt !== "string" || prompt.trim() === "") {
+        json(response, 400, { error: "prompt or task is required" });
+        return;
+      }
+      if (
+        parsed.bookmark !== undefined &&
+        typeof parsed.bookmark !== "string"
+      ) {
+        json(response, 400, { error: "bookmark must be a string" });
         return;
       }
       if (
@@ -475,6 +502,8 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         return;
       }
       const flags: OrchestrateFlags = {
+        ...(direct ? { direct } : {}),
+        ...(parsed.bookmark === undefined ? {} : { bookmark: parsed.bookmark }),
         ...(parsed.agents !== undefined ? { agents: parsed.agents } : {}),
         ...(parsed.agent !== undefined ? { agent: parsed.agent } : {}),
         ...(parsed.model !== undefined ? { model: parsed.model } : {}),
@@ -487,7 +516,6 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
           ? { reviewAgent: parsed.reviewAgent }
           : {}),
       };
-      const prompt = parsed.prompt;
       const cwd = parsed.cwd ?? registry.cwd;
       if (orchestration.isRunning(cwd)) {
         json(response, 409, {
@@ -534,12 +562,12 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
 
       const orchestrationId = crypto.randomUUID();
       const launch = {
-        taskFile: `.sandcastle/orchestrate-${orchestrationId}.md`,
+        taskFile: `.sandcastle/orchestrate-${orchestrationId}.${direct ? "json" : "md"}`,
         flags,
         name:
           typeof parsed.name === "string" && parsed.name.trim() !== ""
             ? parsed.name
-            : `orchestrate-${Date.now()}`,
+            : (task?.data.title ?? `orchestrate-${Date.now()}`),
       };
       const result = orchestration.launch(cwd, {
         orchestrationId,

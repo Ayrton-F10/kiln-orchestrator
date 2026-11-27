@@ -456,32 +456,43 @@ describe.skipIf(process.platform === "win32")(
   },
 );
 
+const dashboardCli = async (repo: string): Promise<CliResult> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", TSX, MAIN, "dashboard", "--port", "0"],
+      {
+        cwd: repo,
+      },
+    );
+    let output = "";
+    const timeout = setTimeout(() => {
+      child.kill("SIGTERM");
+      reject(new Error(`Dashboard did not start or close: ${output}`));
+    }, 15_000);
+    let interrupted = false;
+    const collect = (chunk: string): void => {
+      output += chunk;
+      if (
+        !interrupted &&
+        output.includes("Press Ctrl+C to close the dashboard.")
+      ) {
+        interrupted = true;
+        child.kill("SIGINT");
+      }
+    };
+    child.stdout.setEncoding("utf8").on("data", collect);
+    child.stderr.setEncoding("utf8").on("data", collect);
+    child.on("error", reject);
+    child.on("close", (exitCode) => {
+      clearTimeout(timeout);
+      resolve({ exitCode: exitCode ?? -1, output });
+    });
+  });
+
 describe.skipIf(process.platform === "win32")("sandcastle dashboard", () => {
   it("starts, prints a URL, and exits 0 on SIGINT", async () => {
-    const repo = hostRepo();
-    const result = await new Promise<CliResult>((resolve, reject) => {
-      const child = spawn(
-        process.execPath,
-        ["--import", TSX, MAIN, "dashboard", "--port", "0"],
-        {
-          cwd: repo,
-        },
-      );
-      let output = "";
-      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-        output += chunk;
-      });
-      child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-        output += chunk;
-      });
-      child.on("error", reject);
-      setTimeout(() => {
-        child.kill("SIGINT");
-      }, 2000);
-      child.on("close", (exitCode) => {
-        resolve({ exitCode: exitCode ?? -1, output });
-      });
-    });
+    const result = await dashboardCli(hostRepo());
     expect(result.exitCode).toBe(0);
     expect(result.output).toContain("Dashboard:");
     expect(result.output).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);

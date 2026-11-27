@@ -1286,7 +1286,7 @@ const orchestrateCommand = Command.make(
   {
     taskFile: Args.file({ name: "task-file", exists: "yes" }).pipe(
       Args.withDescription(
-        "Markdown document describing the task to orchestrate",
+        "Task Markdown document, or a JSON deliverable with --direct",
       ),
     ),
     agents: Options.integer("agents").pipe(
@@ -1313,6 +1313,15 @@ const orchestrateCommand = Command.make(
       Options.optional,
     ),
     reviewAgent: reviewAgentOption,
+    direct: Options.boolean("direct").pipe(
+      Options.withDescription("Read one JSON deliverable and skip planning"),
+    ),
+    bookmark: Options.text("bookmark").pipe(
+      Options.withDescription(
+        "Bookmark for a single approved Jujutsu deliverable",
+      ),
+      Options.optional,
+    ),
   },
   ({
     taskFile,
@@ -1324,8 +1333,12 @@ const orchestrateCommand = Command.make(
     port,
     maxIterations,
     reviewAgent,
+    direct,
+    bookmark,
   }) => {
     const flags: OrchestrateFlags = {
+      ...(direct ? { direct } : {}),
+      ...(bookmark._tag === "Some" ? { bookmark: bookmark.value } : {}),
       ...(agents._tag === "Some" ? { agents: agents.value } : {}),
       ...(agent._tag === "Some" ? { agent: agent.value } : {}),
       ...(model._tag === "Some" ? { model: model.value } : {}),

@@ -12,6 +12,24 @@ A planner [agent](./glossary.md#agent) reads the document inside a [sandbox](./g
 
 The planner never enumerates phases. Phases are structural — planner, implementer, reviewer, fixer, re-reviewer and merger — so a deliverable that never started still appears in the dashboard, marked as queued.
 
+### Supply one deliverable directly
+
+Use `kiln orchestrate task.json --direct` when the work already has a complete brief.
+
+```json
+{
+  "key": "email-sender",
+  "title": "Correct the email sender name",
+  "body": "Update the shared email driver and its tests.",
+  "acceptance": ["The outgoing sender name matches the product name."]
+}
+```
+
+The dashboard tracks implementation, review, and integration as usual. To launch
+the same task through `POST /api/orchestrate`, send the object in `task` in place
+of `prompt`. The CLI and dashboard check for uncommitted project changes before
+starting a new run. New Kiln setup files and generated dashboard data are allowed.
+
 ## Worktrees and branches
 
 Each task gets its own [worktree](./glossary.md#worktree) on the [host](./glossary.md#host), checked out on a separate [branch](./glossary.md#branch-branch-strategy). The implementer works there, so parallel tasks cannot overwrite each other.
@@ -22,7 +40,14 @@ The reviewer runs PR-Agent on the [host](./glossary.md#host) against the task's 
 
 ## Integration
 
-Once every deliverable that can proceed is done, the merger agent integrates the completed branches. Deliverables whose dependencies failed are skipped rather than merged.
+For one approved Jujutsu deliverable built on the current tree, Kiln applies the
+reviewed revision and verifies that the integrated tree matches it. Use
+`--bookmark work/my-task` on the CLI or set `bookmark` in the dashboard request to
+retain that revision under a named bookmark. An existing bookmark on a different
+revision or a changed integration base blocks the requested bookmark.
+
+Other runs use the merger agent to integrate completed branches. Deliverables
+whose dependencies failed are skipped.
 
 ## Watching it run
 

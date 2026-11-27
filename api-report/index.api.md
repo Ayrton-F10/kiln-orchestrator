@@ -645,6 +645,10 @@ export interface OrchestrateFlags {
     // (undocumented)
     readonly agents?: number;
     // (undocumented)
+    readonly bookmark?: string;
+    // (undocumented)
+    readonly direct?: boolean;
+    // (undocumented)
     readonly maxIterations?: number;
     // (undocumented)
     readonly model?: string;
@@ -872,6 +876,8 @@ export interface PrAgentReviewRequest {
     readonly cwd: string;
     // (undocumented)
     readonly orchestrationId: string;
+    // (undocumented)
+    readonly reviewedRevision?: string;
     // (undocumented)
     readonly signal?: AbortSignal;
     // (undocumented)

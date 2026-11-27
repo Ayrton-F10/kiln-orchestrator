@@ -313,6 +313,7 @@ export interface PrAgentReviewRequest {
   readonly vcs: "git" | "jj";
   /** Git: the host HEAD SHA captured before work. jj: the workspace base revision. */
   readonly baseRef: string;
+  readonly reviewedRevision?: string;
   readonly orchestrationId: string;
   readonly taskKey: string;
   readonly taskTitle: string;
@@ -534,14 +535,9 @@ const jjBranchDiff = (
   Effect.gen(function* () {
     const runner = jjCommandRunnerService();
     const cwd = request.worktreePath;
-    const target = yield* runner
-      .run(["bookmark", "set", request.branch, "-r", "@"], cwd)
-      .pipe(
-        Effect.as(request.branch),
-        Effect.orElseSucceed(() => "@"),
-      );
+    const target = request.reviewedRevision ?? "@";
     return yield* runner
-      .run(["diff", "--from", request.baseRef, "--to", target], cwd)
+      .run(["diff", "--git", "--from", request.baseRef, "--to", target], cwd)
       .pipe(
         Effect.mapError(
           (error) =>
