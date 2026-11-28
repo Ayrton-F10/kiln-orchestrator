@@ -201,9 +201,10 @@ export const createTracker =
       vcs: options.vcs ?? "git",
     });
     if (options.issueRef !== undefined) {
-      entry.issueRef = options.issueRef;
-      void createIssueTracker()
-        .fetchIssue(options.issueRef)
+      const issueRef = options.issueRef;
+      entry.issueRef = issueRef;
+      void createIssueTracker(options.cwd ?? process.cwd())
+        .then((tracker) => tracker.fetchIssue(issueRef))
         .then((issue) => {
           entry.issue = issue;
         })

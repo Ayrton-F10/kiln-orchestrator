@@ -197,6 +197,44 @@ describe("orchestration-card", () => {
     );
   });
 
+  it("links the orchestration's issue when one is set", () => {
+    const grouped = groupRuns(orchestrationRuns(), [
+      plan({
+        issueRef: "o/r#7",
+        issue: {
+          number: 7,
+          title: "Link me",
+          url: "https://github.com/o/r/issues/7",
+          state: "open",
+        },
+      }),
+    ]);
+    const card = document.createElement("orchestration-card") as HTMLElement & {
+      group: (typeof grouped.orchestrations)[number];
+    };
+    card.group = grouped.orchestrations[0]!;
+    document.body.append(card);
+
+    const link = card.shadowRoot?.querySelector("issue-link");
+    expect(link?.getAttribute("href")).toBe("https://github.com/o/r/issues/7");
+    expect(link?.getAttribute("label")).toBe("#7 Link me");
+  });
+
+  it("falls back to the raw issue reference when unresolved", () => {
+    const grouped = groupRuns(orchestrationRuns(), [
+      plan({ issueRef: "o/r#7" }),
+    ]);
+    const card = document.createElement("orchestration-card") as HTMLElement & {
+      group: (typeof grouped.orchestrations)[number];
+    };
+    card.group = grouped.orchestrations[0]!;
+    document.body.append(card);
+
+    const link = card.shadowRoot?.querySelector("issue-link");
+    expect(link?.getAttribute("href")).toBeNull();
+    expect(link?.getAttribute("label")).toBe("o/r#7");
+  });
+
   it("opens one description at a time beneath its task row", () => {
     const grouped = groupRuns(orchestrationRuns(), [plan()]);
     const card = document.createElement("orchestration-card") as HTMLElement & {
@@ -274,7 +312,7 @@ it("shows the exact launch values while waiting and restores the form after fail
   const pending = new Promise<Response>((resolve) => {
     finish = resolve;
   });
-  const fetcher = vi.fn((url: string) => {
+  const fetcher = vi.fn((url: string, _init?: RequestInit) => {
     if (url === "/api/orchestrate") return pending;
     if (url === "/api/agents")
       return Promise.resolve(
@@ -309,6 +347,7 @@ it("shows the exact launch values while waiting and restores the form after fail
     prompt.dispatchEvent(new Event("input"));
     root.querySelector<HTMLInputElement>('[name="name"]')!.value =
       "Example run";
+    root.querySelector<HTMLInputElement>('[name="issue"]')!.value = "o/r#7";
     root.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
 
     expect(root.querySelector(".launch h3")?.textContent).toBe(
@@ -317,12 +356,23 @@ it("shows the exact launch values while waiting and restores the form after fail
     expect(root.querySelector(".launch-parameters")?.textContent).toContain(
       "custom/example",
     );
+    expect(root.querySelector(".launch-parameters")?.textContent).toContain(
+      "o/r#7",
+    );
     expect(root.querySelector(".launch-prompt pre")?.textContent).toBe(
       "Write the task",
     );
     expect(
       fetcher.mock.calls.filter(([url]) => url === "/api/orchestrate"),
     ).toHaveLength(1);
+    expect(
+      JSON.parse(
+        String(
+          fetcher.mock.calls.find(([url]) => url === "/api/orchestrate")?.[1]
+            ?.body,
+        ),
+      ),
+    ).toMatchObject({ issue: "o/r#7" });
     expect(root.textContent).not.toContain("fixture-secret");
     finish(
       Response.json(
@@ -346,6 +396,9 @@ it("shows the exact launch values while waiting and restores the form after fail
     expect(root.querySelector("textarea")?.value).toBe("Write the task");
     expect(root.querySelector<HTMLInputElement>('[name="name"]')?.value).toBe(
       "Example run",
+    );
+    expect(root.querySelector<HTMLInputElement>('[name="issue"]')?.value).toBe(
+      "o/r#7",
     );
   } finally {
     vi.unstubAllGlobals();

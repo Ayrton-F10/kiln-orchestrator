@@ -858,6 +858,7 @@ esac
           {
             cwd: root,
             prompt: "Complete the two fixtures.",
+            issue: "o/r#1",
             agent: "opencode",
             model: "opencode/big-pickle",
             sandbox: "no-sandbox",
@@ -895,6 +896,7 @@ esac
             timeout: 10_000,
           })
           .toBe("failed");
+        expect([...dashboard.plans.values()][0]?.issueRef).toBe("o/r#1");
         expect(getRun("planner")?.status).toBe("completed");
         expect(getRun("reviewer", "first")?.status).toBe("failed");
         expect(getRun("implementer", "second")).toBeUndefined();

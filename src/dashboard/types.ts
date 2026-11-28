@@ -107,6 +107,10 @@ export interface OrchestrationPlan {
   readonly orchestrationId: string;
   /** Human-readable name from the CLI or task file. */
   readonly name: string;
+  /** Optional issue this orchestration implements (e.g. "owner/repo#123"). */
+  readonly issueRef?: string;
+  /** Resolved issue metadata when the project's tracker can read the ref. */
+  readonly issue?: Issue;
   /** When the plan was declared, as an ISO string. */
   readonly createdAt: string;
   /** Orchestration-wide phases, in display order. */

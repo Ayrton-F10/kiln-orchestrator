@@ -1,5 +1,6 @@
 import type {
   DashboardRun,
+  Issue,
   OrchestrationHistory,
   OrchestrationOutcome,
   OrchestrationPlan,
@@ -64,6 +65,8 @@ export interface OrchestrationGroupModel {
   readonly orchestrationId: string;
   readonly displayId?: string;
   readonly name: string;
+  readonly issueRef?: string;
+  readonly issue?: Issue;
   readonly createdAt: string;
   readonly status: RunStatus;
   readonly startedAt: string;
@@ -212,6 +215,8 @@ const buildGroup = (
       runs.find((run) => run.orchestrationDisplayId !== undefined)
         ?.orchestrationDisplayId,
     name: plan.name,
+    issueRef: plan.issueRef,
+    issue: plan.issue,
     createdAt: plan.createdAt,
     status,
     startedAt: startedAt ?? plan.createdAt,

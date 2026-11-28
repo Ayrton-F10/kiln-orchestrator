@@ -191,7 +191,7 @@ export const createGitHubIssueTracker: (token?: string) => IssueTracker;
 export const createIsolatedSandboxProvider: (config: IsolatedSandboxProviderConfig) => IsolatedSandboxProvider;
 
 // @public
-export const createIssueTracker: () => IssueTracker;
+export const createIssueTracker: (repoDir: string) => Promise<IssueTracker>;
 
 // @public
 export const createMockIssueTracker: () => IssueTracker;
@@ -262,7 +262,7 @@ export type DashboardEvent = {
     readonly event: AgentStreamEvent;
     readonly timestamp: Date;
 } | {
-    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "jj_updated" | "plan_declared" | "task_blocked";
+    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "run_aborted" | "run_diff_updated" | "jj_updated" | "plan_declared" | "task_blocked" | "task_finished" | "orchestration_started" | "orchestration_finished" | "orchestration_history_updated";
     readonly runId: string;
     readonly workspaceName?: string;
     readonly iteration?: number;
@@ -285,6 +285,8 @@ export interface DashboardRun {
     // Warning: (ae-forgotten-export) The symbol "RunMeta" needs to be exported by the entry point index.d.ts
     meta?: RunMeta;
     partial?: boolean;
+    // Warning: (ae-forgotten-export) The symbol "RunDiffMetadata" needs to be exported by the entry point index.d.ts
+    recordedDiff?: RunDiffMetadata;
     reportPath?: string;
     readonly runId: string;
     readonly startedAt: Date;
@@ -563,6 +565,7 @@ export interface NoSandboxHandle {
         cwd?: string;
         sudo?: boolean;
         stdin?: string;
+        signal?: AbortSignal;
     }): Promise<ExecResult>;
     interactiveExec(args: string[], options: InteractiveExecOptions): Promise<{
         exitCode: number;
@@ -648,6 +651,7 @@ export interface OrchestrateFlags {
     readonly bookmark?: string;
     // (undocumented)
     readonly direct?: boolean;
+    readonly issue?: string;
     // (undocumented)
     readonly maxIterations?: number;
     // (undocumented)
@@ -830,6 +834,8 @@ export interface PrAgentReport {
     // (undocumented)
     readonly review_priority_files?: readonly string[];
     // (undocumented)
+    readonly review_skipped?: string;
+    // (undocumented)
     readonly risk_level?: string;
     // (undocumented)
     readonly riskLevel?: string;
@@ -906,6 +912,7 @@ export interface PrAgentReviewResult {
     readonly report: PrAgentReport;
     // (undocumented)
     readonly reportPath: string;
+    readonly skipped?: true;
 }
 
 // @public

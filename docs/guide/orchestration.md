@@ -6,6 +6,8 @@ An [orchestration](./glossary.md#orchestration) turns one Markdown document into
 kiln orchestrate plan.md --agents 2
 ```
 
+Pass `--issue owner/repo#123` (or fill the Issue field in the dashboard launch form) to record the issue the orchestration implements. The dashboard's run history shows a link to it on the orchestration's row, resolved through the project's [issue tracker](./glossary.md#issue-tracker) when one is configured.
+
 ## Planning
 
 A planner [agent](./glossary.md#agent) reads the document inside a [sandbox](./glossary.md#sandbox) and emits a set of [tasks](./glossary.md#task), each with a branch, acceptance criteria and dependencies. Sandcastle places them in waves: every task in a wave can run at once, and later waves wait for earlier ones.

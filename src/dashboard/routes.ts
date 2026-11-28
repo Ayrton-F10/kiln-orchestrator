@@ -453,6 +453,7 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         prompt?: string;
         task?: unknown;
         bookmark?: string;
+        issue?: string;
         cwd?: string;
         agents?: number;
         agent?: string;
@@ -493,6 +494,10 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
         json(response, 400, { error: "bookmark must be a string" });
         return;
       }
+      if (parsed.issue !== undefined && typeof parsed.issue !== "string") {
+        json(response, 400, { error: "issue must be a string" });
+        return;
+      }
       if (
         parsed.reviewAgent !== undefined &&
         parsed.reviewAgent !== "builtin" &&
@@ -504,6 +509,7 @@ const route = (context: RouteContext): Effect.Effect<void, JjError> => {
       const flags: OrchestrateFlags = {
         ...(direct ? { direct } : {}),
         ...(parsed.bookmark === undefined ? {} : { bookmark: parsed.bookmark }),
+        ...(parsed.issue === undefined ? {} : { issue: parsed.issue }),
         ...(parsed.agents !== undefined ? { agents: parsed.agents } : {}),
         ...(parsed.agent !== undefined ? { agent: parsed.agent } : {}),
         ...(parsed.model !== undefined ? { model: parsed.model } : {}),

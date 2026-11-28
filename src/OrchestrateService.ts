@@ -27,6 +27,7 @@ import type {
 } from "./orchestrate/index.js";
 import { parseDirectTaskDocument } from "./orchestrate/scheduler.js";
 import { integrateReviewedJjTask, readJjRevision } from "./orchestrate/jj.js";
+import { createIssueTracker } from "./dashboard/issue-tracker.js";
 import { createSandbox } from "./createSandbox.js";
 import { Display } from "./Display.js";
 import { Output } from "./Output.js";
@@ -871,9 +872,21 @@ export const orchestrateRepo = (
       waves.forEach((wave, index) => {
         for (const task of wave) waveByKey.set(task.key, index + 1);
       });
+      const issueRef =
+        resumePlan === undefined ? options.flags.issue : undefined;
+      const issue =
+        issueRef === undefined
+          ? undefined
+          : yield* Effect.promise(() =>
+              createIssueTracker(options.cwd)
+                .then((tracker) => tracker.fetchIssue(issueRef))
+                .catch(() => undefined),
+            );
       declaredPlan = resumePlan ?? {
         orchestrationId,
         name: orchestrationName,
+        ...(issueRef === undefined ? {} : { issueRef }),
+        ...(issue === undefined ? {} : { issue }),
         createdAt: new Date().toISOString(),
         globalPhases:
           directTask === undefined ? ["planner", "merger"] : ["merger"],

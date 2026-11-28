@@ -29,6 +29,8 @@ export interface OrchestrateFlags {
   readonly reviewAgent?: ReviewAgent;
   readonly direct?: boolean;
   readonly bookmark?: string;
+  /** Issue reference this orchestration implements (e.g. "owner/repo#123"). */
+  readonly issue?: string;
 }
 
 /** The subset of `.sandcastle/config.json` that orchestration consumes. */

@@ -214,6 +214,9 @@ export class OrchestrateForm extends HTMLElement {
         <label>Run name
           <input type="text" name="name" placeholder="e.g. add-feature-flags" />
         </label>
+        <label>Issue
+          <input type="text" name="issue" placeholder="owner/repo#123" />
+        </label>
         <label>Prompt / task document
           <textarea name="prompt" placeholder="Describe the task to orchestrate…"></textarea>
         </label>
@@ -282,6 +285,7 @@ export class OrchestrateForm extends HTMLElement {
       </form>`;
     for (const name of [
       "name",
+      "issue",
       "prompt",
       "agents",
       "sandbox",

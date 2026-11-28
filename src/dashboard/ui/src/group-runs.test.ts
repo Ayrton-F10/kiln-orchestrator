@@ -64,6 +64,21 @@ describe("groupRuns", () => {
     expect(grouped.orchestrations).toStrictEqual([]);
   });
 
+  it("carries the plan's issue onto the orchestration group", () => {
+    const issue = {
+      number: 7,
+      title: "Link me",
+      url: "https://github.com/o/r/issues/7",
+      state: "open" as const,
+    };
+    const grouped = groupRuns(
+      [run("planner", "planner")],
+      [plan({ globalPhases: ["planner"], issueRef: "o/r#7", issue })],
+    );
+    expect(grouped.orchestrations[0]!.issueRef).toBe("o/r#7");
+    expect(grouped.orchestrations[0]!.issue).toStrictEqual(issue);
+  });
+
   it("binds runs to their declared deliverable and phase", () => {
     const grouped = groupRuns(
       [

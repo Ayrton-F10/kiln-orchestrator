@@ -1322,6 +1322,12 @@ const orchestrateCommand = Command.make(
       ),
       Options.optional,
     ),
+    issue: Options.text("issue").pipe(
+      Options.withDescription(
+        "Issue reference this orchestration implements (e.g. owner/repo#123)",
+      ),
+      Options.optional,
+    ),
   },
   ({
     taskFile,
@@ -1335,10 +1341,12 @@ const orchestrateCommand = Command.make(
     reviewAgent,
     direct,
     bookmark,
+    issue,
   }) => {
     const flags: OrchestrateFlags = {
       ...(direct ? { direct } : {}),
       ...(bookmark._tag === "Some" ? { bookmark: bookmark.value } : {}),
+      ...(issue._tag === "Some" ? { issue: issue.value } : {}),
       ...(agents._tag === "Some" ? { agents: agents.value } : {}),
       ...(agent._tag === "Some" ? { agent: agent.value } : {}),
       ...(model._tag === "Some" ? { model: model.value } : {}),

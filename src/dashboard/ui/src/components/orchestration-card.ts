@@ -7,6 +7,7 @@ import {
 import type { OrchestrationGroupModel, PhaseChipModel } from "../group-runs.js";
 import { orchestrationTitle } from "../orchestration-presentation.js";
 import type { RunStatus } from "../types.js";
+import { defineIssueLink } from "./issue-link.js";
 import { definePhaseChip } from "./phase-chip.js";
 import type { PhaseChip } from "./phase-chip.js";
 
@@ -23,6 +24,9 @@ const styles = `
   :host([compact]) .identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; }
   :host([compact]) .facts { display: none; }
   :host([compact]) .history-tag { background: var(--bg-elev); padding-inline: 7px; font-size: 11px; }
+  :host([compact]) issue-link { display: none; }
+  issue-link { font-size: 11px; }
+  .issue-row { padding: 8px 12px 0; }
   .hp-icon { width: 16px; height: 16px; flex: 0 0 16px; align-self: center; color: var(--fg-muted); }
   [data-icon="running"] { color: var(--running, var(--accent)); }
   [data-icon="completed"] { color: var(--success); }
@@ -146,6 +150,7 @@ export class OrchestrationCard extends HTMLElement {
   constructor() {
     super();
     definePhaseChip();
+    defineIssueLink();
     this.root = this.attachShadow({ mode: "open" });
     this.root.innerHTML = `<style>${styles}</style><div class="host"></div>`;
   }
@@ -219,6 +224,8 @@ export class OrchestrationCard extends HTMLElement {
       group.status,
       group.startedAt,
       group.finishedAt ?? "",
+      group.issue?.url ?? group.issueRef ?? "",
+      group.issue?.title ?? "",
       JSON.stringify(group.history?.tags ?? []),
       this.collapsed ? "collapsed" : "open",
       this.openTaskKey ?? "",
@@ -341,6 +348,21 @@ export class OrchestrationCard extends HTMLElement {
 
     const body = element("div", "body");
     if (this.collapsed) body.classList.add("hidden");
+
+    const issue = group.issue;
+    const issueRef = group.issueRef;
+    if (issue !== undefined || issueRef !== undefined) {
+      const issueRow = element("div", "issue-row");
+      const link = document.createElement("issue-link");
+      if (issue !== undefined) {
+        link.setAttribute("href", issue.url);
+        link.setAttribute("label", `#${String(issue.number)} ${issue.title}`);
+      } else if (issueRef !== undefined) {
+        link.setAttribute("label", issueRef);
+      }
+      issueRow.append(link);
+      body.append(issueRow);
+    }
 
     if (group.globalChips.length > 0) {
       const globalRow = element("div", "global-chips");

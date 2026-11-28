@@ -73,6 +73,8 @@ export interface OrchestrationPlan {
   readonly orchestrationId: string;
   readonly displayId?: string;
   readonly name: string;
+  readonly issueRef?: string;
+  readonly issue?: Issue;
   readonly createdAt: string;
   readonly globalPhases: readonly PhaseKind[];
   readonly taskPhases: readonly PhaseKind[];

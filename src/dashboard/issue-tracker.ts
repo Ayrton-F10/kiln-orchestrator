@@ -1,3 +1,7 @@
+import { Effect } from "effect";
+import { NodeFileSystem } from "@effect/platform-node";
+import { readScaffoldConfig } from "../InitService.js";
+import { resolveEnv } from "../EnvResolver.js";
 import type { Issue } from "./types.js";
 
 /** Pluggable issue tracker adapter contract. */
@@ -107,13 +111,54 @@ export const createGitHubIssueTracker = (token?: string): IssueTracker => ({
   },
 });
 
-/** Select a tracker based on environment. */
-export const createIssueTracker = (): IssueTracker => {
-  const kind =
-    process.env.ISSUE_TRACKER ?? (process.env.GITHUB_TOKEN ? "github" : "mock");
-  const base =
-    kind === "github"
-      ? createGitHubIssueTracker(process.env.GITHUB_TOKEN)
-      : createMockIssueTracker();
-  return withCache(base);
+/** The configured tracker, mapped to the runtime adapter that can read it. */
+const trackerKind = (name: string | undefined): "github" | "none" =>
+  // Linear, Beads and custom trackers have no read adapter yet: the dashboard
+  // shows their raw reference instead of fetched metadata.
+  name === "github-issues" ? "github" : "none";
+
+const readConfig = (repoDir: string) =>
+  Effect.runPromise(
+    readScaffoldConfig(repoDir).pipe(
+      Effect.provide(NodeFileSystem.layer),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
+const readEnv = (repoDir: string) =>
+  Effect.runPromise(
+    resolveEnv(repoDir).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
+const firstToken = (
+  ...values: readonly (string | undefined)[]
+): string | undefined =>
+  values.find((value) => value !== undefined && value !== "");
+
+/**
+ * Select a tracker from the project's `.sandcastle/config.json` and the env
+ * vars it declares. A project whose tracker has no read adapter resolves no
+ * metadata, so the dashboard shows the raw issue reference instead.
+ */
+export const createIssueTracker = async (
+  repoDir: string,
+): Promise<IssueTracker> => {
+  const [config, env] = await Promise.all([
+    readConfig(repoDir),
+    readEnv(repoDir),
+  ]);
+  if (trackerKind(config?.issueTracker) !== "github") {
+    return {
+      fetchIssue: async () => {
+        throw new Error("No issue tracker configured for metadata.");
+      },
+    };
+  }
+  const token = firstToken(
+    env.GH_TOKEN,
+    env.GITHUB_TOKEN,
+    process.env.GH_TOKEN,
+    process.env.GITHUB_TOKEN,
+  );
+  return withCache(createGitHubIssueTracker(token));
 };

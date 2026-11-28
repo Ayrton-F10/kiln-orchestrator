@@ -1,5 +1,6 @@
 export interface LaunchPayload {
   readonly name?: string;
+  readonly issue?: string;
   readonly prompt: string;
   readonly cwd?: string;
   readonly agents: number;
@@ -24,6 +25,7 @@ export const launchPayload = (
     value("model") === "__custom__" ? value("customModel") : value("model");
   return {
     name: value("name") || undefined,
+    issue: value("issue") || undefined,
     prompt: value("prompt"),
     cwd: cwd || undefined,
     agents: Number(value("agents")) || 4,
@@ -41,7 +43,7 @@ export const showLaunchParameters = (
   payload: LaunchPayload,
   workspace: string,
 ): void => {
-  const facts = [
+  const facts: [string, string][] = [
     [
       "Workspace",
       workspace === "" ? (payload.cwd ?? "Current workspace") : workspace,
@@ -58,6 +60,9 @@ export const showLaunchParameters = (
     ["Max agents", String(payload.agents)],
     ["Max iterations", String(payload.maxIterations)],
   ];
+  if (payload.issue !== undefined) {
+    facts.splice(2, 0, ["Issue", payload.issue]);
+  }
   const list = root.querySelector(".launch-parameters");
   list?.replaceChildren(
     ...facts.map(([label, value]) => {

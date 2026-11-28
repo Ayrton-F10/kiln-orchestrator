@@ -18,7 +18,7 @@ See [Init](./init.md) for what [init](./glossary.md#init) asks, checks and write
 | `--model`                 | No       | Agent's default model                 | Model to use (e.g. `claude-sonnet-4-6`). Defaults to agent's default                                                   |
 | `--sandbox`               | No       | Config, or your OS's default provider | [Sandbox provider](./glossary.md#sandbox-provider) to use (`bwrap`, `seatbelt`, `docker`, `podman`)                    |
 | `--template`              | No       | Config, or asked interactively        | Template to scaffold (e.g. `blank`, `simple-loop`)                                                                     |
-| `--issue-tracker`         | No       | Config, or asked interactively        | [Issue tracker](./glossary.md#issue-tracker) to use (`github-issues`, `linear`, `beads`, `custom`)                      |
+| `--issue-tracker`         | No       | Config, or asked interactively        | [Issue tracker](./glossary.md#issue-tracker) to use (`github-issues`, `linear`, `beads`, `custom`)                     |
 | `--create-label`          | No       | Config, or asked interactively        | `true` / `false` — whether to create the `Sandcastle` GitHub label (only with `--issue-tracker github-issues`)         |
 | `--build-image`           | No       | Config, or asked interactively        | `true` / `false` — whether to build the sandbox image now (ignored with `--issue-tracker custom` or a native provider) |
 | `--install-template-deps` | No       | Config, or asked interactively        | `true` / `false` — whether to install template [host](./glossary.md#host) deps (e.g. `zod` for the planner templates)  |
@@ -36,6 +36,7 @@ Plans one [task](./glossary.md#task) document into parallel deliverables, gives 
 | `task-file`        | Yes      | —                             | Markdown task document, or a JSON deliverable with `--direct`       |
 | `--direct`         | No       | `false`                       | Read one complete JSON deliverable and skip the planner             |
 | `--bookmark`       | No       | —                             | Bookmark for the integrated revision of one approved Jujutsu task   |
+| `--issue`          | No       | —                             | Issue this run implements, linked from the dashboard                |
 | `--agents`         | No       | `4`                           | Maximum number of concurrent [agents](./glossary.md#agent)          |
 | `--agent`          | No       | `opencode`                    | [Agent](./glossary.md#agent) to use for every phase                 |
 | `--model`          | No       | Agent's default model         | Model id for the chosen agent                                       |
