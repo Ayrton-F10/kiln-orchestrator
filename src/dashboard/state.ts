@@ -1,109 +1,39 @@
-/* oxlint-disable eslint/max-lines-per-function */
 import { Service } from "@deepseek-ai/cordis";
 import type { Context } from "@deepseek-ai/cordis";
-import { Effect, Runtime } from "effect";
+import type { Effect } from "effect";
 import type { ServerResponse } from "node:http";
-import { jjWorkspaceManagerService } from "../JjWorkspaceManager.js";
-import type { RunOptions, RunResult } from "../run.js";
 import { registerShutdown } from "../shutdownRegistry.js";
-import { orchestrationDisplayKey, runDisplayKey } from "./display-ids.js";
-import { createDashboardJj } from "./jj.js";
-import type { DashboardOwner } from "./orchestration-recovery.js";
-import { createRegistry } from "./registry.js";
-import type { DashboardRegistry } from "./registry.js";
-import { createTracker } from "./tracker.js";
+import type { DashboardRuntime } from "./runtime.js";
+import { now } from "./run-factory.js";
+import { nextHistory, summarizePlan, summarizeRun } from "./state-helpers.js";
 import type {
-  DashboardRun,
   DashboardStartOptions,
   OrchestrationHistoryEdit,
   SandcastleDashboard,
 } from "./types.js";
-
-/** A tracked repository workspace. */
-export interface DashboardWorkspace {
-  readonly cwd: string;
-  readonly label: string;
-  readonly registry: DashboardRegistry;
-  readonly vcs: "git" | "jj";
-  readonly jj: ReturnType<typeof createDashboardJj>;
-  readonly trackRun: (
-    options: RunOptions,
-    label?: string,
-  ) => Promise<RunResult>;
-}
-
-const makeWorkspace = (
-  options: DashboardStartOptions,
-  runTask: (options: RunOptions) => Promise<RunResult>,
-  workspace: { cwd: string; owner: DashboardOwner },
-): Effect.Effect<DashboardWorkspace> =>
-  Effect.gen(function* () {
-    const { cwd, owner } = workspace;
-    const { jjCommandRunner } = options;
-    const registry = yield* Effect.promise(() => createRegistry(cwd, owner));
-    const detectedVcs =
-      options.vcs === "git"
-        ? "git"
-        : options.vcs === "jj"
-          ? "jj"
-          : yield* jjWorkspaceManagerService(jjCommandRunner)
-              .validate(cwd)
-              .pipe(
-                Effect.map(() => "jj" as const),
-                Effect.orElseSucceed(() => "git" as const),
-              );
-    const jj = createDashboardJj(registry, jjCommandRunner, detectedVcs);
-    yield* jj.graph;
-    const runtime = yield* Effect.runtime();
-    const runPromise = Runtime.runPromise(runtime);
-    const trackRun = createTracker({
-      registry,
-      runTask,
-      updateJj: (entry) => runPromise(jj.update(entry)),
-      forkJjUpdate: (entry) => {
-        Runtime.runFork(runtime)(jj.update(entry));
-      },
-      refreshGraph: () => runPromise(jj.graph).then(() => undefined),
-      defaultJjCommandRunner: jjCommandRunner,
-    });
-    return {
-      cwd,
-      label: cwd.split("/").filter(Boolean).pop() ?? cwd,
-      registry,
-      vcs: detectedVcs,
-      jj,
-      trackRun,
-    };
-  });
-
-export const canRerun = (
-  registry: DashboardRegistry,
-  run: Pick<DashboardRun, "status" | "meta" | "checkpoint">,
-): boolean => {
-  const meta = run.meta;
-  if (
-    run.status !== "failed" ||
-    meta === undefined ||
-    !registry.launches.has(meta.orchestrationId)
-  )
-    return false;
-  if (meta.phase === "planner")
-    return !registry.plans.has(meta.orchestrationId);
-  const plan = registry.plans.get(meta.orchestrationId);
-  if (plan?.outcome?.status !== "failed") return false;
-  if (meta.phase === "merger") return true;
-  return (
-    run.checkpoint !== undefined &&
-    plan.tasks.some(
-      (task) => task.key === meta.taskKey && task.outcome?.status === "failed",
-    )
-  );
-};
+import { makeWorkspace } from "./workspace.js";
+import type { DashboardWorkspace, WorkspaceTarget } from "./workspace.js";
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
     kilnDashboard: DashboardState;
   }
+}
+
+interface DashboardStateInput {
+  readonly ctx: Context;
+  readonly defaultWorkspace: DashboardWorkspace;
+  readonly open: (cwd: string) => Effect.Effect<DashboardWorkspace>;
+  readonly runtime: DashboardRuntime;
+}
+
+interface DashboardPluginInput {
+  readonly options: DashboardStartOptions;
+  readonly runTask: (
+    options: Parameters<DashboardWorkspace["trackRun"]>[0],
+  ) => ReturnType<DashboardWorkspace["trackRun"]>;
+  readonly owner: WorkspaceTarget["owner"];
+  readonly runtime: DashboardRuntime;
 }
 
 export class DashboardState extends Service {
@@ -112,39 +42,49 @@ export class DashboardState extends Service {
   private readonly opening = new Map<string, Promise<DashboardWorkspace>>();
   private closing: Promise<void> | undefined;
   readonly defaultWorkspace: DashboardWorkspace;
-  private readonly open: (cwd: string) => Promise<DashboardWorkspace>;
+  private readonly open: (cwd: string) => Effect.Effect<DashboardWorkspace>;
+  private readonly runtime: DashboardRuntime;
 
-  private constructor(
-    ctx: Context,
-    defaultWorkspace: DashboardWorkspace,
-    open: (cwd: string) => Promise<DashboardWorkspace>,
-  ) {
-    super(ctx, "kilnDashboard");
-    this.defaultWorkspace = defaultWorkspace;
-    this.open = open;
-    this.workspaces.set(defaultWorkspace.cwd, defaultWorkspace);
-    this.knownWorkspaces.set(defaultWorkspace.cwd, defaultWorkspace);
-    const unregister = registerShutdown(() => this.stopWorkspaces());
-    ctx.effect(() => async () => {
-      try {
-        await this.close();
-      } finally {
-        unregister();
-      }
+  private constructor(input: DashboardStateInput) {
+    super(input.ctx, "kilnDashboard");
+    this.defaultWorkspace = input.defaultWorkspace;
+    this.open = input.open;
+    this.runtime = input.runtime;
+    this.workspaces.set(input.defaultWorkspace.cwd, input.defaultWorkspace);
+    this.knownWorkspaces.set(
+      input.defaultWorkspace.cwd,
+      input.defaultWorkspace,
+    );
+    const unregister = registerShutdown(() => {
+      this.stopWorkspaces();
     });
+    input.ctx.effect(
+      () => () =>
+        this.close().finally(() => {
+          unregister();
+        }),
+    );
   }
 
-  static plugin(
-    options: DashboardStartOptions,
-    runTask: (options: RunOptions) => Promise<RunResult>,
-    owner: DashboardOwner,
-  ) {
-    return async (ctx: Context): Promise<void> => {
-      const open = (cwd: string) =>
-        Effect.runPromise(makeWorkspace(options, runTask, { cwd, owner }));
-      const defaultWorkspace = await open(options.cwd);
-      new DashboardState(ctx, defaultWorkspace, open);
-    };
+  static plugin(input: DashboardPluginInput) {
+    const open = (cwd: string) =>
+      makeWorkspace(input.options, input.runTask, {
+        cwd,
+        owner: input.owner,
+      });
+    return (ctx: Context): Promise<void> =>
+      input.runtime
+        .runPromise(open(input.options.cwd))
+        .then((defaultWorkspace) => {
+          const state = new DashboardState({
+            ctx,
+            defaultWorkspace,
+            open,
+            runtime: input.runtime,
+          });
+          void state;
+          return undefined;
+        });
   }
 
   getWorkspace(
@@ -158,7 +98,10 @@ export class DashboardState extends Service {
     { readonly cwd: string; readonly label: string }
   > {
     return new Map(
-      [...this.workspaces].map(([cwd, ws]) => [cwd, { cwd, label: ws.label }]),
+      [...this.workspaces].map(([cwd, workspace]) => [
+        cwd,
+        { cwd, label: workspace.label },
+      ]),
     );
   }
 
@@ -172,70 +115,69 @@ export class DashboardState extends Service {
       return Promise.resolve(existing);
     }
     const pending = this.opening.get(cwd);
-    if (pending !== undefined) return pending;
-    const workspace = this.open(cwd)
-      .then((ws) => {
-        this.knownWorkspaces.set(cwd, ws);
-        this.workspaces.set(cwd, ws);
-        return ws;
+    if (pending !== undefined) {
+      return pending;
+    }
+    const workspace = this.runtime
+      .runPromise(this.open(cwd))
+      .then((opened) => {
+        this.knownWorkspaces.set(cwd, opened);
+        this.workspaces.set(cwd, opened);
+        return opened;
       })
-      .finally(() => this.opening.delete(cwd));
+      .finally(() => {
+        this.opening.delete(cwd);
+      });
     this.opening.set(cwd, workspace);
     return workspace;
   }
 
-  async removeWorkspace(cwd: string): Promise<boolean> {
-    if (cwd === this.defaultWorkspace.cwd) return false;
+  removeWorkspace(cwd: string): Promise<boolean> {
+    if (cwd === this.defaultWorkspace.cwd) {
+      return Promise.resolve(false);
+    }
     const workspace = this.workspaces.get(cwd);
-    if (workspace === undefined) return false;
+    if (workspace === undefined) {
+      return Promise.resolve(false);
+    }
     workspace.registry.flush();
     this.workspaces.delete(cwd);
-    await workspace.registry.displayIds.ready();
-    return true;
+    return workspace.registry.displayIds.ready().then(() => true);
   }
 
-  async trackRun(options: RunOptions, label?: string): Promise<RunResult> {
+  trackRun(
+    options: Parameters<DashboardWorkspace["trackRun"]>[0],
+    label?: string,
+  ): ReturnType<DashboardWorkspace["trackRun"]> {
     const cwd = options.cwd ?? this.defaultWorkspace.cwd;
-    const workspace = this.getWorkspace(cwd) ?? (await this.addWorkspace(cwd));
-    if (
-      this.closing !== undefined ||
-      workspace.registry.shutdownSignal.aborted
-    ) {
-      throw new Error("Dashboard is closing");
-    }
-    return workspace.trackRun(options, label);
+    const found = this.getWorkspace(cwd);
+    return Promise.resolve(found ?? this.addWorkspace(cwd)).then(
+      (workspace) => {
+        if (
+          this.closing !== undefined ||
+          workspace.registry.shutdownSignal.aborted
+        ) {
+          throw new Error("Dashboard is closing");
+        }
+        return workspace.trackRun(options, label);
+      },
+    );
   }
 
-  async snapshot(workspace: DashboardWorkspace) {
+  snapshot(workspace: DashboardWorkspace) {
     const { registry } = workspace;
-    await registry.displayIds.ready();
-    return {
+    return registry.displayIds.ready().then(() => ({
       cwd: registry.cwd,
-      runs: [...registry.runs.values()].map((run) => {
-        const {
-          abortController: _abort,
-          checkpoint: _checkpoint,
-          ...entry
-        } = run;
-        const displayId = registry.displayIds.get(runDisplayKey(run));
-        return {
-          ...entry,
-          ...(entry.meta === undefined
-            ? { displayId }
-            : { orchestrationDisplayId: displayId }),
-          canRerun: canRerun(registry, run),
-        };
-      }),
-      plans: [...registry.plans.values()].map((plan) => ({
-        ...plan,
-        displayId: registry.displayIds.get(
-          orchestrationDisplayKey(plan.orchestrationId),
-        ),
-      })),
+      runs: [...registry.runs.values()].map((run) =>
+        summarizeRun(registry, run),
+      ),
+      plans: [...registry.plans.values()].map((plan) =>
+        summarizePlan(registry, plan),
+      ),
       orchestrationHistory: [...registry.orchestrationHistory.values()],
       graph: registry.graph,
       history: registry.history.slice(-200),
-    };
+    }));
   }
 
   editHistory(
@@ -258,22 +200,14 @@ export class DashboardState extends Service {
       tags: [],
       archived: false,
     };
-    const tags = [...current.tags];
-    let archived = current.archived;
-    if (edit.action === "set-archived") {
-      archived = edit.archived;
-    } else {
-      const index = tags.findIndex(
-        (tag) => tag.toLowerCase() === edit.tag.toLowerCase(),
-      );
-      if (edit.action === "add-tag" && index === -1) tags.push(edit.tag);
-      if (edit.action === "remove-tag" && index !== -1) tags.splice(index, 1);
-    }
-    const updated = { orchestrationId: id, tags, archived };
+    const updated = { orchestrationId: id, ...nextHistory(current, edit) };
     registry.orchestrationHistory.set(id, updated);
     if (!registry.flush(true)) {
-      if (previous === undefined) registry.orchestrationHistory.delete(id);
-      else registry.orchestrationHistory.set(id, previous);
+      if (previous === undefined) {
+        registry.orchestrationHistory.delete(id);
+      } else {
+        registry.orchestrationHistory.set(id, previous);
+      }
       return {
         status: 500,
         body: { error: "Could not save orchestration history." },
@@ -282,7 +216,7 @@ export class DashboardState extends Service {
     registry.publish({
       type: "orchestration_history_updated",
       runId: id,
-      timestamp: new Date(),
+      timestamp: now(),
     });
     return { status: 200, body: updated };
   }
@@ -290,27 +224,37 @@ export class DashboardState extends Service {
   subscribe(workspace: DashboardWorkspace, response: ServerResponse): void {
     const { clients } = workspace.registry;
     clients.add(response);
-    response.once("close", () => clients.delete(response));
+    response.once("close", () => {
+      clients.delete(response);
+    });
   }
 
   private stopWorkspaces(): void {
-    for (const ws of this.knownWorkspaces.values()) ws.registry.shutdown();
+    for (const workspace of this.knownWorkspaces.values()) {
+      workspace.registry.shutdown();
+    }
   }
 
   close(): Promise<void> {
-    if (this.closing !== undefined) return this.closing;
+    if (this.closing !== undefined) {
+      return this.closing;
+    }
     this.stopWorkspaces();
-    this.closing = Promise.allSettled(this.opening.values()).then(async () => {
-      this.stopWorkspaces();
-      for (const ws of this.knownWorkspaces.values()) {
-        for (const client of ws.registry.clients) client.end();
-      }
-      await Promise.all(
-        [...this.knownWorkspaces.values()].map((ws) =>
-          ws.registry.displayIds.ready(),
-        ),
-      );
-    });
+    this.closing = Promise.allSettled(this.opening.values())
+      .then(() => {
+        this.stopWorkspaces();
+        for (const workspace of this.knownWorkspaces.values()) {
+          for (const client of workspace.registry.clients) {
+            client.end();
+          }
+        }
+        return Promise.all(
+          [...this.knownWorkspaces.values()].map((workspace) =>
+            workspace.registry.displayIds.ready(),
+          ),
+        );
+      })
+      .then(() => undefined);
     return this.closing;
   }
 

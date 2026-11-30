@@ -83,13 +83,13 @@ export type {
 } from "./createWorktree.js";
 export type { PromptArgs } from "./PromptArgumentSubstitution.js";
 export type { AgentStreamEvent } from "./AgentStreamEmitter.js";
-export { startDashboard } from "./run.js";
+export { startDashboard } from "./startDashboard.js";
 export type {
   SandcastleDashboard,
   DashboardEvent,
   DashboardRun,
   Issue,
-} from "./dashboard/server.js";
+} from "./dashboard/types.js";
 export {
   createIssueTracker,
   createGitHubIssueTracker,

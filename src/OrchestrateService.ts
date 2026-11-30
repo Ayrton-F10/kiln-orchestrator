@@ -31,7 +31,7 @@ import { createIssueTracker } from "./dashboard/issue-tracker.js";
 import { createSandbox } from "./createSandbox.js";
 import { Display } from "./Display.js";
 import { Output } from "./Output.js";
-import { run, startDashboard } from "./run.js";
+import { run } from "./run.js";
 import { suspendSignalShutdown } from "./shutdownRegistry.js";
 
 export {
@@ -700,11 +700,13 @@ export const orchestrateRepo = (
     const dashboard =
       options.dashboard ??
       (yield* attempt("Could not start the dashboard", () =>
-        startDashboard({
-          cwd: options.cwd,
-          vcs: config.vcs,
-          ...(config.port === undefined ? {} : { port: config.port }),
-        }),
+        import("./startDashboard.js").then(({ startDashboard }) =>
+          startDashboard({
+            cwd: options.cwd,
+            vcs: config.vcs,
+            ...(config.port === undefined ? {} : { port: config.port }),
+          }),
+        ),
       ));
     // Sandboxes and worktrees register shared shutdown listeners that exit on
     // SIGINT. Suspend that exit while we own the dashboard so our handler can
