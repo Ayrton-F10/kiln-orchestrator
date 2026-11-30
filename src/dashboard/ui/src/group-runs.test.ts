@@ -19,8 +19,10 @@ const meta = (orchestrationId: string, phase: PhaseKind, taskKey?: string) => ({
 const run = (
   runId: string,
   phase: PhaseKind,
-  overrides: Partial<DashboardRun> = {},
-  taskKey?: string,
+  {
+    overrides = {},
+    taskKey,
+  }: { overrides?: Partial<DashboardRun>; taskKey?: string } = {},
 ): DashboardRun => ({
   runId,
   label: `${phase}${taskKey === undefined ? "" : `-${taskKey}`}`,
@@ -75,39 +77,55 @@ describe("groupRuns", () => {
       [run("planner", "planner")],
       [plan({ globalPhases: ["planner"], issueRef: "o/r#7", issue })],
     );
-    expect(grouped.orchestrations[0]!.issueRef).toBe("o/r#7");
-    expect(grouped.orchestrations[0]!.issue).toStrictEqual(issue);
+    expect(grouped.orchestrations[0].issueRef).toBe("o/r#7");
+    expect(grouped.orchestrations[0].issue).toStrictEqual(issue);
   });
 
   it("binds runs to their declared deliverable and phase", () => {
     const grouped = groupRuns(
       [
-        run("planner", "planner", { status: "completed" }),
-        run("impl", "implementer", { status: "running" }, "data-layer"),
-        run("review", "reviewer", { status: "queued" }, "data-layer"),
+        run("planner", "planner", { overrides: { status: "completed" } }),
+        run("impl", "implementer", {
+          overrides: { status: "running" },
+          taskKey: "data-layer",
+        }),
+        run("review", "reviewer", {
+          overrides: { status: "queued" },
+          taskKey: "data-layer",
+        }),
       ],
       [plan({ globalPhases: ["planner", "merger"] })],
     );
     expect(grouped.orchestrations).toHaveLength(1);
     const [orchestration] = grouped.orchestrations;
-    expect(orchestration!.name).toBe("phase chips");
-    expect(orchestration!.globalChips.map((chip) => chip.status)).toStrictEqual(
-      ["completed", "queued"],
-    );
-    const [task] = orchestration!.tasks;
-    expect(task!.chips.map((chip) => [chip.phase, chip.status])).toStrictEqual([
+    expect(orchestration.name).toBe("phase chips");
+    expect(orchestration.globalChips.map((chip) => chip.status)).toStrictEqual([
+      "completed",
+      "queued",
+    ]);
+    const [task] = orchestration.tasks;
+    expect(task.chips.map((chip) => [chip.phase, chip.status])).toStrictEqual([
       ["implementer", "running"],
       ["reviewer", "queued"],
     ]);
-    expect(orchestration!.runIds).toStrictEqual(["planner", "impl", "review"]);
+    expect(orchestration.runIds).toStrictEqual(["planner", "impl", "review"]);
   });
 
   it("lets a failure win over a running phase, and running over completed", () => {
     const failed = groupRuns(
       [
-        run("impl", "implementer", { status: "completed" }, "data-layer"),
-        run("review", "reviewer", { status: "failed" }, "data-layer"),
-        run("other", "implementer", { status: "running" }, "other"),
+        run("impl", "implementer", {
+          overrides: { status: "completed" },
+          taskKey: "data-layer",
+        }),
+        run("review", "reviewer", {
+          overrides: { status: "failed" },
+          taskKey: "data-layer",
+        }),
+        run("other", "implementer", {
+          overrides: { status: "running" },
+          taskKey: "other",
+        }),
       ],
       [
         plan({
@@ -129,29 +147,44 @@ describe("groupRuns", () => {
         }),
       ],
     );
-    expect(failed.orchestrations[0]!.status).toBe("failed");
+    expect(failed.orchestrations[0].status).toBe("failed");
 
     const running = groupRuns(
-      [run("impl", "implementer", { status: "running" }, "data-layer")],
+      [
+        run("impl", "implementer", {
+          overrides: { status: "running" },
+          taskKey: "data-layer",
+        }),
+      ],
       [plan()],
     );
-    expect(running.orchestrations[0]!.status).toBe("running");
+    expect(running.orchestrations[0].status).toBe("running");
 
     // A queued reviewer beats a completed implementer.
     const queued = groupRuns(
-      [run("impl", "implementer", { status: "completed" }, "data-layer")],
+      [
+        run("impl", "implementer", {
+          overrides: { status: "completed" },
+          taskKey: "data-layer",
+        }),
+      ],
       [plan()],
     );
-    expect(queued.orchestrations[0]!.status).toBe("queued");
+    expect(queued.orchestrations[0].status).toBe("queued");
   });
 
   it("marks a blocked deliverable and shows it without a run", () => {
     const grouped = groupRuns(
-      [run("impl", "implementer", { status: "failed" }, "data-layer")],
+      [
+        run("impl", "implementer", {
+          overrides: { status: "failed" },
+          taskKey: "data-layer",
+        }),
+      ],
       [
         plan({
           tasks: [
-            plan().tasks[0]!,
+            plan().tasks[0],
             {
               key: "blocked",
               title: "Blocked",
@@ -167,7 +200,7 @@ describe("groupRuns", () => {
         }),
       ],
     );
-    const blocked = grouped.orchestrations[0]!.tasks.find(
+    const blocked = grouped.orchestrations[0].tasks.find(
       (task) => task.key === "blocked",
     );
     expect(blocked?.blocked).toBe(true);
@@ -176,44 +209,48 @@ describe("groupRuns", () => {
       "blocked",
     ]);
     expect(blocked?.status).toBe("aborted");
-    expect(grouped.orchestrations[0]!.status).toBe("failed");
+    expect(grouped.orchestrations[0].status).toBe("failed");
   });
 
   it("shows fixer and re-reviewer only once they have run", () => {
     const before = groupRuns(
-      [run("impl", "implementer", {}, "data-layer")],
+      [run("impl", "implementer", { overrides: {}, taskKey: "data-layer" })],
       [plan()],
     );
     expect(
-      before.orchestrations[0]!.tasks[0]!.chips.map((chip) => chip.phase),
+      before.orchestrations[0].tasks[0].chips.map((chip) => chip.phase),
     ).toStrictEqual(["implementer", "reviewer"]);
 
     const after = groupRuns(
       [
-        run("impl", "implementer", {}, "data-layer"),
-        run("fix", "fixer", { status: "running" }, "data-layer"),
-        run("re-review", "re-reviewer", { status: "queued" }, "data-layer"),
+        run("impl", "implementer", { overrides: {}, taskKey: "data-layer" }),
+        run("fix", "fixer", {
+          overrides: { status: "running" },
+          taskKey: "data-layer",
+        }),
+        run("re-review", "re-reviewer", {
+          overrides: { status: "queued" },
+          taskKey: "data-layer",
+        }),
       ],
       [plan()],
     );
     expect(
-      after.orchestrations[0]!.tasks[0]!.chips.map((chip) => chip.phase),
+      after.orchestrations[0].tasks[0].chips.map((chip) => chip.phase),
     ).toStrictEqual(["implementer", "reviewer", "fixer", "re-reviewer"]);
   });
 
   it("carries partial review coverage onto the chip", () => {
     const grouped = groupRuns(
       [
-        run(
-          "review",
-          "reviewer",
-          { status: "completed", partial: true },
-          "data-layer",
-        ),
+        run("review", "reviewer", {
+          overrides: { status: "completed", partial: true },
+          taskKey: "data-layer",
+        }),
       ],
       [plan()],
     );
-    const reviewer = grouped.orchestrations[0]!.tasks[0]!.chips.find(
+    const reviewer = grouped.orchestrations[0].tasks[0].chips.find(
       (chip) => chip.phase === "reviewer",
     );
     expect(reviewer?.partial).toBe(true);
@@ -260,17 +297,17 @@ describe("groupRuns", () => {
       ],
     );
     expect(
-      grouped.orchestrations[0]!.tasks.map((task) => task.key),
+      grouped.orchestrations[0].tasks.map((task) => task.key),
     ).toStrictEqual(["first", "second", "third"]);
   });
 
   it("synthesizes a group when a run has metadata but no persisted plan", () => {
     const grouped = groupRuns(
-      [run("impl", "implementer", {}, "data-layer")],
+      [run("impl", "implementer", { overrides: {}, taskKey: "data-layer" })],
       [],
     );
     expect(grouped.orchestrations).toHaveLength(1);
-    expect(grouped.orchestrations[0]!.orchestrationId).toBe("orch-1");
-    expect(grouped.orchestrations[0]!.tasks[0]!.key).toBe("data-layer");
+    expect(grouped.orchestrations[0].orchestrationId).toBe("orch-1");
+    expect(grouped.orchestrations[0].tasks[0].key).toBe("data-layer");
   });
 });

@@ -1,28 +1,42 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { defineReviewReport, type ReviewReport } from "./review-report.js";
+import { afterEach, expect, test, vi } from "vitest";
+import { defineReviewReport, ReviewReport } from "./review-report.js";
 
 defineReviewReport();
 
+const createReport = (): ReviewReport => {
+  const element = document.createElement("review-report");
+  if (!(element instanceof ReviewReport)) {
+    throw new TypeError("review-report is not defined");
+  }
+  return element;
+};
+
+const shadowRootOf = (element: HTMLElement): ShadowRoot => {
+  const root = element.shadowRoot;
+  if (root === null) {
+    throw new Error("missing shadow root");
+  }
+  return root;
+};
+
 afterEach(() => vi.unstubAllGlobals());
 
-it("explains a lost connection and retries the review without changing selection", async () => {
-  let offline = true;
-  const fetchReport = vi.fn(async (_url: string) => {
-    if (offline) throw new TypeError("Failed to fetch");
-    return new Response(JSON.stringify({ review: { score: 91 } }));
-  });
+test("explains a lost connection and retries the review without changing selection", async () => {
+  const fetchReport = vi
+    .fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce(Response.json({ review: { score: 91 } }));
   vi.stubGlobal("fetch", fetchReport);
-  const report = document.createElement("review-report") as ReviewReport;
+  const report = createReport();
   report.cwd = "/projects/repo with spaces";
   report.runId = "orchestration:reviewer:task";
-  const root = report.shadowRoot!;
+  const root = shadowRootOf(report);
 
   await expect
     .poll(() => root.querySelector(".content")?.textContent)
     .toContain("Could not reach the dashboard server");
   expect(fetchReport).toHaveBeenCalledTimes(1);
 
-  offline = false;
   root.querySelector<HTMLButtonElement>("button.retry")?.click();
   await expect
     .poll(() => root.querySelector(".content")?.textContent)
@@ -33,18 +47,18 @@ it("explains a lost connection and retries the review without changing selection
   );
 });
 
-it("loads a Markdown report when the connection returns and JSON is unavailable", async () => {
+test("loads a Markdown report when the connection returns and JSON is unavailable", async () => {
   const fetchReport = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockRejectedValueOnce(new TypeError("Failed to fetch"))
     .mockResolvedValueOnce(new Response("", { status: 404 }))
     .mockResolvedValueOnce(
       new Response("## Review findings\n\n- No findings."),
     );
   vi.stubGlobal("fetch", fetchReport);
-  const report = document.createElement("review-report") as ReviewReport;
+  const report = createReport();
   report.runId = "orchestration:reviewer:task";
-  const root = report.shadowRoot!;
+  const root = shadowRootOf(report);
 
   await expect
     .poll(() => root.querySelector(".content")?.textContent)

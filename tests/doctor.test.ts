@@ -1,5 +1,11 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -67,6 +73,62 @@ const project = (files: {
   }
   return dir;
 };
+
+/** A pi config dir whose catalog names one custom provider. */
+const piCatalog = (modelIds: readonly string[]): string => {
+  const dir = mkdtempSync(path.join(tmpdir(), "e2e-pi-"));
+  onTestFinished(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  writeFileSync(
+    path.join(dir, "models.json"),
+    JSON.stringify({
+      providers: {
+        tokenharbor: {
+          baseUrl: "https://tokenharbor.example/v1",
+          apiKey: "$TOKENHARBOR_API_KEY",
+          api: "openai-completions",
+          models: modelIds.map((id) => ({ id, name: id })),
+        },
+      },
+    }),
+  );
+  return dir;
+};
+
+/**
+ * A fake `pi` on PATH. POSIX only: Windows cannot run a shebang script from
+ * `spawn` without a shell, and the host-checks tests already cover the
+ * platform-independent paths.
+ */
+const fakePi = (authJson: string): string => {
+  const dir = mkdtempSync(path.join(tmpdir(), "e2e-pi-bin-"));
+  onTestFinished(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const binary = path.join(dir, "pi");
+  writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const [command] = process.argv.slice(2);
+if (command === "auth") {
+  console.log(${JSON.stringify(authJson)});
+  process.exit(0);
+}
+console.log("pi 0.1.0");
+`,
+  );
+  chmodSync(binary, 0o755);
+  return dir;
+};
+
+/** `env` with `dir` first on PATH. */
+const withPath = (dir: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...env,
+  PATH: [dir, env.PATH ?? ""]
+    .filter((entry) => entry !== "")
+    .join(path.delimiter),
+});
 
 /** The flags that check the host, with a provider that needs nothing. */
 const HOST_ONLY = [
@@ -156,4 +218,86 @@ describe("kiln doctor", () => {
 
     expect(result.output).toContain(`${defaultSandboxProvider()} sandbox`);
   });
+
+  it("keeps an unknown agent as a name, so the doctor can report it", async () => {
+    const dir = project({});
+
+    const result = await doctor(["--host-only", "--agent", "nonexistent"], dir);
+
+    expect(result.output).toContain("nonexistent");
+  });
+
+  it("resolves a model against the host's pi catalog", async () => {
+    const dir = project({
+      config: JSON.stringify({
+        agent: "pi",
+        model: "tokenharbor/deepseek-v4.1-flash",
+      }),
+      env: "TOKENHARBOR_API_KEY=secret\n",
+    });
+
+    const result = await doctor(["--host-only"], dir, {
+      ...process.env,
+      PI_CODING_AGENT_DIR: piCatalog(["deepseek-v4.1-flash"]),
+      TOKENHARBOR_API_KEY: "secret",
+    });
+
+    expect(result.output).toContain("is in");
+    expect(result.output).toContain("1 provider");
+  });
+
+  it("warns when the model isn't in the host's pi catalog", async () => {
+    const dir = project({
+      config: JSON.stringify({ agent: "pi", model: "tokenharbor/other-model" }),
+      env: "TOKENHARBOR_API_KEY=secret\n",
+    });
+
+    const result = await doctor(["--host-only"], dir, {
+      ...process.env,
+      PI_CODING_AGENT_DIR: piCatalog(["deepseek-v4.1-flash"]),
+      TOKENHARBOR_API_KEY: "secret",
+    });
+
+    expect(result.output).toContain("isn't in");
+  });
+
+  it("warns about a declared var that carries no value", async () => {
+    const dir = project({
+      config: JSON.stringify({ agent: "codex" }),
+      env: "CODEX_API_KEY=\n",
+    });
+
+    const result = await doctor(["--host-only"], dir);
+
+    expect(result.output).toContain("declared env vars");
+    expect(result.output).toContain("CODEX_API_KEY");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "reads pi's own credential answer",
+    async () => {
+      const dir = project({
+        config: JSON.stringify({
+          agent: "pi",
+          model: "tokenharbor/deepseek-v4.1-flash",
+        }),
+        env: "TOKENHARBOR_API_KEY=secret\n",
+      });
+      const bin = fakePi(
+        JSON.stringify({
+          status: "not_ready",
+          provider: "tokenharbor",
+          reason: "credentials_not_configured",
+        }),
+      );
+
+      const result = await doctor(["--host-only"], dir, {
+        ...withPath(bin, process.env),
+        PI_CODING_AGENT_DIR: piCatalog(["deepseek-v4.1-flash"]),
+        TOKENHARBOR_API_KEY: "secret",
+      });
+
+      expect(result.output).toContain("pi has no credential for");
+    },
+  );
 });

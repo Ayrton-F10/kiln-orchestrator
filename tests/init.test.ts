@@ -20,6 +20,16 @@ const hasJj = (process.env.PATH ?? "")
   .split(delimiter)
   .some((dir) => existsSync(join(dir, "jj")));
 
+const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const jsonObject = (value: unknown): Record<string, unknown> => {
+  if (!isJsonObject(value)) {
+    throw new TypeError("expected a JSON object");
+  }
+  return value;
+};
+
 const nativeInitFlags = [
   "--sandbox",
   "bwrap",
@@ -378,10 +388,7 @@ describe("sandcastle init (non-interactive)", () => {
     const editedMain = `${readFileSync(mainPath, "utf8")}\n// custom\n`;
     writeFileSync(mainPath, editedMain);
     const configPath = join(repo.dir, ".sandcastle", "config.json");
-    const oldConfig = JSON.parse(readFileSync(configPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const oldConfig = jsonObject(JSON.parse(readFileSync(configPath, "utf8")));
     delete oldConfig.vcs;
     delete oldConfig.reviewAgent;
     writeFileSync(configPath, `${JSON.stringify(oldConfig, null, 2)}\n`);

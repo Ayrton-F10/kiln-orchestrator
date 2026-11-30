@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  planOrchestrationWaves,
-  type OrchestrateTask,
-} from "@ai-hero/sandcastle";
+import { planOrchestrationWaves } from "@ai-hero/sandcastle";
+import type { OrchestrateTask } from "@ai-hero/sandcastle";
 
 const task = (
   key: string,

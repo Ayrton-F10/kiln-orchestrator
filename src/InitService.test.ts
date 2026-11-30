@@ -203,7 +203,7 @@ describe("InitService scaffold", () => {
     const dir = await makeDir();
     await runScaffold(dir);
 
-    const config = JSON.parse(
+    const config: unknown = JSON.parse(
       await readFile(join(dir, ".sandcastle", "config.json"), "utf8"),
     );
     expect(config).toStrictEqual({
@@ -260,12 +260,12 @@ describe("InitService scaffold", () => {
     expect(second.createdFiles).not.toContain("main.mts");
 
     // User edits are untouched.
-    expect(await readFile(join(configDir, "main.mts"), "utf8")).toBe(
+    await expect(readFile(join(configDir, "main.mts"), "utf8")).resolves.toBe(
       editedMain,
     );
-    expect(await readFile(join(configDir, ".env.example"), "utf8")).toContain(
-      "MY_VAR=",
-    );
+    await expect(
+      readFile(join(configDir, ".env.example"), "utf8"),
+    ).resolves.toContain("MY_VAR=");
 
     // Missing config keys are filled in, existing ones and unknown keys stay.
     expect(
@@ -1588,7 +1588,7 @@ describe("InitService scaffold", () => {
       }
       // List: filter by the ready label, overridable, and emit a JSON array.
       expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain(
-        "${LINEAR_READY_LABEL:-ready-for-agent}",
+        `\${LINEAR_READY_LABEL:-ready-for-agent}`,
       );
       expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain("labels");
       expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain(".errors");

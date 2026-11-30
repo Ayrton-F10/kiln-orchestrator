@@ -280,7 +280,9 @@ test("serves a persisted review report as markdown and JSON", async () => {
   try {
     const runId = "orch-1:reviewer:task";
     dashboard.createStandaloneBridge(runId, "reviewer");
-    dashboard.runs.get(runId)!.reportPath = reportPath;
+    const entry = dashboard.runs.get(runId);
+    assert(entry);
+    entry.reportPath = reportPath;
     const base = `/api/runs/${encodeURIComponent(runId)}/report`;
     const markdown = await httpRequest(new URL(base, dashboard.url));
     expect(markdown.status).toBe(200);

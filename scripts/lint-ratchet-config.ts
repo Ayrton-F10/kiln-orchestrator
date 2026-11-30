@@ -64,6 +64,15 @@ export const TOOLING_TESTS: readonly string[] = [
 ];
 
 /**
+ * The dashboard UI tests. They need jsdom and the Vite alias, so they stay
+ * under src/ instead of moving to tests/. Mirrors the `dashboard-ui` vitest
+ * project in vitest.config.ts.
+ */
+export const DASHBOARD_UI_TESTS: readonly string[] = [
+  "src/dashboard/ui/src/**/*.test.ts",
+];
+
+/**
  * Effect diagnostics that do not apply where they are reported. The language
  * service has no per-file config, so these live here. `"*"` exempts every
  * Effect diagnostic.

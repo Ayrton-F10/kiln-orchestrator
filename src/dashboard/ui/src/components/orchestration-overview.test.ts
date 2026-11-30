@@ -1,11 +1,43 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import type { OrchestrationGroupModel, TaskRowModel } from "../group-runs.js";
 import {
   defineOrchestrationOverview,
-  type OrchestrationOverview,
+  OrchestrationOverview,
 } from "./orchestration-overview.js";
 
 defineOrchestrationOverview();
+
+const createOverview = (): OrchestrationOverview => {
+  const element = document.createElement("orchestration-overview");
+  if (!(element instanceof OrchestrationOverview)) {
+    throw new TypeError("orchestration-overview is not defined");
+  }
+  return element;
+};
+
+const shadowRootOf = (element: HTMLElement): ShadowRoot => {
+  const root = element.shadowRoot;
+  if (root === null) {
+    throw new Error("missing shadow root");
+  }
+  return root;
+};
+
+const runIdFrom = (event: Event): string => {
+  if (!("detail" in event)) {
+    throw new Error("expected an event detail");
+  }
+  const detail: unknown = event.detail;
+  if (
+    typeof detail === "object" &&
+    detail !== null &&
+    "runId" in detail &&
+    typeof detail.runId === "string"
+  ) {
+    return detail.runId;
+  }
+  throw new Error("expected a runId in the event detail");
+};
 
 const completed: TaskRowModel = {
   key: "done",
@@ -54,10 +86,8 @@ const failed: TaskRowModel = {
   ],
 };
 
-it("puts failures first, distinguishes skipped reviews, and opens the relevant phase", () => {
-  const overview = document.createElement(
-    "orchestration-overview",
-  ) as OrchestrationOverview;
+test("puts failures first, distinguishes skipped reviews, and opens the relevant phase", () => {
+  const overview = createOverview();
   const group: OrchestrationGroupModel = {
     orchestrationId: "orch",
     name: "Greeting",
@@ -70,7 +100,7 @@ it("puts failures first, distinguishes skipped reviews, and opens the relevant p
     runIds: ["implement", "skip", "re-review"],
   };
   overview.group = group;
-  const root = overview.shadowRoot!;
+  const root = shadowRootOf(overview);
   expect(root.querySelector(".duration")?.textContent).toBe("1m 12s");
   const tasks = root.querySelectorAll(".task");
   expect(tasks[0].querySelector("h4")?.textContent).toBe("Verify setup");
@@ -82,16 +112,14 @@ it("puts failures first, distinguishes skipped reviews, and opens the relevant p
 
   const selected: string[] = [];
   overview.addEventListener("select-run", (event) => {
-    selected.push((event as CustomEvent<{ runId: string }>).detail.runId);
+    selected.push(runIdFrom(event));
   });
   tasks[0].querySelector<HTMLButtonElement>(".note button")?.click();
   expect(selected).toStrictEqual(["re-review"]);
 });
 
-it("summarizes older PR-Agent failures and titles unnamed orchestrations from the plan", () => {
-  const overview = document.createElement(
-    "orchestration-overview",
-  ) as OrchestrationOverview;
+test("summarizes older PR-Agent failures and titles unnamed orchestrations from the plan", () => {
+  const overview = createOverview();
   overview.group = {
     orchestrationId: "legacy",
     name: "orchestrate-1795530125804",
@@ -119,7 +147,7 @@ it("summarizes older PR-Agent failures and titles unnamed orchestrations from th
       },
     ],
   };
-  const root = overview.shadowRoot!;
+  const root = shadowRootOf(overview);
   expect(root.querySelector("h2")?.textContent).toBe("Greeting script");
   expect(root.querySelector(".note")?.textContent).toContain(
     "There were no changes for PR-Agent to review.",

@@ -1,10 +1,28 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 import type { DashboardRun } from "../types.js";
-import { defineRunDetail, type RunDetail } from "./run-detail.js";
-import { defineRunList, type RunList } from "./run-list.js";
+import { defineRunDetail, RunDetail } from "./run-detail.js";
+import { defineRunList, RunList } from "./run-list.js";
 
 defineRunDetail();
 defineRunList();
+
+const shadowRootOf = (element: HTMLElement): ShadowRoot => {
+  const root = element.shadowRoot;
+  if (root === null) {
+    throw new Error("expected an open shadow root");
+  }
+  return root;
+};
+
+const requireElement = <T extends Element>(
+  element: T | null,
+  description: string,
+): T => {
+  if (element === null) {
+    throw new Error(`missing ${description}`);
+  }
+  return element;
+};
 
 const run: DashboardRun = {
   runId: "test",
@@ -17,18 +35,23 @@ const run: DashboardRun = {
   events: [],
 };
 
-it("combines multiple status badges with search and clears them with All", () => {
-  const list = document.createElement("run-list") as RunList;
+test("combines multiple status badges with search and clears them with All", () => {
+  const list = new RunList();
   const runs: DashboardRun[] = [
     run,
     { ...run, runId: "lint", label: "Run lint", status: "failed" },
     { ...run, runId: "deploy", label: "Deploy site", status: "running" },
   ];
   list.update(runs, [], null, false);
-  const root = list.shadowRoot!;
-  const search = root.querySelector("input")!;
-  const badge = (status: string): HTMLButtonElement =>
-    root.querySelector(`button[data-status="${status}"]`)!;
+  const root = shadowRootOf(list);
+  const search = requireElement(root.querySelector("input"), "input");
+  const badge = (status: string): HTMLButtonElement => {
+    const selector = `button[data-status="${status}"]`;
+    return requireElement(
+      root.querySelector<HTMLButtonElement>(selector),
+      selector,
+    );
+  };
   const cardCount = (): number => root.querySelectorAll("run-card").length;
 
   expect(cardCount()).toBe(3);
@@ -41,7 +64,7 @@ it("combines multiple status badges with search and clears them with All", () =>
   search.value = "LOGIN";
   search.dispatchEvent(new Event("input"));
   list.update([...runs], [], null, false);
-  expect(root.querySelector(".empty")?.textContent).toMatch(/No runs match/);
+  expect(root.querySelector(".empty")?.textContent).toMatch(/No runs match/u);
   expect(root.querySelector("input")).toBe(search);
 
   badge("").click();
@@ -50,25 +73,30 @@ it("combines multiple status badges with search and clears them with All", () =>
   expect(badge("failed").getAttribute("aria-pressed")).toBe("false");
 });
 
-it("keeps status-group disclosure and card identity when a run changes status", () => {
-  const list = document.createElement("run-list") as RunList;
+test("keeps status-group disclosure and card identity when a run changes status", () => {
+  const list = new RunList();
   const running: DashboardRun = {
     ...run,
     runId: "in-flight",
     status: "running",
   };
   list.update([run, running], [], null, false);
-  const root = list.shadowRoot!;
-  const groupToggle = root.querySelector<HTMLButtonElement>(".group-toggle")!;
+  const root = shadowRootOf(list);
+  const groupToggle = requireElement(
+    root.querySelector<HTMLButtonElement>(".group-toggle"),
+    ".group-toggle",
+  );
   const card = root.querySelector('[data-key="run:in-flight"]');
   groupToggle.click();
-  const completed = root.querySelector<HTMLDetailsElement>(
-    'details[data-group="completed"]',
-  )!;
+  const completed = requireElement(
+    root.querySelector<HTMLDetailsElement>('details[data-group="completed"]'),
+    "completed group",
+  );
   completed.open = false;
-  const active = root.querySelector<HTMLDetailsElement>(
-    'details[data-group="running"]',
-  )!;
+  const active = requireElement(
+    root.querySelector<HTMLDetailsElement>('details[data-group="running"]'),
+    "running group",
+  );
   expect(active.contains(card)).toBe(true);
 
   list.update(
@@ -89,8 +117,8 @@ it("keeps status-group disclosure and card identity when a run changes status", 
   expect(completed.open).toBe(false);
 });
 
-it("keeps the activity filter during live updates and displays actual raw output", () => {
-  const detail = document.createElement("run-detail") as RunDetail;
+test("keeps the activity filter during live updates and displays actual raw output", () => {
+  const detail = new RunDetail();
   const timestamp = run.startedAt;
   const update: DashboardRun = {
     ...run,
@@ -106,9 +134,11 @@ it("keeps the activity filter during live updates and displays actual raw output
     ],
   };
   detail.run = update;
-  const root = detail.shadowRoot!;
-  const stream = root.querySelector("agent-stream")!.shadowRoot!;
-  const filter = stream.querySelector("select")!;
+  const root = shadowRootOf(detail);
+  const stream = shadowRootOf(
+    requireElement(root.querySelector("agent-stream"), "agent-stream"),
+  );
+  const filter = requireElement(stream.querySelector("select"), "select");
   expect(root.querySelector(".duration")?.textContent).toBe("1m 12s");
   expect(stream.querySelector(".message")?.textContent).toContain(
     "src/main.ts",
@@ -123,8 +153,8 @@ it("keeps the activity filter during live updates and displays actual raw output
   expect(root.querySelector("agent-stream")?.shadowRoot).toBe(stream);
 });
 
-it("formats reviewer output while displaying HTML as literal text", () => {
-  const detail = document.createElement("run-detail") as RunDetail;
+test("formats reviewer output while displaying HTML as literal text", () => {
+  const detail = new RunDetail();
   detail.run = {
     ...run,
     meta: {
@@ -156,8 +186,8 @@ it("formats reviewer output while displaying HTML as literal text", () => {
   );
 });
 
-it("filters archived orchestrations and keeps custom tags separate from status", () => {
-  const list = document.createElement("run-list") as RunList;
+test("filters archived orchestrations and keeps custom tags separate from status", () => {
+  const list = new RunList();
   const orchestrated = (id: string): DashboardRun => ({
     ...run,
     runId: id,
@@ -174,32 +204,45 @@ it("filters archived orchestrations and keeps custom tags separate from status",
       { orchestrationId: "archived", tags: ["Wave 2"], archived: true },
     ],
   );
-  const root = list.shadowRoot!;
+  const root = shadowRootOf(list);
   const active = '[data-key="orchestration:active"]';
   const archived = '[data-key="orchestration:archived"]';
-  expect(root.querySelector(active)).toBeTruthy();
+  expect(root.querySelector(active)).not.toBeNull();
   expect(root.querySelector(archived)).toBeNull();
 
-  const tags = root.querySelector<HTMLDetailsElement>(".tag-filter")!;
+  const tags = requireElement(
+    root.querySelector<HTMLDetailsElement>(".tag-filter"),
+    ".tag-filter",
+  );
   tags.open = true;
-  tags.querySelector<HTMLButtonElement>('button[data-tag="failed"]')!.click();
+  requireElement(
+    tags.querySelector<HTMLButtonElement>('button[data-tag="failed"]'),
+    "failed tag",
+  ).click();
   expect(tags.open).toBe(false);
-  expect(root.querySelector(active)).toBeTruthy();
+  expect(root.querySelector(active)).not.toBeNull();
   expect(root.querySelector("run-card")).toBeNull();
 
-  const failedStatus = root.querySelector<HTMLButtonElement>(
-    'button[data-status="failed"]',
-  )!;
+  const failedStatus = requireElement(
+    root.querySelector<HTMLButtonElement>('button[data-status="failed"]'),
+    "failed status",
+  );
   failedStatus.click();
   expect(root.querySelector(active)).toBeNull();
   failedStatus.click();
-  root.querySelector<HTMLButtonElement>(".archive-filter")!.click();
+  requireElement(
+    root.querySelector<HTMLButtonElement>(".archive-filter"),
+    ".archive-filter",
+  ).click();
   expect(root.querySelector(active)).toBeNull();
-  expect(root.querySelector(archived)).toBeTruthy();
+  expect(root.querySelector(archived)).not.toBeNull();
   expect(tags.querySelector(".tag-selection")?.textContent).toBe("All tags");
   expect(root.querySelector(".archive-filter .view-count")?.textContent).toBe(
     "1",
   );
-  root.querySelector<HTMLButtonElement>(".active-filter")!.click();
-  expect(root.querySelector(active)).toBeTruthy();
+  requireElement(
+    root.querySelector<HTMLButtonElement>(".active-filter"),
+    ".active-filter",
+  ).click();
+  expect(root.querySelector(active)).not.toBeNull();
 });
