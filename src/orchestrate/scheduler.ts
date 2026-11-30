@@ -37,17 +37,18 @@ export const parseDirectTaskDocument = (document: string): OrchestrateTask => {
 };
 
 /**
- * Validate the planner's output and its dependency graph: unique keys, known
- * dependencies and no cycles. `Output.object` has already checked the shape;
- * this checks the relationships the scheduler relies on.
+ * Index tasks by key and check the relationships the scheduler relies on:
+ * unique keys and known dependencies. `Output.object` has already checked the
+ * shape; this checks the graph.
  */
-export const parsePlan = (input: unknown): readonly OrchestrateTask[] => {
-  const parsed = planSchema.parse(input);
-  const byKey = new Map(parsed.tasks.map((task) => [task.key, task]));
-  if (byKey.size !== parsed.tasks.length) {
+const indexTaskGraph = (
+  tasks: readonly OrchestrateTask[],
+): ReadonlyMap<string, OrchestrateTask> => {
+  const byKey = new Map(tasks.map((task) => [task.key, task]));
+  if (byKey.size !== tasks.length) {
     throw new Error("The plan contains duplicate task keys.");
   }
-  for (const task of parsed.tasks) {
+  for (const task of tasks) {
     for (const dependency of task.dependsOn) {
       if (!byKey.has(dependency)) {
         throw new Error(
@@ -56,7 +57,14 @@ export const parsePlan = (input: unknown): readonly OrchestrateTask[] => {
       }
     }
   }
+  return byKey;
+};
 
+/** Depth-first walk that rejects a cycle anywhere in the graph. */
+const assertAcyclic = (
+  byKey: ReadonlyMap<string, OrchestrateTask>,
+  tasks: readonly OrchestrateTask[],
+): void => {
   const visiting = new Set<string>();
   const visited = new Set<string>();
   const visit = (key: string): void => {
@@ -73,9 +81,19 @@ export const parsePlan = (input: unknown): readonly OrchestrateTask[] => {
     visiting.delete(key);
     visited.add(key);
   };
-  for (const task of parsed.tasks) {
+  for (const task of tasks) {
     visit(task.key);
   }
+};
+
+/**
+ * Validate the planner's output and its dependency graph: unique keys, known
+ * dependencies and no cycles.
+ */
+export const parsePlan = (input: unknown): readonly OrchestrateTask[] => {
+  const parsed = planSchema.parse(input);
+  const byKey = indexTaskGraph(parsed.tasks);
+  assertAcyclic(byKey, parsed.tasks);
   return parsed.tasks.map((task) => ({
     key: task.key,
     title: task.title,
@@ -84,6 +102,42 @@ export const parsePlan = (input: unknown): readonly OrchestrateTask[] => {
     dependsOn: task.dependsOn,
     branch: task.branch,
   }));
+};
+
+const readyTasks = (
+  remaining: readonly OrchestrateTask[],
+  completed: ReadonlySet<string>,
+): readonly OrchestrateTask[] =>
+  remaining.filter((task) =>
+    task.dependsOn.every((dependency) => completed.has(dependency)),
+  );
+
+/** The next wave: ready tasks up to the cap, or a cycle error. */
+const nextWave = (
+  remaining: readonly OrchestrateTask[],
+  completed: ReadonlySet<string>,
+  limit: number,
+): readonly OrchestrateTask[] => {
+  const ready = readyTasks(remaining, completed);
+  if (ready.length === 0) {
+    throw new Error("The plan has a dependency cycle.");
+  }
+  return ready.slice(0, limit);
+};
+
+const completeWave = (
+  remaining: OrchestrateTask[],
+  wave: readonly OrchestrateTask[],
+  completed: Set<string>,
+): void => {
+  for (const task of wave) {
+    completed.add(task.key);
+  }
+  for (let index = remaining.length - 1; index >= 0; index--) {
+    if (completed.has(remaining[index]?.key ?? "")) {
+      remaining.splice(index, 1);
+    }
+  }
 };
 
 /**
@@ -95,41 +149,15 @@ export const planOrchestrationWaves = (
   tasks: readonly OrchestrateTask[],
   cap: number,
 ): readonly (readonly OrchestrateTask[])[] => {
-  const byKey = new Map(tasks.map((task) => [task.key, task]));
-  if (byKey.size !== tasks.length) {
-    throw new Error("The plan contains duplicate task keys.");
-  }
-  for (const task of tasks) {
-    for (const dependency of task.dependsOn) {
-      if (!byKey.has(dependency)) {
-        throw new Error(
-          `Task ${task.key} depends on unknown task ${dependency}.`,
-        );
-      }
-    }
-  }
-
+  indexTaskGraph(tasks);
   const limit = Math.max(1, Math.floor(cap));
   const remaining = [...tasks];
   const completed = new Set<string>();
   const waves: OrchestrateTask[][] = [];
   while (remaining.length > 0) {
-    const ready = remaining.filter((task) =>
-      task.dependsOn.every((dependency) => completed.has(dependency)),
-    );
-    if (ready.length === 0) {
-      throw new Error("The plan has a dependency cycle.");
-    }
-    const wave = ready.slice(0, limit);
-    waves.push(wave);
-    for (const task of wave) {
-      completed.add(task.key);
-    }
-    for (let index = remaining.length - 1; index >= 0; index--) {
-      if (completed.has(remaining[index]?.key ?? "")) {
-        remaining.splice(index, 1);
-      }
-    }
+    const wave = nextWave(remaining, completed, limit);
+    waves.push([...wave]);
+    completeWave(remaining, wave, completed);
   }
   return waves;
 };

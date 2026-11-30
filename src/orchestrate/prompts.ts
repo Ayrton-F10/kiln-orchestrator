@@ -1,7 +1,6 @@
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { z } from "zod";
 import { describeError, OrchestrateError } from "./config.js";
 
@@ -16,15 +15,16 @@ const reviewSchema = z.object({
 export const parseReview = (
   stdout: string,
 ): { readonly approved: boolean; readonly comments: string } => {
-  const match = /<review>([\s\S]*?)<\/review>/u.exec(stdout);
-  if (match?.[1] === undefined) {
+  const match = /<review>(?<body>[\s\S]*?)<\/review>/u.exec(stdout);
+  const body = match?.groups?.body;
+  if (body === undefined) {
     return {
       approved: false,
       comments: "The reviewer did not emit a <review> result.",
     };
   }
   try {
-    const result = reviewSchema.safeParse(JSON.parse(match[1]));
+    const result = reviewSchema.safeParse(JSON.parse(body));
     return result.success
       ? result.data
       : {
@@ -44,7 +44,7 @@ export const parseReview = (
  * the bundled CLI, so both `tsx src/main.ts` and `dist/main.js` find them.
  */
 const promptCandidates = (name: PromptName): readonly string[] => {
-  const here = dirname(fileURLToPath(import.meta.url));
+  const here = import.meta.dirname;
   return [
     join(here, "prompts", `${name}.md`),
     join(here, "orchestrate", "prompts", `${name}.md`),

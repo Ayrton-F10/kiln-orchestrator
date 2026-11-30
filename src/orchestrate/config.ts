@@ -1,5 +1,5 @@
 import { FileSystem } from "@effect/platform";
-import { Data, Effect } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { join } from "node:path";
 import { z } from "zod";
 import { defaultSandboxProvider, getAgent } from "../InitService.js";
@@ -131,14 +131,16 @@ export const readOrchestrateConfigFile = (
           }),
       ),
     );
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch (error) {
-      return yield* new OrchestrateError({
-        message: `${configPath(cwd)} is not valid JSON: ${describeError(error)}`,
-      });
-    }
+    const parsed = yield* Schema.decodeUnknown(
+      Schema.parseJson(Schema.Unknown),
+    )(text).pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestrateError({
+            message: `${configPath(cwd)} is not valid JSON: ${describeError(error)}`,
+          }),
+      ),
+    );
     const result = configFileSchema.safeParse(parsed);
     if (!result.success) {
       return yield* new OrchestrateError({

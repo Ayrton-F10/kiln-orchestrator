@@ -60,10 +60,10 @@
     "sandcastle": "dist/main.js"
   },
   "scripts": {
-    "build": "tsup && npm run build:ui && node scripts/build-dsh-panel.mjs",
+    "build": "tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
     "build:ui": "vite build --config src/dashboard/ui/vite.config.ts",
     "prototype:history": "vite --config src/dashboard/ui/vite.config.ts --host 127.0.0.1 --open \"/?prototype=history&variant=deliverables\"",
-    "postbuild": "node scripts/copy-templates.mjs && node scripts/check-public-types-effect-free.mjs",
+    "postbuild": "tsx scripts/copy-templates.ts && node scripts/check-public-types-effect-free.mjs",
     "pretest": "tsx scripts/ensure-build.ts",
     "test": "vitest run",
     "test:watch": "vitest",

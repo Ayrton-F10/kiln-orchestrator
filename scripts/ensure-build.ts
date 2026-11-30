@@ -24,8 +24,8 @@ const INPUTS = [
   "tsup.config.ts",
   "tsconfig.json",
   "packages/kiln-dsh-panel",
-  "scripts/build-dsh-panel.mjs",
-  "scripts/copy-templates.mjs",
+  "scripts/build-dsh-panel.ts",
+  "scripts/copy-templates.ts",
   "scripts/check-public-types-effect-free.mjs",
 ];
 

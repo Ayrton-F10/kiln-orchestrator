@@ -17,13 +17,14 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, posix } from "node:path";
+import { env } from "node:process";
 
 /** Pi's catalog file, inside its config dir. */
 export const PI_MODELS_FILE = "models.json";
 
 /** The host's pi config dir: `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`. */
 export const piConfigDir = (): string => {
-  const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+  const configured = env.PI_CODING_AGENT_DIR?.trim();
   return configured !== undefined && configured.length > 0
     ? configured
     : join(homedir(), ".pi", "agent");
@@ -38,20 +39,21 @@ export const piSandboxConfigDir = (sandboxHome: string): string =>
  * pi itself cannot parse is ignored: copying it would break the sandboxed
  * run with a parse error instead of a missing model.
  */
-export const readPiModelsConfig = async (): Promise<
+export const readPiModelsConfig = (): Promise<
   { readonly path: string } | undefined
 > => {
   const path = join(piConfigDir(), PI_MODELS_FILE);
-  const text = await readFile(path, "utf8").catch(() => undefined);
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-  return { path };
+  return readFile(path, "utf8").then(
+    (text) => {
+      try {
+        JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+      return { path };
+    },
+    () => undefined,
+  );
 };
 
 // ---------------------------------------------------------------------------
@@ -136,21 +138,22 @@ export const parsePiCatalog = (path: string, parsed: unknown): PiCatalog => {
  * The host's pi catalog with its providers, or nothing when there is no
  * catalog pi can read.
  */
-export const readPiCatalog = async (): Promise<PiCatalog | undefined> => {
-  const models = await readPiModelsConfig();
-  if (models === undefined) {
-    return undefined;
-  }
-  const text = await readFile(models.path, "utf8").catch(() => undefined);
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    return parsePiCatalog(models.path, JSON.parse(text));
-  } catch {
-    return undefined;
-  }
-};
+export const readPiCatalog = (): Promise<PiCatalog | undefined> =>
+  readPiModelsConfig().then((models) => {
+    if (models === undefined) {
+      return undefined;
+    }
+    return readFile(models.path, "utf8").then(
+      (text) => {
+        try {
+          return parsePiCatalog(models.path, JSON.parse(text));
+        } catch {
+          return undefined;
+        }
+      },
+      () => undefined,
+    );
+  });
 
 /**
  * The provider and model a `provider/model` id names. Pi accepts a

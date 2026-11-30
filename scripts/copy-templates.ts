@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Copy the template scaffolds and built-in orchestrate prompts from `src` to
  * `dist` after the build, replacing any existing copy.
@@ -12,10 +11,8 @@ import { join } from "node:path";
 
 const here = import.meta.dirname;
 
-/**
- * Replace one generated directory with its source counterpart.
- */
-const copyDir = (relativePath, label) => {
+/** Replace one generated directory with its source counterpart. */
+const copyDir = (relativePath: string, label: string): void => {
   const src = join(here, "..", "src", relativePath);
   const dest = join(here, "..", "dist", relativePath);
 
