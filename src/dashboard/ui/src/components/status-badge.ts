@@ -1,5 +1,18 @@
 import type { RunStatus } from "../types.js";
 
+const RUN_STATUSES: ReadonlySet<string> = new Set([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "aborted",
+]);
+const isRunStatus = (value: string): value is RunStatus =>
+  RUN_STATUSES.has(value);
+
+const statusOf = (raw: string | null): RunStatus =>
+  raw !== null && isRunStatus(raw) ? raw : "queued";
+
 const styles = `
   * { box-sizing: border-box; }
   :host { display: inline-flex; }
@@ -38,9 +51,11 @@ export class StatusBadge extends HTMLElement {
   }
 
   private render(): void {
-    const status = (this.getAttribute("status") ?? "queued") as RunStatus;
+    const status = statusOf(this.getAttribute("status"));
     const badge = this.root.querySelector<HTMLElement>(".badge");
-    if (badge === null) return;
+    if (badge === null) {
+      return;
+    }
     badge.className = `badge ${status}`;
     badge.textContent = status;
   }

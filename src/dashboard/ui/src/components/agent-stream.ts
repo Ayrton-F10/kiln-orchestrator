@@ -1,6 +1,6 @@
-import type { StreamEvent } from "../types.js";
-
+import { mustQuery } from "../dom.js";
 import { renderReviewText, reviewTextStyles } from "../review-text.js";
+import type { StreamEvent } from "../types.js";
 
 const styles = `
   * { box-sizing: border-box; }
@@ -41,6 +41,15 @@ const labels: Record<string, string> = {
 
 const formatTime = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 
+const emptyMessage = (eventCount: number, mode: string): string => {
+  if (eventCount === 0) {
+    return "No events recorded for this run.";
+  }
+  return mode === "activity"
+    ? "No parsed activity. Choose Raw output to inspect the log."
+    : "No events match this filter.";
+};
+
 export class AgentStream extends HTMLElement {
   private readonly root: ShadowRoot;
   private readonly filter: HTMLSelectElement;
@@ -69,10 +78,12 @@ export class AgentStream extends HTMLElement {
         </div>
       </div>
       <div class="stream"></div>`;
-    this.filter = this.root.querySelector("select")!;
-    this.stream = this.root.querySelector(".stream")!;
-    this.count = this.root.querySelector(".count")!;
-    this.filter.addEventListener("change", () => this.render());
+    this.filter = mustQuery(this.root, "select", HTMLSelectElement);
+    this.stream = mustQuery(this.root, ".stream", HTMLElement);
+    this.count = mustQuery(this.root, ".count", HTMLElement);
+    this.filter.addEventListener("change", () => {
+      this.render();
+    });
   }
 
   get events(): StreamEvent[] {
@@ -84,8 +95,14 @@ export class AgentStream extends HTMLElement {
     this.render();
   }
 
+  get formatReview(): boolean {
+    return this.formattedReview;
+  }
+
   set formatReview(value: boolean) {
-    if (this.formattedReview === value) return;
+    if (this.formattedReview === value) {
+      return;
+    }
     this.formattedReview = value;
     this.renderedMode = "";
     this.render();
@@ -104,8 +121,9 @@ export class AgentStream extends HTMLElement {
         (event, index) =>
           JSON.stringify(event) === JSON.stringify(this.rendered[index]),
       )
-    )
+    ) {
       return;
+    }
     this.renderedMode = mode;
     this.hadEvents = this._events.length > 0;
     this.rendered = visible;
@@ -113,12 +131,7 @@ export class AgentStream extends HTMLElement {
     if (visible.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent =
-        this._events.length === 0
-          ? "No events recorded for this run."
-          : mode === "activity"
-            ? "No parsed activity. Choose Raw output to inspect the log."
-            : "No events match this filter.";
+      empty.textContent = emptyMessage(this._events.length, mode);
       this.stream.replaceChildren(empty);
       return;
     }
@@ -130,21 +143,22 @@ export class AgentStream extends HTMLElement {
   private eventRow(event: StreamEvent): HTMLElement {
     const row = document.createElement("div");
     row.classList.add("event");
-    if (event.type === "raw" || event.type === "toolCall")
+    if (event.type === "raw" || event.type === "toolCall") {
       row.classList.add(event.type);
+    }
     row.innerHTML =
       '<div class="meta"><span class="kind"></span><time class="timestamp"></time><span class="iteration"></span></div><div class="message"></div>';
-    row.querySelector(".kind")!.textContent =
+    mustQuery(row, ".kind", HTMLElement).textContent =
       labels[event.type] ?? event.type.replaceAll("_", " ");
-    const time = row.querySelector("time")!;
+    const time = mustQuery(row, "time", HTMLTimeElement);
     time.dateTime = event.timestamp;
     const date = new Date(event.timestamp);
     time.textContent = Number.isFinite(date.getTime())
       ? formatTime.format(date)
       : "—";
-    row.querySelector(".iteration")!.textContent =
+    mustQuery(row, ".iteration", HTMLElement).textContent =
       `Iteration ${event.iteration}`;
-    const message = row.querySelector(".message")!;
+    const message = mustQuery(row, ".message", HTMLElement);
     const text =
       event.line ??
       event.message ??
