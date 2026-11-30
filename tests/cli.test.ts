@@ -496,7 +496,7 @@ describe.skipIf(process.platform === "win32")("sandcastle dashboard", () => {
     const result = await dashboardCli(hostRepo());
     expect(result.exitCode).toBe(0);
     expect(result.output).toContain("Dashboard:");
-    expect(result.output).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);
+    expect(result.output).toMatch(/http:\/\/127\.0\.0\.1:\d+\//u);
   }, 30_000);
 });
 

@@ -10,11 +10,28 @@ import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(
-    dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+    dirs
+      .splice(0)
+      .map(async (dir) => rm(dir, { recursive: true, force: true })),
   );
 });
 
 const hasJj = spawnSync("jj", ["--version"], { stdio: "ignore" }).status === 0;
+
+const patchContaining = (text: string): unknown =>
+  expect.stringContaining(text);
+
+const patchOf = (value: unknown): string => {
+  if (typeof value !== "object" || value === null || !("patch" in value)) {
+    throw new TypeError("expected a saved diff with a patch");
+  }
+  const { patch } = value;
+  if (typeof patch !== "string") {
+    throw new TypeError("expected the saved diff patch to be a string");
+  }
+  return patch;
+};
+
 const repo = async (vcs: "git" | "jj"): Promise<string> => {
   const cwd = await mkdtemp(join(tmpdir(), "dashboard-run-diff-"));
   dirs.push(cwd);
@@ -53,25 +70,21 @@ const recorded = async (base: string, runId: string): Promise<unknown> => {
   return response.json();
 };
 
-for (const vcs of ["git", "jj"] as const) {
-  test.skipIf(process.platform === "win32" || (vcs === "jj" && !hasJj))(
-    `updates the combined ${vcs} diff after each iteration and restores it from history`,
-    async () => {
-      const cwd = await repo(vcs);
-      const gateDir = await mkdtemp(join(tmpdir(), "dashboard-diff-gate-"));
-      dirs.push(gateDir);
-      const gate = join(gateDir, "continue");
-      const dashboard = await startDashboard({ cwd, vcs });
-      const commit =
-        vcs === "git" ? "git add -A && git commit -qm iteration" : ":";
-      const running = dashboard.trackRun({
-        cwd,
-        vcs,
-        sandbox: noSandbox(),
-        branchStrategy: { type: "merge-to-head" },
-        maxIterations: 2,
-        prompt: "Make the fixture changes",
-        agent: agent(`set -e
+const updatesCombinedDiff = async (vcs: "git" | "jj"): Promise<void> => {
+  const cwd = await repo(vcs);
+  const gateDir = await mkdtemp(join(tmpdir(), "dashboard-diff-gate-"));
+  dirs.push(gateDir);
+  const gate = join(gateDir, "continue");
+  const dashboard = await startDashboard({ cwd, vcs });
+  const commit = vcs === "git" ? "git add -A && git commit -qm iteration" : ":";
+  const running = dashboard.trackRun({
+    cwd,
+    vcs,
+    sandbox: noSandbox(),
+    branchStrategy: { type: "merge-to-head" },
+    maxIterations: 2,
+    prompt: "Make the fixture changes",
+    agent: agent(`set -e
 if test -f kept.txt; then
   for i in $(seq 1 300); do
     test -f ${JSON.stringify(gate)} && break
@@ -87,54 +100,70 @@ else
   rm remove.txt
   ${commit}
 fi`),
-      });
-      let runId = "";
-      try {
-        await expect
-          .poll(
-            () => {
-              const [run] = dashboard.runs.values();
-              return run?.recordedDiff?.status;
-            },
-            { timeout: 10_000 },
-          )
-          .toBe("ready");
-        const [run] = dashboard.runs.values();
-        assert(run);
-        runId = run.runId;
-        expect(run.status).toBe("running");
-        expect(await recorded(dashboard.url, runId)).toMatchObject({
-          status: "ready",
-          patch: expect.stringContaining("+temporary"),
-        });
-      } finally {
-        await writeFile(gate, "");
-        try {
-          await running;
-        } finally {
-          await dashboard.close();
-        }
-      }
-      const restarted = await startDashboard({ cwd, vcs });
-      try {
-        const diff = await recorded(restarted.url, runId);
-        expect(diff).toMatchObject({
-          status: "ready",
-          patch: expect.stringContaining("+second"),
-        });
-        assert(typeof diff === "object" && diff !== null && "patch" in diff);
-        expect(diff.patch).toContain("-remove me");
-        expect(diff.patch).not.toContain("restore.txt");
-        expect(diff.patch).not.toContain("+first");
-      } finally {
-        await restarted.close();
-      }
-    },
-    25_000,
-  );
-}
+  });
+  let runId = "";
+  try {
+    await expect
+      .poll(
+        () => {
+          const [run] = dashboard.runs.values();
+          return run?.recordedDiff?.status;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe("ready");
+    const [run] = dashboard.runs.values();
+    assert(run);
+    ({ runId } = run);
+    expect(run.status).toBe("running");
+    await expect(recorded(dashboard.url, runId)).resolves.toMatchObject({
+      status: "ready",
+      patch: patchContaining("+temporary"),
+    });
+  } finally {
+    await writeFile(gate, "");
+    try {
+      await running;
+    } finally {
+      await dashboard.close();
+    }
+  }
+  const restarted = await startDashboard({ cwd, vcs });
+  try {
+    const diff = await recorded(restarted.url, runId);
+    expect(diff).toMatchObject({
+      status: "ready",
+      patch: patchContaining("+second"),
+    });
+    const patch = patchOf(diff);
+    expect(patch).toContain("-remove me");
+    expect(patch).not.toContain("restore.txt");
+    expect(patch).not.toContain("+first");
+  } finally {
+    await restarted.close();
+  }
+};
 
-test.skipIf(process.platform === "win32")(
+const skipOnWindows = process.platform === "win32";
+const skipWithoutJj = skipOnWindows || !hasJj;
+
+test.skipIf(skipOnWindows)(
+  "updates the combined git diff after each iteration and restores it from history",
+  async () => {
+    await expect(updatesCombinedDiff("git")).resolves.toBeUndefined();
+  },
+  25_000,
+);
+
+test.skipIf(skipWithoutJj)(
+  "updates the combined jj diff after each iteration and restores it from history",
+  async () => {
+    await expect(updatesCombinedDiff("jj")).resolves.toBeUndefined();
+  },
+  25_000,
+);
+
+test.skipIf(skipOnWindows)(
   "isolates phase and rerun baselines and caps saved patches",
   async () => {
     const cwd = await repo("git");
@@ -144,8 +173,7 @@ test.skipIf(process.platform === "win32")(
       branch: "diff-fixture",
       sandbox: noSandbox(),
     });
-    const commit =
-      "git add -A && git commit -qm change && printf '<promise>COMPLETE</promise>\\n'";
+    const commit = String.raw`git add -A && git commit -qm change && printf '<promise>COMPLETE</promise>\n'`;
     const run = async (
       phase: "implementer" | "fixer",
       command: string,
@@ -176,27 +204,24 @@ test.skipIf(process.platform === "win32")(
     try {
       const implementer = await run(
         "implementer",
-        "printf 'first\\n' > implementation.txt",
+        String.raw`printf 'first\n' > implementation.txt`,
       );
-      const fixer = await run("fixer", "printf 'fix\\n' > correction.txt");
+      const fixer = await run(
+        "fixer",
+        String.raw`printf 'fix\n' > correction.txt`,
+      );
       const fixDiff = await recorded(dashboard.url, fixer);
-      expect(fixDiff).toMatchObject({ patch: expect.stringContaining("+fix") });
-      assert(
-        typeof fixDiff === "object" && fixDiff !== null && "patch" in fixDiff,
-      );
-      expect(fixDiff.patch).not.toContain("implementation.txt");
+      expect(fixDiff).toMatchObject({
+        patch: patchContaining("+fix"),
+      });
+      expect(patchOf(fixDiff)).not.toContain("implementation.txt");
 
-      await run("fixer", "printf 'retry\\n' > retry.txt");
+      await run("fixer", String.raw`printf 'retry\n' > retry.txt`);
       const retryDiff = await recorded(dashboard.url, fixer);
       expect(retryDiff).toMatchObject({
-        patch: expect.stringContaining("+retry"),
+        patch: patchContaining("+retry"),
       });
-      assert(
-        typeof retryDiff === "object" &&
-          retryDiff !== null &&
-          "patch" in retryDiff,
-      );
-      expect(retryDiff.patch).not.toContain("correction.txt");
+      expect(patchOf(retryDiff)).not.toContain("correction.txt");
 
       await run(
         "fixer",
@@ -205,9 +230,11 @@ test.skipIf(process.platform === "win32")(
       const tooLarge = await recorded(dashboard.url, fixer);
       expect(tooLarge).toMatchObject({ status: "too-large" });
       expect(tooLarge).not.toHaveProperty("patch");
-      expect(await recorded(dashboard.url, implementer)).toMatchObject({
-        patch: expect.stringContaining("+first"),
-      });
+      await expect(recorded(dashboard.url, implementer)).resolves.toMatchObject(
+        {
+          patch: patchContaining("+first"),
+        },
+      );
     } finally {
       try {
         await sandbox.close();

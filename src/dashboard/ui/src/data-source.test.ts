@@ -73,7 +73,7 @@ test("reopens the prefixed event stream after Kiln returns a 503", async () => {
   });
 
   try {
-    const first = Stream.instances[0]!;
+    const [first] = Stream.instances;
     expect(first.url).toBe("/kiln/api/events");
     first.close();
     first.dispatchEvent(new Event("error"));

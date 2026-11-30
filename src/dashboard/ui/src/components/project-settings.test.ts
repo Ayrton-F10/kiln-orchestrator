@@ -1,10 +1,41 @@
 import { fireEvent, waitFor } from "@testing-library/dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { mockRuns } from "../data-source.js";
 import { defineAppShell } from "./app-shell.js";
 import type { RunDetail } from "./run-detail.js";
 
 defineAppShell();
+
+const query = (root: ParentNode, selector: string): HTMLElement => {
+  const element = root.querySelector<HTMLElement>(selector);
+  if (element === null) {
+    throw new Error(`missing ${selector}`);
+  }
+  return element;
+};
+
+const queryInput = (root: ParentNode, selector: string): HTMLInputElement => {
+  const element = root.querySelector<HTMLInputElement>(selector);
+  if (element === null) {
+    throw new Error(`missing ${selector}`);
+  }
+  return element;
+};
+
+const queryDetail = (root: ParentNode, selector: string): RunDetail => {
+  const element = root.querySelector<RunDetail>(selector);
+  if (element === null) {
+    throw new Error(`missing ${selector}`);
+  }
+  return element;
+};
+
+const shadowRoot = (element: Element): ShadowRoot => {
+  if (element.shadowRoot === null) {
+    throw new Error("missing shadow root");
+  }
+  return element.shadowRoot;
+};
 
 const workspaces = [
   { cwd: "/projects/first", label: "First project" },
@@ -24,35 +55,60 @@ const mount = async (
     },
   );
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
-    const url = new URL(input, window.location.href);
+    const url = new URL(input, globalThis.location.href);
     switch (url.pathname) {
-      case "/api/workspaces":
+      case "/api/workspaces": {
         return Promise.resolve(Response.json(workspaces));
-      case "/api/state":
+      }
+      case "/api/state": {
         return Promise.resolve(Response.json({ runs: mockRuns(), graph: [] }));
-      case "/api/config":
+      }
+      case "/api/config": {
         return Promise.resolve(
           config(url.searchParams.get("cwd"), init?.signal),
         );
-      default:
+      }
+      default: {
         return Promise.resolve(new Response(null, { status: 404 }));
+      }
     }
   });
 
   const app = document.createElement("app-shell");
   document.body.append(app);
-  const shell = app.shadowRoot!;
-  const tabs = shell.querySelector("workspace-tabs")!.shadowRoot!;
-  const page = shell.querySelector<HTMLElement>("project-settings")!;
-  const settings = page.shadowRoot!;
-  const history = shell.querySelector<HTMLElement>(".history")!;
+  const shell = shadowRoot(app);
+  const tabs = shadowRoot(query(shell, "workspace-tabs"));
+  const page = query(shell, "project-settings");
+  const settings = shadowRoot(page);
+  const history = query(shell, ".history");
   await waitFor(() => {
     expect(tabs.querySelector(".tab.active")).not.toBeNull();
     expect(
-      history.querySelector("run-list")!.shadowRoot!.querySelector("run-card"),
+      shadowRoot(query(history, "run-list")).querySelector("run-card"),
     ).not.toBeNull();
   });
   return { shell, tabs, page, settings, history };
+};
+
+const configForWorkspaceSwitch = ({
+  cwd,
+  signal,
+  pending,
+  state,
+}: {
+  cwd: string | null;
+  signal: AbortSignal | null | undefined;
+  pending: Promise<Response>;
+  state: { attempts: number; firstSignal: AbortSignal | null | undefined };
+}): Response | Promise<Response> => {
+  if (cwd === "/projects/first") {
+    state.firstSignal = signal;
+    return pending;
+  }
+  state.attempts += 1;
+  return state.attempts === 1
+    ? Response.json({}, { status: 500 })
+    : Response.json({ sandboxProvider: "docker" });
 };
 
 afterEach(() => {
@@ -60,25 +116,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("opens settings from the sidebar and restores the previous run view", async () => {
-  const config = vi.fn(() =>
+test("opens settings from the sidebar and restores the previous run view", async () => {
+  const config = vi.fn<() => Response>(() =>
     Response.json({ agent: "opencode", model: "saved-model" }),
   );
   const { shell, page, settings, history } = await mount(config);
-  const open = shell.querySelector<HTMLButtonElement>("#settings-nav")!;
-  const list = history.querySelector("run-list")!.shadowRoot!;
-  const scroller = shell.querySelector<HTMLElement>(".shell")!;
-  const search = shell.querySelector<HTMLInputElement>(".search input")!;
-  const detail = history.querySelector<RunDetail>("run-detail")!;
+  const open = query(shell, "#settings-nav");
+  const list = shadowRoot(query(history, "run-list"));
+  const scroller = query(shell, ".shell");
+  const search = queryInput(shell, ".search input");
+  const detail = queryDetail(history, "run-detail");
   expect(detail.hidden).toBe(true);
   expect(
     list.querySelector<HTMLDetailsElement>('[data-group="running"]')?.open,
   ).toBe(true);
   fireEvent.input(search, { target: { value: "add-tests" } });
-  list
-    .querySelector('[data-key="run:run-add-tests"]')!
-    .shadowRoot!.querySelector<HTMLElement>(".card")!
-    .click();
+  query(
+    shadowRoot(query(list, '[data-key="run:run-add-tests"]')),
+    ".card",
+  ).click();
   expect(detail.run?.runId).toBe("run-add-tests");
   expect(detail.hidden).toBe(false);
   scroller.scrollTop = 80;
@@ -88,7 +144,9 @@ it("opens settings from the sidebar and restores the previous run view", async (
   expect(scroller.scrollTop).toBe(0);
   expect(open.getAttribute("aria-current")).toBe("page");
   expect(settings.activeElement).toBe(settings.querySelector("h2"));
-  await waitFor(() => expect(settings.querySelector("dl")?.hidden).toBe(false));
+  await waitFor(() => {
+    expect(settings.querySelector("dl")?.hidden).toBe(false);
+  });
   expect(config).toHaveBeenCalledWith(
     "/projects/first",
     expect.any(AbortSignal),
@@ -107,7 +165,7 @@ it("opens settings from the sidebar and restores the previous run view", async (
   );
 
   scroller.scrollTop = 0;
-  settings.querySelector<HTMLButtonElement>(".back")!.click();
+  query(settings, ".back").click();
   expect(page.hidden).toBe(true);
   expect(history.hidden).toBe(false);
   expect(search.value).toBe("add-tests");
@@ -117,44 +175,41 @@ it("opens settings from the sidebar and restores the previous run view", async (
   expect(open.hasAttribute("aria-current")).toBe(false);
 });
 
-it("cancels a stale workspace request and retries a failed request for the new workspace", async () => {
+test("cancels a stale workspace request and retries a failed request for the new workspace", async () => {
   let resolveFirst!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     resolveFirst = resolve;
   });
-  let firstSignal: AbortSignal | null | undefined;
-  let attempts = 0;
-  const { shell, tabs, page, settings, history } = await mount(
-    (cwd, signal) => {
-      if (cwd === "/projects/first") {
-        firstSignal = signal;
-        return pending;
-      }
-      attempts++;
-      return attempts === 1
-        ? Response.json({}, { status: 500 })
-        : Response.json({ sandboxProvider: "docker" });
-    },
+  const state: {
+    attempts: number;
+    firstSignal: AbortSignal | null | undefined;
+  } = { attempts: 0, firstSignal: undefined };
+  const { shell, tabs, page, settings, history } = await mount((cwd, signal) =>
+    configForWorkspaceSwitch({ cwd, signal, pending, state }),
   );
-  shell.querySelector<HTMLButtonElement>("#settings-nav")!.click();
+  query(shell, "#settings-nav").click();
   expect(settings.querySelector<HTMLElement>(".loading")?.hidden).toBe(false);
   tabs.querySelectorAll<HTMLButtonElement>(".tab")[1].click();
   expect(page.hidden).toBe(true);
   expect(history.hidden).toBe(false);
-  expect(firstSignal?.aborted).toBe(true);
-  const open = shell.querySelector<HTMLButtonElement>("#settings-nav")!;
+  expect(state.firstSignal?.aborted).toBe(true);
+  const open = query(shell, "#settings-nav");
   expect(tabs.querySelector(".tab.active")?.textContent).toContain(
     "Second project",
   );
 
   open.click();
-  await waitFor(() =>
-    expect(settings.querySelector<HTMLElement>(".failure")?.hidden).toBe(false),
-  );
-  settings.querySelector<HTMLButtonElement>(".retry")!.click();
-  await waitFor(() => expect(settings.querySelector("dl")?.hidden).toBe(false));
+  await waitFor(() => {
+    expect(settings.querySelector<HTMLElement>(".failure")?.hidden).toBe(false);
+  });
+  query(settings, ".retry").click();
+  await waitFor(() => {
+    expect(settings.querySelector("dl")?.hidden).toBe(false);
+  });
   resolveFirst(Response.json({ sandboxProvider: "stale-provider" }));
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
   expect(settings.querySelector(".workspace strong")?.textContent).toBe(
     "Second project",
   );
