@@ -14,13 +14,13 @@ The Harness checkout defaults to `~/projects/deepseek-harness`, and the project 
 
 ## Install or update separately
 
-Run the [installer](../scripts/install-kiln-in-dsh.mjs) from your Kiln checkout. It builds Kiln, installs the package into your local `dsh` Web profile, and creates a private bridge token file. Run the same command after pulling or editing Kiln to update the plugin, including when the package version has stayed the same.
+Run the [installer](../scripts/install-kiln-in-dsh.ts) from your Kiln checkout. It builds Kiln, installs the package into your local `dsh` Web profile, and creates a private bridge token file. Run the same command after pulling or editing Kiln to update the plugin, including when the package version has stayed the same.
 
 Use a built DeepSeek Harness checkout with Node 24.22.3 or later in the 24.x line, or Node 26.13.1 or newer. The installer uses the checkout's `apps/cli/lib/bin.js` and needs `npm` and `pnpm` on `PATH`. Install Kiln's development dependencies with `npm ci` if needed.
 
 ```sh
 cd /path/to/kiln
-mise exec node@24.22.3 -- node scripts/install-kiln-in-dsh.mjs /path/to/deepseek-harness
+mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness
 ```
 
 If Node 24.22.3 is missing from Mise, run `mise install node@24.22.3` first. If the Harness checkout is missing dependencies or build artifacts, run `pnpm install` and `pnpm run build` there under a supported Node version.

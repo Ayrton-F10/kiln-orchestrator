@@ -457,7 +457,19 @@ export const orchestrate = (
     // host-side configuration is copied into each of them once.
     const preparedSandboxes = new WeakSet();
 
+    // The diff captured by the lifecycle in the current iteration.
+    const iterationDiff: { current: CapturedRunDiff | undefined } = {
+      current: undefined,
+    };
+    const captureRecordedDiff = (source: RunDiffSource): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        diffBaseline ??= source.iterationBase;
+        const baseline = diffBaseline;
+        iterationDiff.current = yield* captureRunDiff(source, baseline);
+      }).pipe(Effect.catchAllCause(() => Effect.void));
+
     for (let i = 1; i <= iterations; i++) {
+      iterationDiff.current = undefined;
       yield* checkAbort();
       yield* display.status(label(`Iteration ${i}/${iterations}`), "info");
       notifyIteration(options.onIterationEvent, {
@@ -465,13 +477,6 @@ export const orchestrate = (
         iteration: i,
       });
 
-      let iterationDiff: CapturedRunDiff | undefined;
-      const captureRecordedDiff = (source: RunDiffSource) =>
-        Effect.gen(function* () {
-          diffBaseline ??= source.iterationBase;
-          const baseline = diffBaseline;
-          iterationDiff = yield* captureRunDiff(source, baseline);
-        }).pipe(Effect.catchAllCause(() => Effect.void));
       const sandboxResult = yield* factory
         .withSandbox(
           (
@@ -732,7 +737,7 @@ export const orchestrate = (
       bookmark = lifecycleResult.bookmark ?? bookmark;
       workspaceName = lifecycleResult.workspaceName ?? workspaceName;
       hasConflicts ||= lifecycleResult.hasConflicts === true;
-      const recordedDiff = iterationDiff;
+      const recordedDiff = iterationDiff.current;
       if (onRunDiff !== undefined && recordedDiff !== undefined) {
         yield* Effect.tryPromise(() => onRunDiff(recordedDiff)).pipe(
           Effect.ignore,
