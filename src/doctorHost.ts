@@ -11,7 +11,11 @@ import { join } from "node:path";
 import type { AgentEntry } from "./InitService.js";
 import { getSandboxProvider, isOnHostPath } from "./InitService.js";
 import { defaultImageName } from "./mountUtils.js";
-import { piAuthCheck, piCatalogCheck, runHostCommand } from "./doctorCatalog.js";
+import {
+  piAuthCheck,
+  piCatalogCheck,
+  runHostCommand,
+} from "./doctorCatalog.js";
 import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 import { credentialCheck, declaredEnvCheck } from "./doctorEnv.js";
 import { isImageProvider } from "./doctorReport.js";

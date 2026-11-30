@@ -82,8 +82,8 @@ export interface PiCatalog {
  * `$$` and `$!` are literal, so they name no variable.
  */
 export const apiKeyEnvVar = (value: string): string | undefined =>
-  /^\$(?![\d!])\{?(?<name>[A-Za-z_][A-Za-z0-9_]*)\}?$/u.exec(value.trim())?.groups
-    ?.name;
+  /^\$(?![\d!])\{?(?<name>[A-Za-z_][A-Za-z0-9_]*)\}?$/u.exec(value.trim())
+    ?.groups?.name;
 
 /** The model ids of one catalog provider, from its `models` array. */
 const providerModels = (provider: unknown): readonly string[] => {
@@ -107,10 +107,7 @@ const providerModels = (provider: unknown): readonly string[] => {
 };
 
 /** The providers of a parsed catalog, in the order the file lists them. */
-export const parsePiCatalog = (
-  path: string,
-  parsed: unknown,
-): PiCatalog => {
+export const parsePiCatalog = (path: string, parsed: unknown): PiCatalog => {
   const providers: unknown =
     typeof parsed === "object" && parsed !== null
       ? Reflect.get(parsed, "providers")
@@ -160,7 +157,9 @@ export const readPiCatalog = async (): Promise<PiCatalog | undefined> => {
  * `:<thinking>` suffix on a model id (`tokenharbor/model:high`), which is not
  * part of the catalog's id.
  */
-export const splitModelId = (model: string): {
+export const splitModelId = (
+  model: string,
+): {
   readonly provider: string | undefined;
   readonly model: string;
 } => {

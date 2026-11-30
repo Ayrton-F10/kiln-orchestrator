@@ -24,7 +24,7 @@ An optional positional `directory` initializes another folder. The agent's shell
 | `--install-template-deps` | true/false (planner templates, when zod is absent)                                                   |
 | `--image-name`            | overrides `sandcastle:<dir>`. Keep the run id in it, or cleanup can't find the image                 |
 | `--vcs`                   | git, jj. Defaults to the enclosing repo, or a colocated jj repo when there is none                   |
-| `--review-agent`          | pr-agent, builtin. Defaults to pr-agent                                                               |
+| `--review-agent`          | pr-agent, builtin. Defaults to pr-agent                                                              |
 
 There is no package-manager flag. It is detected from `packageManager`, then the lockfile, then npm (`src/InitService.ts:95-130`).
 

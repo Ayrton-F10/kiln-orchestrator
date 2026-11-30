@@ -12,7 +12,10 @@ import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
 import { shellEscape } from "./AgentProvider.js";
 import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";
-import { makeAgentProvider, makeSandboxProvider } from "./orchestrate/providers.js";
+import {
+  makeAgentProvider,
+  makeSandboxProvider,
+} from "./orchestrate/providers.js";
 import { startSandbox } from "./startSandbox.js";
 import type { StartSandboxError, StartSandboxResult } from "./startSandbox.js";
 import type { CommandRunner } from "./doctorCatalog.js";
@@ -37,7 +40,9 @@ const cliCheck = (
   Effect.gen(function* () {
     const { agent, sandbox } = context.setup;
     const title = `${agent.label} CLI in the sandbox`;
-    const result = yield* exec(`command -v ${shellEscape(agent.hostCli.command)}`);
+    const result = yield* exec(
+      `command -v ${shellEscape(agent.hostCli.command)}`,
+    );
     if (result.exitCode === 0) {
       return {
         title,
@@ -218,11 +223,13 @@ const runChecksInSandbox = (
   // A command that can't run at all is a result like any other: a failed
   // check, not a crashed doctor.
   const exec: ExecInSandbox = (command) =>
-    service.exec(command).pipe(
-      Effect.catchAll((error) =>
-        Effect.succeed({ stdout: "", stderr: error.message, exitCode: 1 }),
-      ),
-    );
+    service
+      .exec(command)
+      .pipe(
+        Effect.catchAll((error) =>
+          Effect.succeed({ stdout: "", stderr: error.message, exitCode: 1 }),
+        ),
+      );
   // Pi's own credential check runs here, in the sandbox, not on the host.
   const runInSandbox: CommandRunner = (command, args) =>
     exec([command, ...args.map((arg) => shellEscape(arg))].join(" "));

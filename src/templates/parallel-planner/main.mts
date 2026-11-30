@@ -274,7 +274,9 @@ async function runApplyCommand(): Promise<void> {
           if (ok) {
             // Run project checks before closing the issue.
             try {
-              execSync("npm run typecheck && npm run test", { stdio: "inherit" });
+              execSync("npm run typecheck && npm run test", {
+                stdio: "inherit",
+              });
             } catch {
               ok = false;
             }

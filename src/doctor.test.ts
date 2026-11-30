@@ -132,7 +132,10 @@ describe("the doctor's setup", () => {
 
 describe("the model's catalog provider", () => {
   it("is the provider that serves the model", () => {
-    const found = findCatalogProvider(CATALOG, "tokenharbor/deepseek-v4.1-flash");
+    const found = findCatalogProvider(
+      CATALOG,
+      "tokenharbor/deepseek-v4.1-flash",
+    );
 
     expect(found.provider?.name).toBe("tokenharbor");
     expect(found.missing).toBeUndefined();

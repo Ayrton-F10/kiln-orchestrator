@@ -190,10 +190,13 @@ export const projectPackageCaches = (
 
 /** Whether `dir` holds `name`. */
 const hasFile = (dir: string, name: string): Effect.Effect<boolean> =>
-  Effect.match(Effect.tryPromise(() => access(join(dir, name))), {
-    onFailure: () => false,
-    onSuccess: () => true,
-  });
+  Effect.match(
+    Effect.tryPromise(() => access(join(dir, name))),
+    {
+      onFailure: () => false,
+      onSuccess: () => true,
+    },
+  );
 
 /** The `package.json` fields this module reads. */
 const packageJsonSchema = Schema.parseJson(

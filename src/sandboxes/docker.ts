@@ -190,11 +190,7 @@ export const docker = (options?: DockerOptions): SandboxProvider => {
           },
         ),
       );
-      const allMounts = [
-        ...createOptions.mounts,
-        ...caches,
-        ...userMounts,
-      ];
+      const allMounts = [...createOptions.mounts, ...caches, ...userMounts];
       const volumeMounts = allMounts.map((m) => ({
         hostPath: m.hostPath,
         sandboxPath: m.sandboxPath,

@@ -9,10 +9,7 @@ import { homedir } from "node:os";
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import type { IdentityMount } from "./identityMounts.js";
-import {
-  linkPackageCaches,
-  sandboxPackageCaches,
-} from "./packageCaches.js";
+import { linkPackageCaches, sandboxPackageCaches } from "./packageCaches.js";
 import type {
   PackageCacheSetting,
   ResolvedPackageCache,

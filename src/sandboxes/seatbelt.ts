@@ -46,7 +46,10 @@ import type {
   ExecResult,
 } from "../SandboxProvider.js";
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
-import { assertExecAllowed, markNativeSandboxProvider } from "../nativeSandboxProvider.js";
+import {
+  assertExecAllowed,
+  markNativeSandboxProvider,
+} from "../nativeSandboxProvider.js";
 import { registerShutdown } from "../shutdownRegistry.js";
 
 /** Options for {@link seatbelt}. */

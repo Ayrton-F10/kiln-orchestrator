@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  registerShutdown,
-  suspendSignalShutdown,
-} from "./shutdownRegistry.js";
+import { registerShutdown, suspendSignalShutdown } from "./shutdownRegistry.js";
 
 describe("shutdownRegistry", () => {
   let restoreExit: (() => void) | undefined;

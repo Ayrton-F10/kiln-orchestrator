@@ -21,7 +21,10 @@ import { makeSandboxFromHandle, SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 import type { SandboxService, MountEntry } from "./SandboxFactory.js";
 import { syncIn } from "./syncIn.js";
 import { createClosingIfAbandoned } from "./createClosingIfAbandoned.js";
-import { normalizeMounts, resolveProjectPackageCachePaths } from "./mountUtils.js";
+import {
+  normalizeMounts,
+  resolveProjectPackageCachePaths,
+} from "./mountUtils.js";
 import { protectGitControlFiles } from "./protectGitMounts.js";
 
 export interface StartSandboxBindMountOptions {

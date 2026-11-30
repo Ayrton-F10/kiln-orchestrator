@@ -77,10 +77,13 @@ export const packageCachesFromHostPaths = (
 
 /** Whether `path` exists on the host. */
 const pathExists = (path: string): Effect.Effect<boolean> =>
-  Effect.match(Effect.tryPromise(() => access(path)), {
-    onFailure: () => false,
-    onSuccess: () => true,
-  });
+  Effect.match(
+    Effect.tryPromise(() => access(path)),
+    {
+      onFailure: () => false,
+      onSuccess: () => true,
+    },
+  );
 
 /** The cache dirs the project's manifests and package manager name. */
 const autoDetectedCachePaths = (options: {

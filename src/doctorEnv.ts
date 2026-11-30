@@ -4,10 +4,7 @@
  * with an empty value takes its value from the host environment.
  */
 
-import type {
-  DoctorCheck,
-  RequiredCredential,
-} from "./doctorReport.js";
+import type { DoctorCheck, RequiredCredential } from "./doctorReport.js";
 
 /** Whether the host environment has a non-empty value for a var. */
 const isSetInHostEnv = (name: string): boolean => {
@@ -73,7 +70,9 @@ export const credentialCheck = (params: {
       detail: `Not declared in \`.sandcastle/.env\`: ${required.vars.join(", ")}`,
       hint: `Declare one of ${required.vars
         .map((name) => `\`${name}=\``)
-        .join(", ")} in \`.sandcastle/.env\` — a key only reaches a sandbox when the project declares it.`,
+        .join(
+          ", ",
+        )} in \`.sandcastle/.env\` — a key only reaches a sandbox when the project declares it.`,
     };
   }
   const set = required.vars.filter(

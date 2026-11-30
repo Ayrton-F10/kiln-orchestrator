@@ -209,11 +209,7 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
           },
         ),
       );
-      const allMounts = [
-        ...createOptions.mounts,
-        ...caches,
-        ...userMounts,
-      ];
+      const allMounts = [...createOptions.mounts, ...caches, ...userMounts];
       const volumeMounts = allMounts.map((m) =>
         formatVolumeMount(m, selinuxLabel),
       );

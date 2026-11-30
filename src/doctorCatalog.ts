@@ -65,7 +65,9 @@ export const findCatalogProvider = (
     );
     return provider === undefined ? { missing: "provider" } : { provider };
   }
-  const provider = catalog.providers.find((entry) => entry.name === providerName);
+  const provider = catalog.providers.find(
+    (entry) => entry.name === providerName,
+  );
   if (provider === undefined) {
     return { missing: "provider" };
   }
@@ -91,7 +93,8 @@ export const requiredCredential = (params: {
     if (provider !== undefined) {
       // A provider with no env var (an OAuth one, say) needs no declaration.
       return {
-        vars: provider.apiKeyEnvVar === undefined ? [] : [provider.apiKeyEnvVar],
+        vars:
+          provider.apiKeyEnvVar === undefined ? [] : [provider.apiKeyEnvVar],
       };
     }
     // No custom provider for this model: pi resolves it from its built-ins,
@@ -153,9 +156,7 @@ export interface PiAuthStatus {
 }
 
 /** Parse pi's `auth check --json` output. */
-export const parsePiAuthStatus = (
-  output: string,
-): PiAuthStatus | undefined => {
+export const parsePiAuthStatus = (output: string): PiAuthStatus | undefined => {
   const line = output
     .split("\n")
     .map((entry) => entry.trim())
