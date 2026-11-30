@@ -54,6 +54,16 @@
     "import/no-commonjs": "error",
     "import/no-cycle": "error",
     "import/no-dynamic-require": "error",
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": [
+          "@deepseek-ai/dsh-host-webserver",
+          "@testing-library/jest-dom/vitest",
+          "**/*.css"
+        ]
+      }
+    ],
     "import/no-webpack-loader-syntax": "error",
     "node/handle-callback-err": "error",
     "node/no-new-require": "error",
