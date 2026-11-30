@@ -91,18 +91,18 @@ const planExec = async (
 
 const spawnExec = (
   plan: ExecPlan,
+  opts: ExecOptions | undefined,
   cwd: string,
-  stdin: string | undefined,
-  detached: boolean,
 ): ExecProcess => {
   const spawnOptions = {
     cwd,
     env: plan.env,
     windowsVerbatimArguments: plan.windowsVerbatimArguments,
-    detached,
+    detached: opts?.signal !== undefined && process.platform !== "win32",
   };
   // Two literal `stdio` tuples, so the types know stdout and stderr
   // are always piped.
+  const stdin = opts?.stdin;
   if (stdin === undefined) {
     return spawn(plan.file, plan.args, {
       ...spawnOptions,
@@ -113,8 +113,7 @@ const spawnExec = (
     ...spawnOptions,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  proc.stdin.write(stdin);
-  proc.stdin.end();
+  proc.stdin.end(stdin);
   return proc;
 };
 
@@ -183,18 +182,25 @@ const runExec = async (
   const plan = await planExec(command, context.processEnv, cwd);
   signal?.throwIfAborted();
   const detached = signal !== undefined && process.platform !== "win32";
-  const proc = spawnExec(plan, cwd, opts?.stdin, detached);
+  const proc = spawnExec(plan, opts, cwd);
   const collect = opts?.onLine
     ? streamLines(opts.onLine, context.maxOutputTailChars)
     : bufferAll;
   const result = waitForExec(proc, collect);
-  if (signal === undefined) return result;
+  if (signal === undefined) {
+    return result;
+  }
 
   const cancel = (): void => {
-    if (proc.pid === undefined) return;
+    if (proc.pid === undefined) {
+      return;
+    }
     try {
-      if (detached) process.kill(-proc.pid, "SIGKILL");
-      else proc.kill("SIGKILL");
+      if (detached) {
+        process.kill(-proc.pid, "SIGKILL");
+      } else {
+        proc.kill("SIGKILL");
+      }
     } catch {
       // The process already exited.
     }

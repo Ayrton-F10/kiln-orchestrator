@@ -17,6 +17,7 @@ import { typeAssertionCount } from "./lint-ratchet-test-casts.ts";
 import type { Exemption } from "./lint-ratchet-config.ts";
 import {
   ALLOWED_DIRECTIVES,
+  DASHBOARD_UI_TESTS,
   E2E_TESTS,
   EFFECT_EXEMPTIONS,
   TEST_FILES,
@@ -195,7 +196,8 @@ export const collectLegacyTests = async (): Promise<Violation[]> => {
       (f) =>
         TEST_FILE.test(f) &&
         !matchesAny(E2E_TESTS, f) &&
-        !matchesAny(TOOLING_TESTS, f),
+        !matchesAny(TOOLING_TESTS, f) &&
+        !matchesAny(DASHBOARD_UI_TESTS, f),
     )
     .map((file) => ({ file, rule: "ratchet/test-outside-tests" }));
 };

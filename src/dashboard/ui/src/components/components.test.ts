@@ -1,19 +1,56 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
+import type { OrchestrationGroupModel } from "../group-runs.js";
 import { groupRuns } from "../group-runs.js";
 import type { DashboardRun, OrchestrationPlan } from "../types.js";
+import { defineOrchestrateForm, OrchestrateForm } from "./orchestrate-form.js";
 import {
-  defineOrchestrateForm,
-  type OrchestrateForm,
-} from "./orchestrate-form.js";
-import { defineOrchestrationCard } from "./orchestration-card.js";
+  defineOrchestrationCard,
+  OrchestrationCard,
+} from "./orchestration-card.js";
 import { definePhaseChip } from "./phase-chip.js";
 import { defineStatusBadge } from "./status-badge.js";
-import { defineRunDetail, type RunDetail } from "./run-detail.js";
+import { defineRunDetail, RunDetail } from "./run-detail.js";
 
 defineStatusBadge();
 definePhaseChip();
 defineOrchestrationCard();
 defineRunDetail();
+
+const shadowRootOf = (element: HTMLElement): ShadowRoot => {
+  const root = element.shadowRoot;
+  if (root === null) {
+    throw new Error("expected an open shadow root");
+  }
+  return root;
+};
+
+const requireElement = <T extends Element>(
+  element: T | null,
+  description: string,
+): T => {
+  if (element === null) {
+    throw new Error(`missing ${description}`);
+  }
+  return element;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const detailString = (event: Event, key: string): string => {
+  if (!(event instanceof CustomEvent)) {
+    throw new TypeError("expected a CustomEvent");
+  }
+  const detail: unknown = event.detail;
+  if (!isRecord(detail)) {
+    throw new Error("expected an object detail");
+  }
+  const value = detail[key];
+  if (typeof value !== "string") {
+    throw new TypeError(`expected ${key}`);
+  }
+  return value;
+};
 
 const run = (overrides: Partial<DashboardRun> = {}): DashboardRun => ({
   runId: "r1",
@@ -86,6 +123,70 @@ const orchestrationRuns = (): DashboardRun[] => [
   }),
 ];
 
+const firstOrchestration = (
+  plans: OrchestrationPlan[],
+): OrchestrationGroupModel => {
+  const [group] = groupRuns(orchestrationRuns(), plans).orchestrations;
+  if (group === undefined) {
+    throw new Error("expected an orchestration");
+  }
+  return group;
+};
+
+const cardFor = (group: OrchestrationGroupModel): OrchestrationCard => {
+  const card = new OrchestrationCard();
+  card.group = group;
+  document.body.append(card);
+  return card;
+};
+
+const taskRow = (card: OrchestrationCard, index: number): HTMLButtonElement => {
+  const rows =
+    shadowRootOf(card).querySelectorAll<HTMLButtonElement>(".task-row");
+  const row = rows[index];
+  if (row === undefined) {
+    throw new Error(`missing task row ${index}`);
+  }
+  return row;
+};
+
+const jsonBody = (init: RequestInit | undefined): unknown => {
+  const body = init?.body;
+  if (typeof body !== "string") {
+    throw new TypeError("expected a JSON string body");
+  }
+  const parsed: unknown = JSON.parse(body);
+  return parsed;
+};
+
+const orchestrateFetcher = (pending: Promise<Response>) => {
+  const routes = new Map<string, Promise<Response>>([
+    ["/api/orchestrate", pending],
+    [
+      "/api/agents",
+      Promise.resolve(
+        Response.json([{ name: "opencode", defaultModel: "default" }]),
+      ),
+    ],
+    [
+      "/api/config?cwd=%2Fdemo",
+      Promise.resolve(
+        Response.json({ model: "custom/example", reviewAgent: "builtin" }),
+      ),
+    ],
+  ]);
+  return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+    (url) =>
+      routes.get(url) ??
+      Promise.resolve(
+        Response.json({
+          available: false,
+          output: "AuthenticationError: Bearer fixture-secret",
+        }),
+      ),
+  );
+};
+
 describe("status-badge", () => {
   it("renders the current status", () => {
     const badge = document.createElement("status-badge");
@@ -143,9 +244,12 @@ describe("phase-chip", () => {
     document.body.append(chip);
     const events: string[] = [];
     chip.addEventListener("select-run", (event) => {
-      events.push((event as CustomEvent<{ runId: string }>).detail.runId);
+      events.push(detailString(event, "runId"));
     });
-    (chip.shadowRoot?.querySelector(".chip") as HTMLButtonElement).click();
+    requireElement(
+      shadowRootOf(chip).querySelector<HTMLButtonElement>(".chip"),
+      ".chip",
+    ).click();
     expect(events).toStrictEqual(["orch-1:reviewer:data-layer"]);
     expect(chip.shadowRoot?.querySelector(".chip")?.className).toContain(
       "partial",
@@ -155,135 +259,108 @@ describe("phase-chip", () => {
 
 describe("orchestration-card", () => {
   it("renders a collapsible parent, one row per deliverable, and every chip", () => {
-    const grouped = groupRuns(orchestrationRuns(), [plan()]);
-    const card = document.createElement("orchestration-card") as HTMLElement & {
-      group: (typeof grouped.orchestrations)[number];
-      selectedRunId: string | null;
-    };
-    card.group = grouped.orchestrations[0]!;
-    document.body.append(card);
+    const card = cardFor(firstOrchestration([plan()]));
+    const root = shadowRootOf(card);
 
-    const parent = card.shadowRoot?.querySelector(".disclosure");
-    expect(parent?.getAttribute("aria-expanded")).toBe("true");
-    expect(card.shadowRoot?.textContent).toContain("phase chips");
-    expect(card.shadowRoot?.querySelectorAll(".task-row")).toHaveLength(2);
+    const parent = requireElement(
+      root.querySelector<HTMLButtonElement>(".disclosure"),
+      ".disclosure",
+    );
+    expect(parent.getAttribute("aria-expanded")).toBe("true");
+    expect(root.textContent).toContain("phase chips");
+    expect(root.querySelectorAll(".task-row")).toHaveLength(2);
     // Planner + merger globally, then implementer + reviewer per deliverable.
-    expect(card.shadowRoot?.querySelectorAll("phase-chip")).toHaveLength(6);
+    expect(root.querySelectorAll("phase-chip")).toHaveLength(6);
     expect(
-      card.shadowRoot?.querySelector(
-        '.task > .chips phase-chip[phase="implementer"]',
-      ),
-    ).toBeTruthy();
+      root.querySelector('.task > .chips phase-chip[phase="implementer"]'),
+    ).not.toBeNull();
 
     const selected: string[] = [];
     card.addEventListener("select-orchestration", (event) => {
-      selected.push(
-        (event as CustomEvent<{ orchestrationId: string }>).detail
-          .orchestrationId,
-      );
+      selected.push(detailString(event, "orchestrationId"));
     });
-    card.shadowRoot?.querySelector<HTMLButtonElement>(".overview")?.click();
+    requireElement(
+      root.querySelector<HTMLButtonElement>(".overview"),
+      ".overview",
+    ).click();
     expect(selected).toStrictEqual(["orch-1"]);
-    expect(parent?.getAttribute("aria-expanded")).toBe("true");
-    (parent as HTMLButtonElement).click();
+    expect(parent.getAttribute("aria-expanded")).toBe("true");
+    parent.click();
     expect(selected).toStrictEqual(["orch-1"]);
     expect(
-      card.shadowRoot
-        ?.querySelector(".disclosure")
-        ?.getAttribute("aria-expanded"),
+      root.querySelector(".disclosure")?.getAttribute("aria-expanded"),
     ).toBe("false");
-    expect(card.shadowRoot?.querySelector(".body")?.className).toContain(
-      "hidden",
-    );
+    expect(root.querySelector(".body")?.className).toContain("hidden");
   });
 
   it("links the orchestration's issue when one is set", () => {
-    const grouped = groupRuns(orchestrationRuns(), [
-      plan({
-        issueRef: "o/r#7",
-        issue: {
-          number: 7,
-          title: "Link me",
-          url: "https://github.com/o/r/issues/7",
-          state: "open",
-        },
-      }),
-    ]);
-    const card = document.createElement("orchestration-card") as HTMLElement & {
-      group: (typeof grouped.orchestrations)[number];
-    };
-    card.group = grouped.orchestrations[0]!;
-    document.body.append(card);
+    const card = cardFor(
+      firstOrchestration([
+        plan({
+          issueRef: "o/r#7",
+          issue: {
+            number: 7,
+            title: "Link me",
+            url: "https://github.com/o/r/issues/7",
+            state: "open",
+          },
+        }),
+      ]),
+    );
+    const root = shadowRootOf(card);
 
-    const link = card.shadowRoot?.querySelector("issue-link");
+    const link = root.querySelector("issue-link");
     expect(link?.getAttribute("href")).toBe("https://github.com/o/r/issues/7");
     expect(link?.getAttribute("label")).toBe("#7 Link me");
   });
 
   it("falls back to the raw issue reference when unresolved", () => {
-    const grouped = groupRuns(orchestrationRuns(), [
-      plan({ issueRef: "o/r#7" }),
-    ]);
-    const card = document.createElement("orchestration-card") as HTMLElement & {
-      group: (typeof grouped.orchestrations)[number];
-    };
-    card.group = grouped.orchestrations[0]!;
-    document.body.append(card);
+    const card = cardFor(firstOrchestration([plan({ issueRef: "o/r#7" })]));
+    const root = shadowRootOf(card);
 
-    const link = card.shadowRoot?.querySelector("issue-link");
+    const link = root.querySelector("issue-link");
     expect(link?.getAttribute("href")).toBeNull();
     expect(link?.getAttribute("label")).toBe("o/r#7");
   });
 
   it("opens one description at a time beneath its task row", () => {
-    const grouped = groupRuns(orchestrationRuns(), [plan()]);
-    const card = document.createElement("orchestration-card") as HTMLElement & {
-      group: (typeof grouped.orchestrations)[number];
-      selectedRunId: string | null;
-    };
-    card.group = grouped.orchestrations[0]!;
-    document.body.append(card);
+    const card = cardFor(firstOrchestration([plan()]));
+    const root = shadowRootOf(card);
 
-    const rows = () =>
-      [
-        ...(card.shadowRoot?.querySelectorAll(".task-row") ?? []),
-      ] as HTMLButtonElement[];
-    rows()[0]!.click();
-    expect(rows()[0]!.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      card.shadowRoot?.querySelector(".description")?.textContent,
-    ).toContain("Build the grouping model.");
+    taskRow(card, 0).click();
+    expect(taskRow(card, 0).getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector(".description")?.textContent).toContain(
+      "Build the grouping model.",
+    );
 
-    rows()[1]!.click();
-    expect(rows()[0]!.getAttribute("aria-expanded")).toBe("false");
-    expect(rows()[1]!.getAttribute("aria-expanded")).toBe("true");
+    taskRow(card, 1).click();
+    expect(taskRow(card, 0).getAttribute("aria-expanded")).toBe("false");
+    expect(taskRow(card, 1).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("forwards a chip click as a select-run event", () => {
-    const grouped = groupRuns(orchestrationRuns(), [plan()]);
-    const card = document.createElement("orchestration-card") as HTMLElement & {
-      group: (typeof grouped.orchestrations)[number];
-      selectedRunId: string | null;
-    };
-    card.group = grouped.orchestrations[0]!;
-    document.body.append(card);
+    const card = cardFor(firstOrchestration([plan()]));
 
     const selected: string[] = [];
     document.addEventListener("select-run", (event) => {
-      selected.push((event as CustomEvent<{ runId: string }>).detail.runId);
+      selected.push(detailString(event, "runId"));
     });
-    const chip = card.shadowRoot?.querySelector(
-      "phase-chip[run-id]",
-    ) as HTMLElement & { shadowRoot: ShadowRoot | null };
-    (chip.shadowRoot?.querySelector(".chip") as HTMLButtonElement).click();
+    const chip = requireElement(
+      shadowRootOf(card).querySelector<HTMLElement>("phase-chip[run-id]"),
+      "phase-chip",
+    );
+    requireElement(
+      shadowRootOf(chip).querySelector<HTMLButtonElement>(".chip"),
+      ".chip",
+    ).click();
     expect(selected).toStrictEqual(["orch-1:planner"]);
   });
 });
 
 describe("run-detail", () => {
   it("offers rerun only for a resumable failure and shows its request error", async () => {
-    const detail = document.createElement("run-detail") as RunDetail;
-    const rerun = vi.fn(async () => {
+    const detail = new RunDetail();
+    const rerun = vi.fn<(runId: string) => Promise<void>>(async () => {
       throw new Error("Workspace busy");
     });
     detail.rerun = rerun;
@@ -306,49 +383,39 @@ describe("run-detail", () => {
   });
 });
 
-it("shows the exact launch values while waiting and restores the form after failure", async () => {
+test("shows the exact launch values while waiting and restores the form after failure", async () => {
   defineOrchestrateForm();
   let finish!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     finish = resolve;
   });
-  const fetcher = vi.fn((url: string, _init?: RequestInit) => {
-    if (url === "/api/orchestrate") return pending;
-    if (url === "/api/agents")
-      return Promise.resolve(
-        Response.json([{ name: "opencode", defaultModel: "default" }]),
-      );
-    if (url === "/api/config?cwd=%2Fdemo")
-      return Promise.resolve(
-        Response.json({ model: "custom/example", reviewAgent: "builtin" }),
-      );
-    return Promise.resolve(
-      Response.json({
-        available: false,
-        output: "AuthenticationError: Bearer fixture-secret",
-      }),
-    );
-  });
+  const fetcher = orchestrateFetcher(pending);
   vi.stubGlobal("fetch", fetcher);
   try {
-    const element = document.createElement(
-      "orchestrate-form",
-    ) as OrchestrateForm;
+    const element = new OrchestrateForm();
     document.body.append(element);
     element.prepare("/demo", "Demo");
-    const root = element.shadowRoot!;
-    await vi.waitFor(() =>
+    const root = shadowRootOf(element);
+    await vi.waitFor(() => {
       expect(
         root.querySelector<HTMLInputElement>('[name="customModel"]')?.value,
-      ).toBe("custom/example"),
-    );
-    const prompt = root.querySelector("textarea")!;
+      ).toBe("custom/example");
+    });
+    const prompt = requireElement(root.querySelector("textarea"), "textarea");
     prompt.value = "Write the task";
     prompt.dispatchEvent(new Event("input"));
-    root.querySelector<HTMLInputElement>('[name="name"]')!.value =
-      "Example run";
-    root.querySelector<HTMLInputElement>('[name="issue"]')!.value = "o/r#7";
-    root.querySelector<HTMLButtonElement>('[type="submit"]')!.click();
+    requireElement(
+      root.querySelector<HTMLInputElement>('[name="name"]'),
+      "name",
+    ).value = "Example run";
+    requireElement(
+      root.querySelector<HTMLInputElement>('[name="issue"]'),
+      "issue",
+    ).value = "o/r#7";
+    requireElement(
+      root.querySelector<HTMLButtonElement>('[type="submit"]'),
+      "submit",
+    ).click();
 
     expect(root.querySelector(".launch h3")?.textContent).toBe(
       "Starting orchestration…",
@@ -366,11 +433,8 @@ it("shows the exact launch values while waiting and restores the form after fail
       fetcher.mock.calls.filter(([url]) => url === "/api/orchestrate"),
     ).toHaveLength(1);
     expect(
-      JSON.parse(
-        String(
-          fetcher.mock.calls.find(([url]) => url === "/api/orchestrate")?.[1]
-            ?.body,
-        ),
+      jsonBody(
+        fetcher.mock.calls.find(([url]) => url === "/api/orchestrate")?.[1],
       ),
     ).toMatchObject({ issue: "o/r#7" });
     expect(root.textContent).not.toContain("fixture-secret");
@@ -383,16 +447,19 @@ it("shows the exact launch values while waiting and restores the form after fail
         { status: 400 },
       ),
     );
-    await vi.waitFor(() =>
+    await vi.waitFor(() => {
       expect(root.querySelector(".launch h3")?.textContent).toBe(
         "Orchestration could not start",
-      ),
-    );
+      );
+    });
     expect(root.querySelector(".launch-status")?.textContent).toMatch(
-      /provider rejected/i,
+      /provider rejected/iu,
     );
     expect(root.textContent).not.toContain("fixture-secret");
-    root.querySelector<HTMLButtonElement>(".launch-action")!.click();
+    requireElement(
+      root.querySelector<HTMLButtonElement>(".launch-action"),
+      ".launch-action",
+    ).click();
     expect(root.querySelector("textarea")?.value).toBe("Write the task");
     expect(root.querySelector<HTMLInputElement>('[name="name"]')?.value).toBe(
       "Example run",

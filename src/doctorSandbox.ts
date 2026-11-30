@@ -1,12 +1,10 @@
 /**
- * The sandbox half of `kiln doctor`: what the agent finds once it is inside a
- * real sandbox on the project directory. It uses the same sandbox provider,
- * env resolution and agent configuration as a run, so a check that fails
- * here fails in the run too.
+ * The sandbox half of `kiln doctor`: what the agent finds inside a real
+ * sandbox, using the run's provider, env and agent configuration.
  */
 
 import type { FileSystem } from "@effect/platform";
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 
 import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
 import { shellEscape } from "./AgentProvider.js";
@@ -31,6 +29,8 @@ interface ExecResultLike {
 }
 
 type ExecInSandbox = (command: string) => Effect.Effect<ExecResultLike>;
+
+class DoctorSetupError extends Data.TaggedError("DoctorSetupError") {}
 
 /** The cli check: the agent's executable must be on the sandbox's PATH. */
 const cliCheck = (
@@ -127,7 +127,7 @@ const piCheck = (
 ): Effect.Effect<DoctorCheck | undefined> =>
   context.setup.agent.name === "pi"
     ? piAuthCheck({ model: context.setup.model, inSandbox: true, run })
-    : Effect.succeed(undefined);
+    : Effect.void.pipe(Effect.as(undefined));
 
 /** A check that describes a sandbox that couldn't be started. */
 const failedSandbox = (detail: string, hint: string): DoctorCheck => ({
@@ -149,8 +149,8 @@ const providerFor = (name: string) =>
   Effect.gen(function* () {
     const provider = yield* Effect.try({
       try: () => makeSandboxProvider(name),
-      catch: (error) => error,
-    }).pipe(Effect.catchAll(() => Effect.succeed(undefined)));
+      catch: () => new DoctorSetupError(),
+    }).pipe(Effect.orElseSucceed(() => undefined));
     if (provider === undefined) {
       return yield* Effect.fail(
         failedSandbox(
@@ -272,8 +272,8 @@ export const sandboxChecks = (
     const { setup } = context;
     const agent = yield* Effect.try({
       try: () => makeAgentProvider(setup.agent.name, setup.model),
-      catch: (error) => error,
-    }).pipe(Effect.catchAll(() => Effect.succeed(undefined)));
+      catch: () => new DoctorSetupError(),
+    }).pipe(Effect.orElseSucceed(() => undefined));
     if (agent === undefined) {
       return [
         skippedSandbox(

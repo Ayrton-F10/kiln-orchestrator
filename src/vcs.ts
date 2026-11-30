@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { InitError } from "./errors.js";
@@ -13,14 +13,21 @@ const commandSucceeds = (
   file: string,
   args: readonly string[],
   cwd: string,
-): boolean => {
-  try {
-    execFileSync(file, [...args], { cwd, stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+): Effect.Effect<boolean> =>
+  Effect.async((resume) => {
+    execFile(file, [...args], { cwd }, (error) => {
+      resume(Effect.succeed(error === null));
+    });
+  });
+
+/** Whether `path` exists on the host. */
+const pathExists = (path: string): Effect.Effect<boolean> =>
+  Effect.promise(() =>
+    access(path).then(
+      () => true,
+      () => false,
+    ),
+  );
 
 /**
  * The repository enclosing `cwd`, preferring Jujutsu. Looks past `cwd` with
@@ -29,13 +36,13 @@ const commandSucceeds = (
  */
 export const detectRepoVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
   Effect.gen(function* () {
-    if (existsSync(join(cwd, ".jj"))) {
+    if (yield* pathExists(join(cwd, ".jj"))) {
       return "jj";
     }
-    if (existsSync(join(cwd, ".git"))) {
+    if (yield* pathExists(join(cwd, ".git"))) {
       return "git";
     }
-    if (commandSucceeds("jj", ["root"], cwd)) {
+    if (yield* commandSucceeds("jj", ["root"], cwd)) {
       return "jj";
     }
     const inGit = yield* hostGit(
@@ -48,26 +55,36 @@ export const detectRepoVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
     return inGit ? "git" : undefined;
   });
 
+/** The detail a failed jj command printed: its stderr, else its message. */
+const jjFailureDetail = (error: unknown): string => {
+  if (typeof error === "object" && error !== null && "stderr" in error) {
+    return String(error.stderr).trim();
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
+};
+
 /** Runs a jj repository-creation command, turning its stderr into an InitError. */
 const initializeJj = (
   args: readonly string[],
   cwd: string,
 ): Effect.Effect<void, InitError> =>
-  Effect.try({
-    try: () => {
-      execFileSync("jj", [...args], { cwd, stdio: "pipe" });
-    },
-    catch: (error) => {
-      const detail =
-        typeof error === "object" && error !== null && "stderr" in error
-          ? String(error.stderr).trim()
-          : error instanceof Error
-            ? error.message
-            : String(error);
-      return new InitError({
-        message: `Could not initialize a Jujutsu repository in ${cwd}: ${detail} Install jj, or run \`kiln init --vcs git\`.`,
-      });
-    },
+  Effect.async((resume) => {
+    execFile("jj", [...args], { cwd }, (error) => {
+      if (error === null) {
+        resume(Effect.void);
+        return;
+      }
+      resume(
+        Effect.fail(
+          new InitError({
+            message: `Could not initialize a Jujutsu repository in ${cwd}: ${jjFailureDetail(error)} Install jj, or run \`kiln init --vcs git\`.`,
+          }),
+        ),
+      );
+    });
   });
 
 /**
