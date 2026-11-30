@@ -1,4 +1,5 @@
 import type { DataSource, ProjectConfig } from "../data-source.js";
+import { mustQuery } from "../dom.js";
 import type { Workspace } from "./workspace-tabs.js";
 
 const fields = [
@@ -7,7 +8,7 @@ const fields = [
   ["model", "Model"],
   ["sandboxProvider", "Sandbox provider"],
   ["reviewAgent", "Review engine"],
-] as const satisfies ReadonlyArray<readonly [keyof ProjectConfig, string]>;
+] as const satisfies readonly (readonly [keyof ProjectConfig, string])[];
 
 const styles = `
   :host { display: block; max-width: 760px; }
@@ -33,6 +34,42 @@ const styles = `
     dl { grid-template-columns: 1fr; gap: 12px; }
   }
 `;
+
+interface SettingsView {
+  readonly loading: HTMLElement;
+  readonly failure: HTMLElement;
+  readonly defaults: HTMLDListElement;
+}
+
+const showLoading = (root: ParentNode): SettingsView => {
+  const loading = mustQuery(root, ".loading", HTMLElement);
+  const failure = mustQuery(root, ".failure", HTMLElement);
+  const defaults = mustQuery(root, "dl", HTMLDListElement);
+  loading.hidden = false;
+  failure.hidden = true;
+  defaults.hidden = true;
+  return { loading, failure, defaults };
+};
+
+const valueText = (
+  key: keyof ProjectConfig,
+  value: string | undefined,
+): string => {
+  if (value !== undefined && value.trim() !== "") {
+    return value;
+  }
+  return key === "projectCode" ? "RUN (default)" : "Uses default";
+};
+
+const renderConfig = (
+  defaults: HTMLDListElement,
+  config: ProjectConfig,
+): void => {
+  for (const [key] of fields) {
+    mustQuery(defaults, `[data-key="${key}"]`, HTMLElement).textContent =
+      valueText(key, config[key]);
+  }
+};
 
 export class ProjectSettings extends HTMLElement {
   private readonly root: ShadowRoot;
@@ -69,8 +106,10 @@ export class ProjectSettings extends HTMLElement {
     source: Pick<DataSource, "getProjectConfig">,
   ): void {
     this.source = source;
-    this.root.querySelector(".workspace strong")!.textContent = workspace.label;
-    this.root.querySelector(".workspace span")!.textContent = workspace.cwd;
+    mustQuery(this.root, ".workspace strong", HTMLElement).textContent =
+      workspace.label;
+    mustQuery(this.root, ".workspace span", HTMLElement).textContent =
+      workspace.cwd;
     this.hidden = false;
     this.focusHeading();
     void this.load();
@@ -88,32 +127,24 @@ export class ProjectSettings extends HTMLElement {
   }
 
   private async load(): Promise<void> {
-    if (this.source === undefined) return;
+    if (this.source === undefined) {
+      return;
+    }
     this.request?.abort();
     const request = new AbortController();
     this.request = request;
-    const loading = this.root.querySelector<HTMLElement>(".loading")!;
-    const failure = this.root.querySelector<HTMLElement>(".failure")!;
-    const defaults = this.root.querySelector("dl")!;
-    loading.hidden = false;
-    failure.hidden = true;
-    defaults.hidden = true;
+    const { loading, failure, defaults } = showLoading(this.root);
     try {
       const config = await this.source.getProjectConfig(request.signal);
-      if (request.signal.aborted) return;
-      for (const [key] of fields) {
-        const value = config[key];
-        const entry = defaults.querySelector(`[data-key="${key}"]`)!;
-        entry.textContent =
-          typeof value === "string" && value.trim() !== ""
-            ? value
-            : key === "projectCode"
-              ? "RUN (default)"
-              : "Uses default";
+      if (request.signal.aborted) {
+        return;
       }
+      renderConfig(defaults, config);
       defaults.hidden = false;
     } catch {
-      if (!request.signal.aborted) failure.hidden = false;
+      if (!request.signal.aborted) {
+        failure.hidden = false;
+      }
     } finally {
       if (!request.signal.aborted) {
         loading.hidden = true;

@@ -6,8 +6,8 @@ type Slot = "main" | "sidebar.panellist";
 
 interface ClientContext {
   readonly slots: {
-    inject(slot: Slot, install: () => () => void): () => void;
-    register(
+    readonly inject: (slot: Slot, install: () => () => void) => () => void;
+    readonly register: (
       options:
         | { readonly name: "main"; readonly key: string }
         | {
@@ -16,18 +16,16 @@ interface ClientContext {
             readonly label: string;
           },
       component: ComponentType,
-    ): () => void;
+    ) => () => void;
   };
 }
 
 export const name = "kiln-panel";
 export const inject = ["slots"];
 
-function KilnIcon() {
-  return <IconBranchOutlineRegular />;
-}
+const KilnIcon = () => <IconBranchOutlineRegular />;
 
-export function apply(ctx: ClientContext): void {
+export const apply = (ctx: ClientContext): void => {
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "kiln" }, KilnPanel),
   );
@@ -37,4 +35,4 @@ export function apply(ctx: ClientContext): void {
       KilnIcon,
     ),
   );
-}
+};
