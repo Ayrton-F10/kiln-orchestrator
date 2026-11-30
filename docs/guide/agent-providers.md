@@ -59,6 +59,12 @@ agent: pi("claude-sonnet-4-6", { thinking: "high" });
 
 Without `thinking`, Sandcastle passes no `--thinking` flag, and pi uses its own default (`medium`). Some models reject that default. With pi 0.73.1, `anthropic/claude-haiku-5-5` fails with a 400 (`"thinking.type.enabled" is not supported for this model`). For a model like that, pass `{ thinking: "off" }`.
 
+### Pi's custom providers
+
+Pi resolves a `provider/model` id against the catalog in its config dir (`$PI_CODING_AGENT_DIR`, default `~/.pi/agent`): `models.json` names the custom providers and the models they serve. A [sandbox](./glossary.md#sandbox) gets a private home, so pi in it knows none of your providers and reports the model as missing. Sandcastle copies that catalog into the sandbox's pi config dir before the agent runs. The provider's key travels like any other credential: declare it in `.sandcastle/.env` (`TOKENHARBOR_API_KEY=`) and pi resolves the catalog's `$TOKENHARBOR_API_KEY` against the sandbox's environment. Pi's stored logins (`~/.pi/agent/auth.json`) stay on the host.
+
+When a model is missing in a sandbox but works on the host, [`kiln doctor`](./cli.md) names the cause: it checks the catalog, the credential and the sandbox in turn, from the host and from inside a sandbox.
+
 ## Provider `env`
 
 Both **agent providers** and **[sandbox providers](./glossary.md#sandbox-provider)** accept an optional `env: Record<string, string>` in their options. These environment variables are merged with the `.sandcastle/.env` resolver output at launch time:

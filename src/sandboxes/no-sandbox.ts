@@ -22,6 +22,7 @@ import type {
   InteractiveExecOptions,
 } from "../SandboxProvider.js";
 import { BoundedTail, MAX_TAIL_CHARS } from "../boundedTail.js";
+import { registerShutdown } from "../shutdownRegistry.js";
 import { planWindowsExec, planWindowsSpawn } from "./windowsCommand.js";
 import type { SpawnPlan } from "./windowsCommand.js";
 
@@ -49,6 +50,7 @@ interface ExecOptions {
   cwd?: string;
   sudo?: boolean;
   stdin?: string;
+  signal?: AbortSignal;
 }
 
 /** What a handle's `exec` and `interactiveExec` share. */
@@ -91,11 +93,13 @@ const spawnExec = (
   plan: ExecPlan,
   cwd: string,
   stdin: string | undefined,
+  detached: boolean,
 ): ExecProcess => {
   const spawnOptions = {
     cwd,
     env: plan.env,
     windowsVerbatimArguments: plan.windowsVerbatimArguments,
+    detached,
   };
   // Two literal `stdio` tuples, so the types know stdout and stderr
   // are always piped.
@@ -175,12 +179,36 @@ const runExec = async (
 ): Promise<ExecResult> => {
   // sudo is a no-op for no-sandbox — the user is already on the host
   const cwd = opts?.cwd ?? context.worktreePath;
+  const signal = opts?.signal;
   const plan = await planExec(command, context.processEnv, cwd);
-  const proc = spawnExec(plan, cwd, opts?.stdin);
+  signal?.throwIfAborted();
+  const detached = signal !== undefined && process.platform !== "win32";
+  const proc = spawnExec(plan, cwd, opts?.stdin, detached);
   const collect = opts?.onLine
     ? streamLines(opts.onLine, context.maxOutputTailChars)
     : bufferAll;
-  return waitForExec(proc, collect);
+  const result = waitForExec(proc, collect);
+  if (signal === undefined) return result;
+
+  const cancel = (): void => {
+    if (proc.pid === undefined) return;
+    try {
+      if (detached) process.kill(-proc.pid, "SIGKILL");
+      else proc.kill("SIGKILL");
+    } catch {
+      // The process already exited.
+    }
+  };
+  const unregister = registerShutdown(cancel);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const output = await result;
+    signal.throwIfAborted();
+    return output;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    unregister();
+  }
 };
 
 const runInteractiveExec = async (

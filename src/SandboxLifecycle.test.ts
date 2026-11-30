@@ -1,6 +1,6 @@
 import { Effect, Ref } from "effect";
 import { exec } from "node:child_process";
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync, readFileSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -1612,9 +1612,24 @@ describe("withSandboxLifecycle (worktree mode)", () => {
  * Resolves once no process with this pid exists (polls `kill(pid, 0)`),
  * or rejects with the pid still alive after `withinMs`.
  */
+const isZombie = (pid: number): boolean => {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The state field is the third token: "pid (comm) state ...". comm may
+    // contain spaces and parens, so read the last ")" and take the next char.
+    const idx = stat.lastIndexOf(")");
+    return idx !== -1 && idx + 2 < stat.length && stat[idx + 2] === "Z";
+  } catch {
+    return false;
+  }
+};
+
 const waitForProcessGone = async (pid: number, withinMs = 3000) => {
   const deadline = Date.now() + withinMs;
   while (Date.now() < deadline) {
+    if (isZombie(pid)) {
+      return;
+    }
     try {
       process.kill(pid, 0);
     } catch {
@@ -1622,7 +1637,14 @@ const waitForProcessGone = async (pid: number, withinMs = 3000) => {
     }
     await sleep(50);
   }
-  process.kill(pid, "SIGKILL");
+  if (isZombie(pid)) {
+    return;
+  }
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    return;
+  }
   throw new Error(
     `process ${pid} still alive ${withinMs}ms after the hook ended`,
   );

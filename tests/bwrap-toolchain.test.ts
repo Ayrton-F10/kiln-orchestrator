@@ -162,5 +162,59 @@ describe.skipIf(skipsHere(BWRAP))(
       expect(read).toMatchObject({ exitCode: 0, stdout: "shared notes\n" });
       expect(writeReadonly.exitCode).not.toBe(0);
     }, 30_000);
+
+    it("makes readable the installs a version manager's shim resolves to", async () => {
+      // A mise-style layout: the shim dir on the PATH, the installs it points
+      // at beside it. Without the installs the shim can't run.
+      const mise = path.join(scratch, "home", ".local", "share", "mise");
+      const shims = path.join(mise, "shims");
+      const installs = path.join(mise, "installs", "1.0.0");
+      mkdirSync(shims, { recursive: true });
+      mkdirSync(installs, { recursive: true });
+      writeFileSync(path.join(installs, "version.txt"), "1.0.0\n");
+      writeScript(
+        path.join(shims, "fake-tool"),
+        'cat "$(dirname "$0")/../installs/1.0.0/version.txt"',
+      );
+      process.env["PATH"] = `${shims}:${HOST_PATH}`;
+
+      await using sandbox = await createSandbox({
+        branch: "work",
+        sandbox: bwrap(),
+        cwd: repo,
+      });
+      const result = await sandbox.exec("fake-tool");
+
+      expect(result).toMatchObject({ exitCode: 0, stdout: "1.0.0\n" });
+    }, 30_000);
+
+    it("runs a rustup-style shim, which resolves through its toolchains", async () => {
+      const cargo = path.join(scratch, "home", ".cargo");
+      const bin = path.join(cargo, "bin");
+      const toolchains = path.join(
+        scratch,
+        "home",
+        ".rustup",
+        "toolchains",
+        "stable",
+      );
+      mkdirSync(bin, { recursive: true });
+      mkdirSync(toolchains, { recursive: true });
+      writeFileSync(path.join(toolchains, "version.txt"), "stable\n");
+      writeScript(
+        path.join(bin, "fake-cargo"),
+        'cat "$(dirname "$0")/../../.rustup/toolchains/stable/version.txt"',
+      );
+      process.env["PATH"] = `${bin}:${HOST_PATH}`;
+
+      await using sandbox = await createSandbox({
+        branch: "work",
+        sandbox: bwrap(),
+        cwd: repo,
+      });
+      const result = await sandbox.exec("fake-cargo");
+
+      expect(result).toMatchObject({ exitCode: 0, stdout: "stable\n" });
+    }, 30_000);
   },
 );

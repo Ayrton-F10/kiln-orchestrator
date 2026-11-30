@@ -40,9 +40,12 @@ const cursorAgent = requireAgent("cursor");
 const opencodeAgent = requireAgent("opencode");
 const copilotAgent = requireAgent("copilot");
 
+const dockerAgentSandboxProvider = requireSandboxProvider("docker");
+
 const defaultOptions: ScaffoldOptions = {
   agent: claudeCodeAgent,
   model: "claude-opus-4-8",
+  sandboxProvider: dockerAgentSandboxProvider,
 };
 
 const runScaffold = async (
@@ -181,24 +184,121 @@ describe("InitService scaffold", () => {
     expect(envExample).not.toContain("GH_TOKEN=");
   });
 
-  it("does not scaffold config.json for blank template", async () => {
+  it("generates .env.example with LINEAR_API_KEY when issue tracker is linear", async () => {
+    const dir = await makeDir();
+    await runScaffold(dir, {
+      issueTracker: getIssueTracker("linear"),
+    });
+
+    const envExample = await readFile(
+      join(dir, ".sandcastle", ".env.example"),
+      "utf8",
+    );
+    expect(envExample).toMatch(/^LINEAR_API_KEY=$/mu);
+    expect(envExample).toMatch(/^LINEAR_READY_LABEL=$/mu);
+    expect(envExample).not.toContain("GH_TOKEN=");
+  });
+
+  it("scaffolds config.json with the selected setup for every template", async () => {
     const dir = await makeDir();
     await runScaffold(dir);
 
-    const { access } = await import("node:fs/promises");
-    await expect(
-      access(join(dir, ".sandcastle", "config.json")),
-    ).rejects.toThrow();
+    const config = JSON.parse(
+      await readFile(join(dir, ".sandcastle", "config.json"), "utf8"),
+    );
+    expect(config).toStrictEqual({
+      agent: "claude-code",
+      model: "claude-opus-4-8",
+      sandboxProvider: "docker",
+      issueTracker: "github-issues",
+      template: "blank",
+      vcs: "jj",
+      reviewAgent: "pr-agent",
+      packageCaches: true,
+    });
   });
 
-  it("errors if .sandcastle/ already exists", async () => {
+  it("updates an existing scaffold without overwriting user files or config", async () => {
     const dir = await makeDir();
-    const { mkdir } = await import("node:fs/promises");
-    await mkdir(join(dir, ".sandcastle"));
+    await runScaffold(dir);
+    const configDir = join(dir, ".sandcastle");
 
-    await expect(runScaffold(dir)).rejects.toThrow(
-      ".sandcastle/ directory already exists",
+    // A user edits the main file, adds a config key, removes newer defaults,
+    // and deletes a prompt the update should restore.
+    const main = await readFile(join(configDir, "main.mts"), "utf8");
+    const editedMain = `${main}\n// my custom orchestration\n`;
+    await writeFile(join(configDir, "main.mts"), editedMain);
+    await writeFile(
+      join(configDir, "config.json"),
+      `${JSON.stringify(
+        {
+          agent: "claude-code",
+          model: "my-model",
+          sandboxProvider: "docker",
+          issueTracker: "github-issues",
+          template: "blank",
+          customKey: "keep me",
+        },
+        null,
+        2,
+      )}\n`,
     );
+    await writeFile(
+      join(configDir, ".env.example"),
+      "# my own variable\nMY_VAR=\n",
+    );
+    const { rm } = await import("node:fs/promises");
+    await rm(join(configDir, "prompt.md"));
+
+    const second = await runScaffold(dir, {
+      agent: opencodeAgent,
+      model: "should-not-win",
+    });
+
+    expect(second.updated).toBe(true);
+    expect(second.createdFiles).toContain("prompt.md");
+    expect(second.createdFiles).not.toContain("main.mts");
+
+    // User edits are untouched.
+    expect(await readFile(join(configDir, "main.mts"), "utf8")).toBe(
+      editedMain,
+    );
+    expect(await readFile(join(configDir, ".env.example"), "utf8")).toContain(
+      "MY_VAR=",
+    );
+
+    // Missing config keys are filled in, existing ones and unknown keys stay.
+    expect(
+      JSON.parse(await readFile(join(configDir, "config.json"), "utf8")),
+    ).toStrictEqual({
+      agent: "claude-code",
+      model: "my-model",
+      sandboxProvider: "docker",
+      issueTracker: "github-issues",
+      template: "blank",
+      customKey: "keep me",
+      vcs: "jj",
+      reviewAgent: "pr-agent",
+      packageCaches: true,
+    });
+  });
+
+  it("adds missing env keys without duplicating the ones already there", async () => {
+    const dir = await makeDir();
+    await runScaffold(dir);
+    const envPath = join(dir, ".sandcastle", ".env.example");
+    const before = await readFile(envPath, "utf8");
+
+    await writeFile(envPath, "# GitHub token\nGH_TOKEN=my-token\n");
+    await runScaffold(dir);
+    const after = await readFile(envPath, "utf8");
+
+    expect(after).toContain("GH_TOKEN=my-token");
+    expect(after).not.toContain("GH_TOKEN=\n");
+    expect(after).toContain(before.split("\n")[0]);
+    expect(
+      after.split("\n").filter((line) => line.startsWith("GH_TOKEN=")),
+    ).toStrictEqual(["GH_TOKEN=my-token"]);
   });
 
   it("includes .env, logs/, and worktrees/ in .gitignore but not patches/", async () => {
@@ -1469,6 +1569,48 @@ describe("InitService scaffold", () => {
       );
     });
 
+    it("listIssueTrackers includes linear", () => {
+      expect(listIssueTrackers().some((m) => m.name === "linear")).toBe(true);
+    });
+
+    it("getIssueTracker returns linear entry with expected templateArgs", () => {
+      const manager = requireIssueTracker("linear");
+      expect(manager.label).toBe("Linear");
+      // All three commands POST to Linear's official GraphQL API with the
+      // personal API key, via the one curl helper.
+      for (const command of [
+        manager.templateArgs.LIST_TASKS_COMMAND,
+        manager.templateArgs.VIEW_TASK_COMMAND,
+        manager.templateArgs.CLOSE_TASK_COMMAND,
+      ]) {
+        expect(command).toContain("curl -fsS https://api.linear.app/graphql");
+        expect(command).toContain("Authorization: $LINEAR_API_KEY");
+      }
+      // List: filter by the ready label, overridable, and emit a JSON array.
+      expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain(
+        "${LINEAR_READY_LABEL:-ready-for-agent}",
+      );
+      expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain("labels");
+      expect(manager.templateArgs.LIST_TASKS_COMMAND).toContain(".errors");
+      // View: one issue by identifier, with description and comments.
+      expect(manager.templateArgs.VIEW_TASK_COMMAND).toContain(
+        "issue(id: $id)",
+      );
+      expect(manager.templateArgs.VIEW_TASK_COMMAND).toContain("comments");
+      expect(manager.templateArgs.VIEW_TASK_COMMAND).toContain("<ID>");
+      // Close: comment, then move to the team's completed state.
+      expect(manager.templateArgs.CLOSE_TASK_COMMAND).toContain(
+        "commentCreate",
+      );
+      expect(manager.templateArgs.CLOSE_TASK_COMMAND).toContain("issueUpdate");
+      expect(manager.templateArgs.CLOSE_TASK_COMMAND).toContain("<ID>");
+      // Linear has no CLI to install: curl + jq are already in every image.
+      expect(manager.templateArgs.ISSUE_TRACKER_TOOLS).toContain("curl");
+      expect(manager.templateArgs.ISSUE_TRACKER_TOOLS).toContain("jq");
+      expect(manager.envExample).toContain("LINEAR_API_KEY=");
+      expect(manager.envExample).toContain("LINEAR_READY_LABEL=");
+    });
+
     it("getIssueTracker returns custom entry with broken-until-configured templateArgs", () => {
       const manager = requireIssueTracker("custom");
       expect(manager.label).toBe("Custom");
@@ -1575,6 +1717,25 @@ describe("InitService scaffold", () => {
       expect(prompt).toContain("bd close");
       expect(prompt).not.toContain("gh issue list");
       expect(prompt).not.toContain("gh issue close");
+      expect(prompt).not.toContain("{{LIST_TASKS_COMMAND}}");
+      expect(prompt).not.toContain("{{CLOSE_TASK_COMMAND}}");
+    });
+
+    it("simple-loop with linear produces prompt with Linear GraphQL commands", async () => {
+      const dir = await makeDir();
+      await runScaffold(dir, {
+        templateName: "simple-loop",
+        issueTracker: getIssueTracker("linear"),
+      });
+
+      const prompt = await readFile(
+        join(dir, ".sandcastle", "prompt.md"),
+        "utf8",
+      );
+      expect(prompt).toContain("https://api.linear.app/graphql");
+      expect(prompt).toContain("issueUpdate");
+      expect(prompt).not.toContain("gh issue list");
+      expect(prompt).not.toContain("bd ready");
       expect(prompt).not.toContain("{{LIST_TASKS_COMMAND}}");
       expect(prompt).not.toContain("{{CLOSE_TASK_COMMAND}}");
     });
@@ -2328,7 +2489,7 @@ describe("InitService scaffold", () => {
         );
         expect(main).not.toContain("podman()");
         expect(main).not.toMatch(/\bdocker\b/u);
-        expect(main.match(/podman\(sandboxOptions\)/gu)).toHaveLength(3);
+        expect(main.match(/podman\(sandboxOptions\)/gu)).toHaveLength(5);
         expect(main).toContain('BEADS_DIR: "/home/agent/host-beads"');
       });
 
@@ -2343,8 +2504,8 @@ describe("InitService scaffold", () => {
           join(dir, ".sandcastle", "main.mts"),
           "utf8",
         );
-        expect(main).toContain("docker()");
-        expect(main).not.toContain("sandboxOptions");
+        expect(main).toContain("docker(sandboxOptions)");
+        expect(main).toContain("packageCaches: true");
         expect(main).not.toContain("BEADS_DIR");
       });
     });
@@ -2541,7 +2702,7 @@ describe("InitService scaffold", () => {
       expect(mainTs).toContain(
         'import { podman } from "@ai-hero/sandcastle/sandboxes/podman"',
       );
-      expect(mainTs).toContain("sandbox: podman()");
+      expect(mainTs).toContain("sandbox: podman(sandboxOptions)");
       expect(mainTs).not.toContain("docker");
     });
 
@@ -2557,8 +2718,10 @@ describe("InitService scaffold", () => {
         "utf8",
       );
       expect(mainTs).not.toContain("docker");
-      // parallel-planner calls the factory three times
-      expect(mainTs.match(/sandbox: podman\(\)/gu)).toHaveLength(3);
+      // parallel-planner calls the factory five times
+      expect(mainTs.match(/sandbox: podman\(sandboxOptions\)/gu)).toHaveLength(
+        5,
+      );
     });
 
     it("selecting docker leaves the main file importing and calling docker", async () => {
@@ -2575,7 +2738,7 @@ describe("InitService scaffold", () => {
       expect(mainTs).toContain(
         'import { docker } from "@ai-hero/sandcastle/sandboxes/docker"',
       );
-      expect(mainTs).toContain("sandbox: docker()");
+      expect(mainTs).toContain("sandbox: docker(sandboxOptions)");
     });
   });
 });
@@ -2737,7 +2900,10 @@ describe("init scaffold consistency (every agent x template x sandbox x tracker)
         join(dir, ".sandcastle", mainFilename),
         "utf8",
       );
-      expect(main).toContain(`sandbox: ${sandboxProvider.name}(),`);
+      expect(main).toContain(
+        `sandbox: ${sandboxProvider.name}(sandboxOptions),`,
+      );
+      expect(main).not.toContain("imageName");
     }
   });
 });

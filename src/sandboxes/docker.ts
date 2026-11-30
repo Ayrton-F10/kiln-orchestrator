@@ -22,8 +22,9 @@ import type {
   InteractiveExecOptions,
 } from "../SandboxProvider.js";
 import type { MountConfig } from "../MountConfig.js";
-import type { SelinuxLabel } from "../mountUtils.js";
+import type { PackageCacheSetting, SelinuxLabel } from "../mountUtils.js";
 import {
+  containerPackageCacheMounts,
   defaultImageName,
   resolveUserMounts,
   processFileMountParents,
@@ -132,6 +133,15 @@ export interface DockerOptions {
    * When omitted, no `--cpus` flag is added and the container is unconstrained.
    */
   readonly cpus?: number;
+  /**
+   * The host's package caches to share with the container: `true` to detect
+   * them from the project's manifests, a list of host paths (`~` expanded),
+   * or `false` for none. Each cache is mounted read-write at the container
+   * home, where the tool looks for it (`~/.npm` → `/home/agent/.npm`). A
+   * mounted cache is host state the agent can read and write. Omit to use the
+   * project's configured setting.
+   */
+  readonly packageCaches?: PackageCacheSetting;
 }
 
 /**
@@ -169,8 +179,18 @@ export const docker = (options?: DockerOptions): SandboxProvider => {
           (m) => m.hostPath === createOptions.worktreePath,
         )?.sandboxPath ?? "/home/agent/workspace";
 
-      // Build volume mount list (internal mounts + user-provided mounts)
-      const allMounts = [...createOptions.mounts, ...userMounts];
+      // Build volume mount list (internal mounts + package caches + user mounts)
+      const caches = await Effect.runPromise(
+        containerPackageCacheMounts(
+          options?.packageCaches,
+          createOptions.packageCaches,
+          {
+            repoDir: createOptions.hostRepoPath,
+            sandboxHomedir,
+          },
+        ),
+      );
+      const allMounts = [...createOptions.mounts, ...caches, ...userMounts];
       const volumeMounts = allMounts.map((m) => ({
         hostPath: m.hostPath,
         sandboxPath: m.sandboxPath,

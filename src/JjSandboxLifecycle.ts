@@ -36,17 +36,16 @@ interface JjFinishOptions<A> {
 }
 
 const finishHead = <A>({
-  options,
+  options: _options,
   manager,
   result,
+  path,
 }: JjFinishOptions<A>): Effect.Effect<
   SandboxLifecycleResult<A>,
   SandboxError
 > =>
   Effect.gen(function* () {
-    const changes = yield* mapJjError(
-      manager.getChanges("@", options.hostRepoDir),
-    );
+    const changes = yield* mapJjError(manager.getChanges("@", path));
     return {
       result,
       branch: "@",
@@ -151,6 +150,14 @@ export const withJjLifecycle = <A>(
       baseHead,
     });
     yield* mapJjError(manager.snapshotWorkspace(path));
+    if (options.captureRecordedDiff !== undefined) {
+      yield* options.captureRecordedDiff({
+        vcs: "jj",
+        cwd: path,
+        iterationBase: baseHead,
+        jjCommandRunner: options.jjCommandRunner,
+      });
+    }
     return yield* finishJj({
       options,
       manager,

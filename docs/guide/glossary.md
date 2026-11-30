@@ -94,7 +94,7 @@ First explained in [Hooks](./hooks.md).
 
 ## Init
 
-`sandcastle init`, the command that sets up the [config directory](#config-directory) in your repo. See [Init](./init.md).
+`sandcastle init`, the command that creates or updates the [config directory](#config-directory) in your repo and records which version control system it uses. See [Init](./init.md).
 
 First explained in [Getting started](./getting-started.md).
 
@@ -110,7 +110,7 @@ A [sandbox provider](#sandbox-provider) whose [sandbox](#sandbox) has its own fi
 
 ## Issue tracker
 
-Where the agent finds its [tasks](#task), chosen during [init](#init): GitHub Issues or Beads, for example. See [Init](./init.md).
+Where the agent finds its [tasks](#task), chosen during [init](#init): GitHub Issues, Linear or Beads, for example. See [Init](./init.md).
 
 First explained in [Init](./init.md).
 
@@ -134,17 +134,31 @@ The [branch strategy](#branch-strategy) where Sandcastle gives the agent isolate
 
 A [bind-mount sandbox provider](#bind-mount-sandbox-provider) that uses your operating system's own process sandbox (Bubblewrap on Linux, Seatbelt on macOS) instead of a container, so the agent uses the tools already on your [host](#host). See [Sandbox providers](./sandbox-providers.md).
 
+First explained in [Sandbox providers](./sandbox-providers.md).
+
 ## No-sandbox provider
 
 `noSandbox()`, the [sandbox provider](#sandbox-provider) that creates no [sandbox](#sandbox) at all: the agent runs directly on your [host](#host). See [Sandbox providers](./sandbox-providers.md).
 
 First explained in [Core concepts](./core-concepts.md).
 
+## Orchestration
+
+One run of the CLI against a task document: a plan of parallel [tasks](#task), each with its own [worktree](#worktree) and [branch](#branch-branch-strategy), and a set of structural phases (planner, implementer, reviewer, fixer, re-reviewer, merger). See [Orchestration](./orchestration.md).
+
+First explained in [Orchestration](./orchestration.md).
+
 ## Output schema
 
 The validator, such as a Zod schema, that you pass to `Output.object()` to parse and check [structured output](#structured-output). See [Structured output](./structured-output.md).
 
 First explained in [Structured output](./structured-output.md).
+
+## Package cache
+
+The directory where a package manager keeps downloaded packages for future installs. A [native sandbox provider](#native-sandbox-provider) can share your [host](#host)'s caches with the agent, so it can reuse downloads already in the cache. A shared cache is host state the agent can read and write. See [Sandbox providers](./sandbox-providers.md).
+
+First explained in [Sandbox providers](./sandbox-providers.md).
 
 ## Prompt
 

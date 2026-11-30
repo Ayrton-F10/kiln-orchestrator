@@ -1,5 +1,9 @@
 import { assert, describe, expect, it } from "vitest";
-import { listSandboxProviders, getSandboxProvider } from "./InitService.js";
+import {
+  listSandboxProviders,
+  getSandboxProvider,
+  defaultSandboxProvider,
+} from "./InitService.js";
 
 describe("Sandbox provider registry", () => {
   it("listSandboxProviders returns docker and podman", () => {
@@ -24,5 +28,26 @@ describe("Sandbox provider registry", () => {
 
   it("getSandboxProvider returns undefined for unknown provider", () => {
     expect(getSandboxProvider("nonexistent")).toBeUndefined();
+  });
+
+  it("defaultSandboxProvider returns bwrap on linux", () => {
+    expect(defaultSandboxProvider("linux")).toBe("bwrap");
+  });
+
+  it("defaultSandboxProvider returns seatbelt on darwin", () => {
+    expect(defaultSandboxProvider("darwin")).toBe("seatbelt");
+  });
+
+  it("defaultSandboxProvider falls back to docker on win32", () => {
+    expect(defaultSandboxProvider("win32")).toBe("docker");
+  });
+
+  it("defaultSandboxProvider names the registry's native provider", () => {
+    for (const platform of ["linux", "darwin"] as const) {
+      const native = listSandboxProviders().find(
+        (p) => p.nativePlatform === platform,
+      );
+      expect(defaultSandboxProvider(platform)).toBe(native?.name);
+    }
   });
 });

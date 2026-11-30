@@ -10,6 +10,10 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./dsh-dashboard": {
+      "types": "./dist/dsh-dashboard.d.ts",
+      "import": "./dist/dsh-dashboard.js"
+    },
     "./sandboxes/docker": {
       "import": "./dist/sandboxes/docker.js",
       "types": "./dist/sandboxes/docker.d.ts"
@@ -52,16 +56,19 @@
     }
   },
   "bin": {
+    "kiln": "dist/main.js",
     "sandcastle": "dist/main.js"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && npm run build:ui && node scripts/build-dsh-panel.mjs",
+    "build:ui": "vite build --config src/dashboard/ui/vite.config.ts",
+    "prototype:history": "vite --config src/dashboard/ui/vite.config.ts --host 127.0.0.1 --open \"/?prototype=history&variant=deliverables\"",
     "postbuild": "node scripts/copy-templates.mjs && node scripts/check-public-types-effect-free.mjs",
     "pretest": "tsx scripts/ensure-build.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:local": "vitest run --config vitest.local.config.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
     "prelint": "tsx scripts/ensure-build.ts",
     "lint": "tsc --noEmit -p scripts/tsconfig.json && tsx scripts/lint-ratchet.ts",
     "lint:shrink": "tsx scripts/lint-ratchet.ts --shrink",
@@ -99,6 +106,8 @@
     "@biomejs/biome": "2.6.4",
     "@changesets/cli": "^2.30.0",
     "@daytona/sdk": "^0.227.0",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-host-webserver": "0.2.3-alpha.2",
     "@effect/cli": "^0.74.0",
     "@effect/language-service": "0.87.5",
     "@effect/platform": "^0.95.0",
@@ -107,25 +116,35 @@
     "@effect/printer-ansi": "^0.48.0",
     "@fly/sprites": "^0.2.4",
     "@microsoft/api-extractor": "^7.60.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^7.0.1",
     "@types/node": "^25.5.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vitest/coverage-v8": "^3.2.4",
     "dependency-cruiser": "^18.7.0",
     "e2b": "^2.62.0",
     "effect": "^3.20.0",
+    "esbuild": "0.27.4",
     "husky": "^9.1.7",
+    "jsdom": "^29.1.1",
     "lint-staged": "^15.5.1",
     "modal": "^0.11.1",
     "oxlint": "1.90.0",
     "oxlint-tsgolint": "7.0.2005",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsup": "^8.5.1",
     "tsx": "^4.21.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^3.2.0",
+    "yaml": "2.9.1",
     "zod": "^4.4.3"
   },
   "dependencies": {
     "@clack/prompts": "^1.1.0",
+    "@deepseek-ai/cordis": "4.2.0-alpha.1",
     "@standard-schema/spec": "^1.1.0"
   },
   "peerDependencies": {

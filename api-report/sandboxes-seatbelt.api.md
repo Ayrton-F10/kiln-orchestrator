@@ -15,6 +15,8 @@ export interface SeatbeltOptions {
     readonly maxOutputTailChars?: number;
     // Warning: (ae-forgotten-export) The symbol "MountConfig" needs to be exported by the entry point seatbelt.d.ts
     readonly mounts?: readonly MountConfig[];
+    // Warning: (ae-forgotten-export) The symbol "PackageCacheSetting" needs to be exported by the entry point seatbelt.d.ts
+    readonly packageCaches?: PackageCacheSetting;
 }
 
 // (No @packageDocumentation comment for this package)

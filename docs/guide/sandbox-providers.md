@@ -47,11 +47,15 @@ You can also [create your own provider](#custom-sandbox-providers) using `create
 
 ## Native sandboxes: `bwrap()` and `seatbelt()`
 
-A native sandbox contains the agent with your OS's own process sandbox instead of a container: Bubblewrap on Linux and WSL2, Seatbelt on macOS. There's no image to build and no daemon to run. Each `exec` is a fresh sandboxed process that runs your host's own tools, read-only.
+A [native sandbox provider](./glossary.md#native-sandbox-provider) runs the agent inside your OS's process sandbox using Bubblewrap on Linux and WSL2 or Seatbelt on macOS. There's no image to build and no daemon to run. Each `exec` is a fresh sandboxed process that runs your host's own tools, read-only.
 
-- **Files.** The agent can write only the repo (or its worktree), the git dirs Sandcastle mounts, a private temp dir and a private home. Your home directory, SSH keys, agent logins and other repos are hidden. The repo appears at its real host path, as it does under `noSandbox()`.
+**What the agent gets.** Your host's toolchain: every directory on your `PATH`, the install root behind each executable symlinked from one, and the roots a version manager's shims resolve through. Your host's [package caches](./glossary.md#package-cache), mounted read-write and linked into the sandbox's home, so an install inside the sandbox reuses the packages you already downloaded. **What stays hidden:** your home directory, your logins and SSH keys, your other repos, and every env var Sandcastle doesn't pass in.
+
+- **Files.** The agent can write to the repo (or its worktree), the mounted Git directories, its private temp and home directories, and any writable mounts, including shared package caches. The repo appears at its real host path, as it does under `noSandbox()`.
 - **Toolchain.** Every directory on your host `PATH` is readable, plus the install root of each executable symlinked from one, so a `claude` in `~/.local/bin` or an nvm-installed `codex` just works. The install root is the executable's package when it's installed under a `node_modules` dir, and otherwise only the executable's own directory, so an `npm link`ed checkout isn't exposed. A `PATH` entry equal to your home directory or an ancestor of it, and an install root holding a `.git`, are never mounted. Add other paths with `mounts`.
-- **Logins.** Each sandbox gets a fresh private home, removed on close, so the agent can't use the logins stored in your home directory: `~/.claude`, `~/.codex`, `~/.config/gh`. `seatbelt()` doesn't promise to keep the agent away from your macOS Keychain, so don't rely on it for that. Put the agent's login in `.sandcastle/.env` (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and so on), and a `GH_TOKEN` there for `gh`. Your git identity is still copied in, so commits carry your name.
+- **Version managers.** A version manager puts a shim dir on your `PATH`, and the shim asks the manager which version to run: `~/.local/share/mise/shims`, `~/.asdf/shims`, `~/.pyenv/shims`. The manager answers from its own data dir, so the sandbox also makes that dir readable, read-only: the installs the shim resolves to (`mise/installs`, `asdf/installs` and `asdf/plugins`, `pyenv/versions`, and the same for `rbenv`, `jenv` and `nodenv`), and rustup's `~/.rustup/toolchains` behind `~/.cargo/bin`. The same rules as any other readable dir apply: never your home directory or an ancestor of it, and never a dir holding a `.git`.
+- **Logins.** Each sandbox gets a fresh private home, removed on close, so the agent can't use the logins stored in your home directory: `~/.claude`, `~/.codex`, `~/.config/gh`. `seatbelt()` doesn't promise to keep the agent away from your macOS Keychain, so don't rely on it for that. Put the agent's login in `.sandcastle/.env` (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and so on), and a `GH_TOKEN` there for `gh`. Your git identity is still copied in, so commits carry your name. Pi's model catalog is the exception: Sandcastle copies `~/.pi/agent/models.json` into the sandbox, so a custom pi provider resolves there (see [Agent providers](./agent-providers.md#pis-custom-providers)).
+- **Your caches.** A [package cache](./glossary.md#package-cache) is the directory a package manager keeps the packages it has downloaded in. A native sandbox gives the agent a private home, so `~/.npm` and `~/.cargo` are empty inside it and every install re-downloads what your host already has. Sandcastle shares your host's caches with the sandbox instead: each one is mounted read-write at its host path and linked into the sandbox's home, so the agent's installs reuse the packages you already downloaded. **A mounted cache is host state the agent can read and write**, and it can hold private package contents. Turn it off with `packageCaches: false` in the provider, or set `"packageCaches": false` in the project's `.sandcastle/config.json`.
 - **Env.** The agent sees only the env vars Sandcastle passes in, plus `PATH`, `HOME` and `TMPDIR`.
 - **Processes.** The agent can't signal your processes, and every process it started is killed when the sandbox closes. Under `seatbelt()`, a process that leaves its process group (by calling `setsid` or `setpgid`) is the exception: see [Containment](#containment).
 - **Network.** Open, including your host's localhost.
@@ -73,9 +77,16 @@ bwrap({
       readonly: true,
     },
   ],
+  packageCaches: true, // share the host's package caches; false for none
   maxOutputTailChars: 65_536, // same as docker()'s
 });
 ```
+
+`packageCaches` takes `true` to detect the caches from the project's manifests, a list of host paths (`~` expands), or `false` for none. Leave it out to use the project's configured setting.
+
+For an npm project with a lockfile, run `npm ci` on the host to populate its cache. Then run `npm ci --offline` inside the sandbox to check that npm can install the locked dependencies from the shared cache. npm reports a cache miss if a required download is missing.
+
+**In a container.** `docker()` and `podman()` take the same option. The host cache is mounted read-write at the container home, where the tool looks for it: `~/.npm` becomes `/home/agent/.npm`. The image also installs the toolchains your project's manifests name and pre-bakes the dependencies they pin, so an install inside the container reuses what the image already downloaded. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project).
 
 Constructing a native provider checks, once per process, that your machine can run it. If it can't, it throws `NativeSandboxUnavailableError`, with a `fixCommand` when there's one to run. It throws before any worktree exists, and it never falls back to running the agent unsandboxed.
 
@@ -196,7 +207,7 @@ For an image-based sandbox, or a VM boundary on macOS and Windows, use `docker()
 
 ## Build-image and remove-image
 
-An image-based provider (`docker()`, `podman()`) runs the agent in an image built from the [config directory](./glossary.md#config-directory), the `.sandcastle/` folder that `sandcastle init` creates in your repo. After you change the `Dockerfile` or `Containerfile`, rebuild the image with [build-image](./glossary.md#build-image), the CLI command that builds it, and when you no longer need it, delete it with [remove-image](./glossary.md#remove-image): see [`sandcastle docker build-image`](./cli.md#sandcastle-docker-build-image) and the commands after it. Native providers have no image.
+An image-based provider (`docker()`, `podman()`) runs the agent in an image built from the [config directory](./glossary.md#config-directory), the `.sandcastle/` folder that `sandcastle init` creates in your repo. After you change the `Dockerfile` or `Containerfile`, rebuild the image with [build-image](./glossary.md#build-image), the CLI command that builds it, and when you no longer need it, delete it with [remove-image](./glossary.md#remove-image): see [`sandcastle docker build-image`](./cli.md#sandcastle-docker-build-image) and the commands after it. Native providers have no image. Pre-baking project dependencies into the image during project setup avoids repeating package installs on every run. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project) for details on customizing `.sandcastle/Dockerfile`, mounting package caches, and maintaining the image when dependencies change.
 
 ## Custom sandbox providers
 

@@ -107,9 +107,11 @@ describe("sandcastle --help", () => {
     ({ output: help } = await sandcastle(["--help"]));
   }, 30_000);
 
-  it("lists init and the docker and podman image commands", () => {
-    expect(help).toContain("sandcastle");
+  it("lists init, orchestrate and the docker and podman image commands", () => {
+    expect(help).toContain("kiln");
     expect(help).toContain("init");
+    expect(help).toContain("orchestrate");
+    expect(help).toContain("dashboard");
     expect(help).toContain("docker build-image");
     expect(help).toContain("docker remove-image");
     expect(help).toContain("podman build-image");
@@ -148,6 +150,41 @@ describe("sandcastle init --help", () => {
     "--install-template-deps",
   ])("documents %s", (flag) => {
     expect(help).toContain(flag);
+  });
+});
+
+describe("sandcastle orchestrate --help", () => {
+  let help = "";
+
+  beforeAll(async () => {
+    ({ output: help } = await sandcastle(["orchestrate", "--help"]));
+  }, 30_000);
+
+  it.each([
+    "task-file",
+    "--agents",
+    "--agent",
+    "--model",
+    "--sandbox",
+    "--vcs",
+    "--port",
+    "--max-iterations",
+    "--review-agent",
+    "--issue",
+  ])("documents %s", (argument) => {
+    expect(help).toContain(argument);
+  });
+});
+
+describe("sandcastle dashboard --help", () => {
+  let help = "";
+
+  beforeAll(async () => {
+    ({ output: help } = await sandcastle(["dashboard", "--help"]));
+  }, 30_000);
+
+  it.each(["--port", "--vcs", "--open"])("documents %s", (argument) => {
+    expect(help).toContain(argument);
   });
 });
 
@@ -243,7 +280,7 @@ describe("sandcastle init: an unknown choice lists the valid ones", () => {
     },
     {
       flags: { "issue-tracker": "nonexistent" },
-      lists: ["github-issues", "beads", "custom"],
+      lists: ["github-issues", "linear", "beads", "custom"],
     },
   ])("$flags", async ({ flags, lists }) => {
     const result = await sandcastle(initArgs(flags), hostRepo());
@@ -419,6 +456,49 @@ describe.skipIf(process.platform === "win32")(
     });
   },
 );
+
+const dashboardCli = async (repo: string): Promise<CliResult> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", TSX, MAIN, "dashboard", "--port", "0"],
+      {
+        cwd: repo,
+      },
+    );
+    let output = "";
+    const timeout = setTimeout(() => {
+      child.kill("SIGTERM");
+      reject(new Error(`Dashboard did not start or close: ${output}`));
+    }, 15_000);
+    let interrupted = false;
+    const collect = (chunk: string): void => {
+      output += chunk;
+      if (
+        !interrupted &&
+        output.includes("Press Ctrl+C to close the dashboard.")
+      ) {
+        interrupted = true;
+        child.kill("SIGINT");
+      }
+    };
+    child.stdout.setEncoding("utf8").on("data", collect);
+    child.stderr.setEncoding("utf8").on("data", collect);
+    child.on("error", reject);
+    child.on("close", (exitCode) => {
+      clearTimeout(timeout);
+      resolve({ exitCode: exitCode ?? -1, output });
+    });
+  });
+
+describe.skipIf(process.platform === "win32")("sandcastle dashboard", () => {
+  it("starts, prints a URL, and exits 0 on SIGINT", async () => {
+    const result = await dashboardCli(hostRepo());
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("Dashboard:");
+    expect(result.output).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);
+  }, 30_000);
+});
 
 // The published package runs dist/main.js. The windows job runs the e2e tests
 // without a build (postbuild needs rm/cp), so this one is Linux and macOS only.

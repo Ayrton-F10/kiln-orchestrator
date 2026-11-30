@@ -23,17 +23,20 @@ ARG AGENT_GID=1000
 
 # Rename the base image's "node" user to "agent" and align UID/GID.
 RUN groupmod -o -g $AGENT_GID node && usermod -o -u $AGENT_UID -g $AGENT_GID -d /home/agent -m -l agent node
+# Install OpenCode CLI (as root, before dropping privileges)
+RUN npm install -g opencode-ai
+
 USER ${AGENT_UID}:${AGENT_GID}
 
-# Install Claude Code CLI
-RUN curl -fsSL https://claude.ai/install.sh | bash
 
-# Add Claude to PATH
-ENV PATH="/home/agent/.local/bin:$PATH"
 
+ENV PATH="/usr/local/bin:$PATH"
 WORKDIR /home/agent
 
 # In worktree sandbox mode, Sandcastle bind-mounts the git worktree at /home/agent/workspace
 # and overrides the working directory to /home/agent/workspace at container start.
 # Structure your Dockerfile so that /home/agent/workspace can serve as the project root.
+# Pre-accept workspace trust so Claude Code runs non-interactively
+RUN mkdir -p /home/agent && printf '{"projects":{"/home/agent/workspace":{"hasTrustDialogAccepted":true}}}' > /home/agent/.claude.json
+
 ENTRYPOINT ["sleep", "infinity"]

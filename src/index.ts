@@ -1,4 +1,53 @@
 export { run } from "./run.js";
+export { defaultSandboxProvider } from "./InitService.js";
+export {
+  packageCacheDirs,
+  packageManagerFor,
+  projectPackageCaches,
+  toolchainsFor,
+} from "./projectToolchain.js";
+export type {
+  PackageCacheTool,
+  ProjectPackageManager,
+  ProjectToolchain,
+} from "./projectToolchain.js";
+export { projectDockerfileToolchains } from "./projectDockerfile.js";
+export type { DockerfileToolchains } from "./projectDockerfile.js";
+export { packageCacheMounts } from "./packageCaches.js";
+export type {
+  PackageCacheSetting,
+  ResolvedPackageCache,
+} from "./packageCaches.js";
+export {
+  planOrchestrationWaves,
+  resolveOrchestrateConfig,
+} from "./OrchestrateService.js";
+export type {
+  OrchestrateConfig,
+  OrchestrateFileConfig,
+  OrchestrateFlags,
+  OrchestrateTask,
+  ReviewAgent,
+} from "./OrchestrateService.js";
+export {
+  formatReviewFeedback,
+  hasSecurityConcerns,
+  prAgentBinary,
+  prAgentDoctor,
+  prAgentReviewPaths,
+  reviewPolicy,
+} from "./orchestrate/pr-agent.js";
+export type {
+  PrAgentCoverage,
+  PrAgentDoctorResult,
+  PrAgentFinding,
+  PrAgentReport,
+  PrAgentReviewPaths,
+  PrAgentReviewRequest,
+  PrAgentReviewResult,
+  ReviewPolicy,
+  ReviewPolicyConfig,
+} from "./orchestrate/pr-agent.js";
 export type {
   RunOptions,
   RunResult,
@@ -39,7 +88,15 @@ export type {
   SandcastleDashboard,
   DashboardEvent,
   DashboardRun,
+  Issue,
 } from "./dashboard/server.js";
+export {
+  createIssueTracker,
+  createGitHubIssueTracker,
+  createMockIssueTracker,
+  withCache,
+} from "./dashboard/issue-tracker.js";
+export type { IssueTracker } from "./dashboard/issue-tracker.js";
 export type {
   JjWorkspace,
   JjChangeInfo,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerShutdown } from "./shutdownRegistry.js";
+import { registerShutdown, suspendSignalShutdown } from "./shutdownRegistry.js";
 
 describe("shutdownRegistry", () => {
   let restoreExit: (() => void) | undefined;
@@ -148,5 +148,23 @@ describe("shutdownRegistry", () => {
     unreg();
     unreg();
     expect(process.listenerCount("exit")).toBe(exitBefore);
+  });
+
+  it("does not exit on signals while signal shutdown is suspended", () => {
+    const exit = stubExit();
+    const calls: string[] = [];
+    const u1 = registerShutdown(() => {
+      calls.push("teardown");
+    });
+
+    const restore = suspendSignalShutdown();
+    expect(() => process.emit("SIGINT")).not.toThrow();
+    expect(exit).not.toHaveBeenCalled();
+    expect(calls).toStrictEqual([]);
+
+    restore();
+    emitExitingSignal("SIGINT");
+    expect(calls).toStrictEqual(["teardown"]);
+    u1();
   });
 });

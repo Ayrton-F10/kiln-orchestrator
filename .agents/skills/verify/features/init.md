@@ -10,7 +10,7 @@ npm run -s verify -- sandcastle <run> init --template blank --agent claude-code 
   --create-label false --build-image true
 ```
 
-The agent's shell has no TTY, so every prompt must come as a flag. A missing one fails with `<flag> is required in non-interactive mode (no TTY detected).` (`src/cli.ts:233-239`). The prompts themselves (a select, a confirm) need a terminal and are unverifiable here.
+An optional positional `directory` initializes another folder. The agent's shell has no TTY, so every prompt must come as a flag. A missing one fails with `<flag> is required in non-interactive mode (no TTY detected).` (`src/cli.ts:233-239`). The prompts themselves (a select, a confirm) need a terminal and are unverifiable here.
 
 | Flag                      | Values                                                                                               |
 | ------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -23,6 +23,8 @@ The agent's shell has no TTY, so every prompt must come as a flag. A missing one
 | `--build-image`           | true/false (skipped for custom)                                                                      |
 | `--install-template-deps` | true/false (planner templates, when zod is absent)                                                   |
 | `--image-name`            | overrides `sandcastle:<dir>`. Keep the run id in it, or cleanup can't find the image                 |
+| `--vcs`                   | git, jj. Defaults to the enclosing repo, or a colocated jj repo when there is none                   |
+| `--review-agent`          | pr-agent, builtin. Defaults to pr-agent                                                              |
 
 There is no package-manager flag. It is detected from `packageManager`, then the lockfile, then npm (`src/InitService.ts:95-130`).
 
@@ -36,7 +38,10 @@ There is no package-manager flag. It is detected from `packageManager`, then the
   - `.sandcastle/.env.example`: the agent's keys, then the tracker's.
   - The template's prompt files.
 - **The main file** calls the chosen factory with the chosen model. `init` rewrites every `factory("…")` model to the one `--model` gives, so a template's per-phase models collapse into one (`src/InitService.ts:764-815`).
-- **Re-running** on an existing `.sandcastle/` fails with `.sandcastle/ directory already exists…` (`src/InitService.ts:1036`).
+- **Re-running** on an existing `.sandcastle/` succeeds: missing files are added, `config.json` gains missing keys while keeping existing values, and `main.mts` / prompt files are left untouched (`src/InitService.ts` `scaffold`).
+- **No repository** in the target folder: init creates `.jj` and `.git` with `jj git init --colocate`, and writes `"vcs": "jj"`. `--vcs git` creates only `.git` (`src/vcs.ts`).
+- **The dashboard** initializes a workspace with no `.sandcastle/config.json` before opening it or launching an orchestration (`src/dashboard/routes.ts` `ensureInitialized`).
+- **Uninitialized orchestration** fails with ``No .sandcastle/config.json found … Run `kiln init` first.`` (`src/OrchestrateService.ts`).
 
 ## Templates
 

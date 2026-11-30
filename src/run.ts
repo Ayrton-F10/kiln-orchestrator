@@ -10,6 +10,7 @@ import {
 import path, { join } from "node:path";
 import { styleText } from "node:util";
 import { Effect, Layer } from "effect";
+import type { RunDiffObserver } from "./runDiff.js";
 import { startDashboardEffect } from "./dashboard/server.js";
 import type {
   DashboardStartOptions,
@@ -236,6 +237,8 @@ export type LoggingOption =
        * swallowed.
        */
       readonly onAgentStreamEvent?: (event: AgentStreamEvent) => void;
+      /** @internal Dashboard observer for recorded changes at iteration boundaries. */
+      readonly onRunDiff?: RunDiffObserver;
       /**
        * When `true`, every raw stdout line the agent emits is appended
        * verbatim to the same log file at `path`, in real time. Includes
@@ -419,6 +422,8 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
   readonly branchStrategy?: BranchStrategy;
   /** Select the host VCS. Defaults to Git for backwards compatibility. */
   readonly vcs?: "jj" | "git";
+  /** Optional issue reference (e.g. "owner/repo#123") attached to this run and shown in the dashboard. */
+  readonly issueRef?: string;
   /** Optional host command runner for jj mode, useful for tests and embedded hosts. */
   readonly jjCommandRunner?: JjCommandRunnerOption;
   /** Observe the name of a jj workspace as soon as it is created. */
@@ -935,6 +940,8 @@ const orchestrateOptions = (
   jjStrategy: setup.options.jjStrategy,
   jjCommandRunner: setup.options.jjCommandRunner,
   onIterationEvent: setup.options.onIterationEvent,
+  onRunDiff:
+    setup.logging.type === "file" ? setup.logging.onRunDiff : undefined,
 });
 
 /** Shows the run summary, builds the prompt, and orchestrates the iterations. */

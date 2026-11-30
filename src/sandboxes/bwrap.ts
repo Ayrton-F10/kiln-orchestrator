@@ -26,6 +26,7 @@ import {
   bwrapMounts,
   killSandboxProcess,
   makePrivateDirs,
+  preparePackageCaches,
   removePrivateDirs,
   sandboxArgs,
   parseChildPid,
@@ -35,6 +36,7 @@ import {
 import type {
   IdentityMount,
   MountConfig,
+  PackageCacheSetting,
   PrivateDirs,
   SandboxProcess,
 } from "../bwrapSandbox.js";
@@ -46,7 +48,10 @@ import type {
   ExecResult,
 } from "../SandboxProvider.js";
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
-import { markNativeSandboxProvider } from "../nativeSandboxProvider.js";
+import {
+  assertExecAllowed,
+  markNativeSandboxProvider,
+} from "../nativeSandboxProvider.js";
 import { registerNativeSandboxShutdown } from "../nativeSandboxShutdown.js";
 
 /** Options for {@link bwrap}. */
@@ -69,6 +74,15 @@ export interface BwrapOptions {
    * otherwise. `readonly` defaults to `false`.
    */
   readonly mounts?: readonly MountConfig[];
+  /**
+   * The host's package caches to share with the sandbox: `true` to detect
+   * them from the project's manifests, a list of host paths (`~` expanded),
+   * or `false` for none. Each cache is mounted read-write at its host path
+   * and linked into the sandbox's home, so the agent's installs reuse what
+   * the host already has. A mounted cache is host state the agent can read
+   * and write. Omit to use the project's configured setting.
+   */
+  readonly packageCaches?: PackageCacheSetting;
 }
 
 /** Tracks the sandbox PID bwrap reports on the child's {@link INFO_FD} pipe. */
@@ -127,19 +141,31 @@ const runOnHost = async <A, E>(
 const prepare = async (
   options: BindMountCreateOptions,
   userMounts: readonly IdentityMount[],
+  packageCaches: PackageCacheSetting | undefined,
 ): Promise<{ dirs: PrivateDirs; baseArgs: string[] }> =>
   Effect.gen(function* () {
     const dirs = yield* makePrivateDirs;
-    const baseArgs = yield* sandboxArgs(options, dirs, userMounts);
+    const caches = yield* preparePackageCaches(dirs.home, packageCaches, {
+      corePaths: options.packageCaches,
+      repoDir: options.hostRepoPath,
+    });
+    const baseArgs = yield* sandboxArgs(options, dirs, {
+      userMounts,
+      packageCaches: caches,
+    });
     return { dirs, baseArgs };
   }).pipe(runOnHost);
 
 const createHandle = async (
   options: BindMountCreateOptions,
-  config: { maxTailChars: number; userMounts: readonly IdentityMount[] },
+  config: {
+    maxTailChars: number;
+    userMounts: readonly IdentityMount[];
+    packageCaches: PackageCacheSetting | undefined;
+  },
 ): Promise<BindMountSandboxHandle> => {
-  const { maxTailChars, userMounts } = config;
-  const { dirs, baseArgs } = await prepare(options, userMounts);
+  const { maxTailChars, userMounts, packageCaches } = config;
+  const { dirs, baseArgs } = await prepare(options, userMounts, packageCaches);
   const live = new Set<SandboxProcess>();
   const killAll = (): void => {
     for (const sandbox of live) {
@@ -153,15 +179,7 @@ const createHandle = async (
   return {
     worktreePath: options.worktreePath,
     exec: async (command, opts) => {
-      if (opts?.sudo === true) {
-        throw new Error(
-          "bwrap() has no root: exec with sudo: true isn't supported in a native sandbox. " +
-            "Use docker() for setup that needs root.",
-        );
-      }
-      if (closed) {
-        throw new Error("bwrap() sandbox is closed");
-      }
+      assertExecAllowed("bwrap", opts?.sudo === true, closed);
       const cwd = opts?.cwd ?? options.worktreePath;
       const args = [...baseArgs, "--chdir", cwd, ...watchedCommand(command)];
       return runInBwrap(args, opts, { live, maxTailChars });
@@ -214,7 +232,11 @@ export const bwrap = (options?: BwrapOptions): BindMountSandboxProvider => {
       env: options?.env ?? {},
       sandboxHomedir: SANDBOX_HOME,
       create: async (createOptions) =>
-        createHandle(createOptions, { maxTailChars, userMounts }),
+        createHandle(createOptions, {
+          maxTailChars,
+          userMounts,
+          packageCaches: options?.packageCaches,
+        }),
     }),
   );
 };

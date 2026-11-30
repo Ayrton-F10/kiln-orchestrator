@@ -23,12 +23,22 @@ const INPUTS = [
   "package-lock.json",
   "tsup.config.ts",
   "tsconfig.json",
+  "packages/kiln-dsh-panel",
+  "scripts/build-dsh-panel.mjs",
   "scripts/copy-templates.mjs",
   "scripts/check-public-types-effect-free.mjs",
 ];
 
 /** What the build writes that the tests and lint need. */
-const OUTPUTS = ["dist/main.js", "dist/index.js", "dist/index.d.ts"];
+const OUTPUTS = [
+  "dist/main.js",
+  "dist/index.js",
+  "dist/index.d.ts",
+  "dist/dashboard/ui/index.html",
+  "dist/dsh-panel/client.js",
+  "dist/dsh-panel/index.js",
+  "dist/dsh-panel/package.json",
+];
 
 /** Newest mtime under `p` (a file or a directory), or 0 if absent. */
 const newestMtime = async (p: string): Promise<number> => {

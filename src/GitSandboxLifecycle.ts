@@ -196,6 +196,13 @@ export const withGitLifecycle = <A>(
     // Run the caller's work
     const result = yield* work({ sandbox, sandboxRepoDir, baseHead });
     yield* syncToHost(run, baseHead);
+    if (options.captureRecordedDiff !== undefined) {
+      yield* options.captureRecordedDiff({
+        vcs: "git",
+        cwd: run.hostSideWorktreePath,
+        iterationBase: baseHead,
+      });
+    }
 
     if (hostCurrentBranch === null) {
       // Explicit branch: commits stay on that branch. A missing branch on

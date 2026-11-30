@@ -6,11 +6,11 @@ Review the code changes on branch `{{BRANCH}}` and improve code clarity, consist
 
 ## Branch diff
 
-!`git diff {{TARGET_BRANCH}}...{{BRANCH}}`
+!`git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git diff {{TARGET_BRANCH}}...{{BRANCH}} || echo "(Jujutsu mode: host supplies the diff)"`
 
 ## Commits on this branch
 
-!`git log {{TARGET_BRANCH}}..{{BRANCH}} --oneline`
+!`git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git log {{TARGET_BRANCH}}..{{BRANCH}} --oneline || echo "(Jujutsu mode: host supplies history)"`
 
 # REVIEW PROCESS
 

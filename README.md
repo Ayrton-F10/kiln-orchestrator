@@ -25,7 +25,7 @@ The docs live in [`docs/guide`](./docs/guide), one page per major term, with eve
 - Sandboxes: [Sandbox providers](./docs/guide/sandbox-providers.md)
 - Branching: [Branch strategies](./docs/guide/branch-strategies.md)
 - Agents: [Agent providers](./docs/guide/agent-providers.md), [Agent sessions](./docs/guide/agent-sessions.md)
-- Execution: [Iterations](./docs/guide/iterations.md), [Structured output](./docs/guide/structured-output.md)
+- Execution: [Orchestration](./docs/guide/orchestration.md), [Iterations](./docs/guide/iterations.md), [Structured output](./docs/guide/structured-output.md)
 - Prompts: [Prompts](./docs/guide/prompts.md)
 - Hooks: [Hooks](./docs/guide/hooks.md)
 - Init: [Init](./docs/guide/init.md)

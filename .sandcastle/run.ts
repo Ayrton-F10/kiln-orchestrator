@@ -33,15 +33,22 @@ const isAheadOfHead = (branch: string): boolean => {
   }
 };
 
+const dashboard = await sandcastle.startDashboard({
+  cwd: process.cwd(),
+  port: 3000,
+});
+
 for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
   console.log(`\n=== Iteration ${iteration}/${MAX_ITERATIONS} ===\n`);
 
   // Phase 1: Plan — orchestrator agent analyzes issues and picks parallelizable work
-  const plan = await sandcastle.run({
+  const plan = await dashboard.trackRun({
     sandbox: docker(),
     name: "Planner",
-    agent: sandcastle.claudeCode("claude-opus-4-8"),
-    promptFile: "./.sandcastle/plan-prompt.md",
+    agent: sandcastle.opencode("opencode-go/beam-free", {
+      env: { OPENCODE_API_KEY: process.env.OPENCODE_API_KEY ?? "" },
+    }),
+    promptFile: "./.sandcastle/implement-all-prompt.md",
   });
 
   const planJson = /<plan>(?<plan>[\s\S]*?)<\/plan>/u.exec(plan.stdout)
@@ -101,7 +108,9 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
 
         const result = await sandbox.run({
           name: `Implementer #${issue.number}`,
-          agent: sandcastle.claudeCode("claude-opus-4-8"),
+          agent: sandcastle.opencode("opencode-go/beam-free", {
+            env: { OPENCODE_API_KEY: process.env.OPENCODE_API_KEY ?? "" },
+          }),
           promptFile: "./.sandcastle/implement-prompt.md",
           promptArgs: {
             ISSUE_NUMBER: String(issue.number),
@@ -113,7 +122,9 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
         if (result.commits.length > 0) {
           await sandbox.run({
             name: `Reviewer #${issue.number}`,
-            agent: sandcastle.claudeCode("claude-opus-4-8"),
+            agent: sandcastle.opencode("opencode-go/beam-free", {
+              env: { OPENCODE_API_KEY: process.env.OPENCODE_API_KEY ?? "" },
+            }),
             promptFile: "./.sandcastle/review-prompt.md",
             promptArgs: {
               ISSUE_NUMBER: String(issue.number),
@@ -160,11 +171,13 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
   }
 
   // Phase 3: Merge — one agent merges all branches together
-  await sandcastle.run({
+  await dashboard.trackRun({
     sandbox: docker(),
     name: "Merger",
     maxIterations: 10,
-    agent: sandcastle.claudeCode("claude-opus-4-8"),
+    agent: sandcastle.opencode("opencode-go/beam-free", {
+      env: { OPENCODE_API_KEY: process.env.OPENCODE_API_KEY ?? "" },
+    }),
     promptFile: "./.sandcastle/merge-prompt.md",
     promptArgs: {
       BRANCHES: completedBranches.map((b) => `- ${b}`).join("\n"),

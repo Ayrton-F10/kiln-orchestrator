@@ -1,0 +1,86 @@
+# Orchestration
+
+An [orchestration](./glossary.md#orchestration) turns one Markdown document into a dependency graph of deliverables and runs each one through an implement → review → fix loop, in parallel where the graph allows.
+
+```bash
+kiln orchestrate plan.md --agents 2
+```
+
+Pass `--issue owner/repo#123` (or fill the Issue field in the dashboard launch form) to record the issue the orchestration implements. The dashboard's run history shows a link to it on the orchestration's row, resolved through the project's [issue tracker](./glossary.md#issue-tracker) when one is configured.
+
+## Planning
+
+A planner [agent](./glossary.md#agent) reads the document inside a [sandbox](./glossary.md#sandbox) and emits a set of [tasks](./glossary.md#task), each with a branch, acceptance criteria and dependencies. Sandcastle places them in waves: every task in a wave can run at once, and later waves wait for earlier ones.
+
+The planner never enumerates phases. Phases are structural — planner, implementer, reviewer, fixer, re-reviewer and merger — so a deliverable that never started still appears in the dashboard, marked as queued.
+
+### Supply one deliverable directly
+
+Use `kiln orchestrate task.json --direct` when the work already has a complete brief.
+
+```json
+{
+  "key": "email-sender",
+  "title": "Correct the email sender name",
+  "body": "Update the shared email driver and its tests.",
+  "acceptance": ["The outgoing sender name matches the product name."]
+}
+```
+
+The dashboard tracks implementation, review, and integration as usual. To launch
+the same task through `POST /api/orchestrate`, send the object in `task` in place
+of `prompt`. The CLI and dashboard check for uncommitted project changes before
+starting a new run. New Kiln setup files and generated dashboard data are allowed.
+
+## Worktrees and branches
+
+Each task gets its own [worktree](./glossary.md#worktree) on the [host](./glossary.md#host), checked out on a separate [branch](./glossary.md#branch-branch-strategy). The implementer works there, so parallel tasks cannot overwrite each other.
+
+## Review
+
+The reviewer runs PR-Agent on the [host](./glossary.md#host) against the task's diff. Install it once with `uv tool install --python 3.13 pr-agent`; set `PR_AGENT_BIN` to use another binary, or pass `--review-agent builtin` for the legacy in-sandbox reviewer. PR-Agent reads credentials from the project's `.sandcastle/.env`, falling back to the dashboard process's own `.sandcastle/.env`, and uses `OPENCODE_API_KEY` as a fallback when neither `OPENAI__KEY` nor `OPENAI_API_KEY` is set. When the task branch produces an empty patch, the dashboard shows a skipped review. Otherwise PR-Agent writes `review.md` and `review.json` under `.sandcastle/reviews/<orchestration-id>/`, and any finding blocks the deliverable. The findings become feedback in the fixer's [prompt](./glossary.md#prompt); a second review then decides whether the task is finished.
+
+## Integration
+
+For one approved Jujutsu deliverable built on the current tree, Kiln applies the
+reviewed revision and verifies that the integrated tree matches it. Use
+`--bookmark work/my-task` on the CLI or set `bookmark` in the dashboard request to
+retain that revision under a named bookmark. An existing bookmark on a different
+revision or a changed integration base blocks the requested bookmark.
+
+Other runs use the merger agent to integrate completed branches. Deliverables
+whose dependencies failed are skipped.
+
+## Watching it run
+
+Select an orchestration title in **Runs** to see its duration and each deliverable’s implementation, review, and integration outcomes. Deliverables that need attention appear first, with a reason and a link to the relevant phase when available. Expand a heading under **Agent phases** and select a phase to open its activity. Add tags such as `Epic A` or `Wave 2` from the overview, then use the tag filter to find them. Use **Archive** to move an entry out of the default history. Open **Archived** in the sidebar to find or restore it, then select **Runs** to return to the active list. Unnamed entries use the first deliverable as their title once planning finishes. Search by title or display ID, or select multiple status badges to filter the list. Runs are grouped by status. Open **Filters** to change grouping or filter by status. Select a phase to see when it started, how long it ran, and its activity. Use the activity filter to inspect tool calls or raw output. Review reports open with their associated review phase. Full transcripts are written to [run logs](./glossary.md#run-log).
+
+In a run’s detail view, **Changes** shows its combined diff. Expand a file to see the full patch with line numbers. Kiln updates the diff after each successful [iteration](./glossary.md#iteration) and saves the latest version in history, up to 1 MiB. The diff covers Git commits and Jujutsu snapshots made during the selected run. Older runs may have no saved diff.
+
+Flags win over settings written by [init](./glossary.md#init) to the [config directory](./glossary.md#config-directory).
+
+## Starting from the dashboard
+
+`kiln dashboard` serves the same runs in a browser. The **New run** button beside **Runs** opens a form that posts to `/api/orchestrate`; pick the review engine there (PR-Agent by default, or the built-in reviewer) then select **Run orchestration** to see the submitted parameters and launch status. Watch the phase chips update live in **Runs**. PR-Agent must be installed and its model reachable — `kiln` runs `pr-agent doctor` and surfaces the result before starting.
+
+Select **Project settings** in the sidebar to view its folder path and saved launch defaults. **Back to runs** restores your previous view.
+
+Set `projectCode` in `.sandcastle/config.json` to prefix display IDs for orchestrations and standalone runs, such as `AR-42`. Use up to eight letters or numbers, starting with a letter. Kiln uses `RUN` by default and keeps display IDs already issued when the prefix changes.
+
+Adding or launching a workspace with no [config directory](./glossary.md#config-directory) runs [init](./glossary.md#init) for you before the run starts, and a folder with no repository becomes a colocated Jujutsu repo. The terminal command is stricter: `kiln orchestrate` refuses to start until the project is initialized.
+
+A launch that fails before its phases start, for example because the project has no commit yet, marks the planner chip red and shows the error in run detail. The planner retries twice when its [structured output](./glossary.md#structured-output) is unusable, each attempt in a fresh session.
+
+## Opening the dashboard in DeepSeek Harness
+
+Select **Kiln** in the DeepSeek Harness Web sidebar to launch and monitor an orchestration. The native panel and full dashboard share live activity and saved history from the running Kiln process. Follow the [installation and update guide](../install-kiln-in-dsh.md) to set it up from a local checkout.
+
+## Related terms
+
+- [Task](./glossary.md#task)
+- [Worktree](./glossary.md#worktree)
+- [Agent](./glossary.md#agent)
+
+Select a failed step and click **Rerun step** to resume a dashboard launch with saved settings. Kiln reopens the deliverable workspace for task steps, continues work that the step unblocks, and keeps completed work. Runs recorded before retry settings were saved stay available in history.
+
+If Kiln stops before recording a final result, the dashboard marks the interrupted orchestration and its active phases **Aborted** when it next opens the workspace. Completed steps and logs remain available. After an unexpected stop, the displayed end time is based on the last recorded activity. Close older Kiln dashboard processes before upgrading so the new dashboard can recover unfinished runs recorded by those versions.

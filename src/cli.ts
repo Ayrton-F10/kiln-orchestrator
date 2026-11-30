@@ -1,4 +1,4 @@
-import { Command, Options } from "@effect/cli";
+import { Args, Command, Options } from "@effect/cli";
 import { FileSystem } from "@effect/platform";
 import { Effect, Option } from "effect";
 import * as clack from "@clack/prompts";
@@ -6,6 +6,7 @@ import { execFile, execSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { styleText } from "node:util";
 
+import { readDashboardBridgeToken } from "./dashboard/dsh-bridge.js";
 import { Display } from "./Display.js";
 import { buildImage, removeImage } from "./DockerLifecycle.js";
 import {
@@ -22,6 +23,7 @@ import {
   listSandboxProviders,
   listSandboxProviderChoices,
   getSandboxProvider,
+  defaultSandboxProvider,
   getNextStepsLines,
   detectPackageManager,
   addDependencyCommand,
@@ -32,17 +34,36 @@ import {
   beadsVersionWarning,
   sandboxProviderPreflightWarning,
   agentCliWarning,
+  readScaffoldConfig,
 } from "./InitService.js";
 import type {
   AgentEntry,
   IssueTrackerEntry,
   PackageManager,
+  ReviewAgent,
   SandboxProviderEntry,
+  ScaffoldConfig,
 } from "./InitService.js";
+import { detectRepoVcs, ensureRepository } from "./vcs.js";
+import type { Vcs } from "./vcs.js";
+import { orchestrateRepo, openBrowser } from "./OrchestrateService.js";
+import type { OrchestrateFlags } from "./orchestrate/index.js";
 import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
 import type { DockerError, PodmanError } from "./errors.js";
 import { VERSION } from "./version.js";
+import { startDashboard } from "./run.js";
+import { suspendSignalShutdown } from "./shutdownRegistry.js";
+import type { DoctorCheck } from "./doctor.js";
+import {
+  doctorSandboxChecks,
+  doctorSeverity,
+  formatDoctorCheck,
+  formatDoctorSummary,
+  hostChecks,
+  resolveDoctorContext,
+  summarizeChecks,
+} from "./doctor.js";
 
 // --- Shared options ---
 
@@ -86,7 +107,7 @@ const requireConfigDir = (
       (exists) => exists,
       () =>
         new ConfigDirError({
-          message: "No .sandcastle/ found. Run `sandcastle init` first.",
+          message: "No .sandcastle/ found. Run `kiln init` first.",
         }),
     ),
     Effect.asVoid,
@@ -141,14 +162,17 @@ const registryEntry = <T>(
 
 /**
  * The name the user chose: the CLI flag when given, else an interactive
- * select. Without a TTY a missing flag fails fast, naming the flag; cancelling
- * the prompt aborts init.
+ * select. Without a TTY a missing flag fails fast, naming the flag, unless
+ * the caller names a `fallback` to use instead; cancelling the prompt aborts
+ * init.
  */
 const selectName = (params: {
   readonly flag: Option.Option<string>;
   readonly flagName: string;
   readonly isInteractive: boolean;
   readonly cancelMessage: string;
+  /** The name to use when there is no TTY to ask and no flag. */
+  readonly fallback: string | undefined;
   readonly prompt: clack.SelectOptions<string>;
 }): Effect.Effect<string, InitError> =>
   Effect.gen(function* () {
@@ -156,6 +180,9 @@ const selectName = (params: {
       return params.flag.value;
     }
     if (!params.isInteractive) {
+      if (params.fallback !== undefined) {
+        return params.fallback;
+      }
       return yield* new InitError({
         message: nonInteractiveMessage([params.flagName]),
       });
@@ -197,7 +224,24 @@ const sandboxOption = Options.text("sandbox").pipe(
 
 const issueTrackerOption = Options.text("issue-tracker").pipe(
   Options.withDescription(
-    "Issue tracker to use (e.g. github-issues, beads, custom)",
+    "Issue tracker to use (e.g. github-issues, linear, beads, custom)",
+  ),
+  Options.optional,
+);
+
+const initVcsOption = Options.choice("vcs", ["git", "jj"]).pipe(
+  Options.withDescription(
+    "Version control system (default: the folder's repo, or jj when it has none)",
+  ),
+  Options.optional,
+);
+
+const initReviewAgentOption = Options.choice("review-agent", [
+  "builtin",
+  "pr-agent",
+]).pipe(
+  Options.withDescription(
+    "Review engine for orchestration (default: pr-agent)",
   ),
   Options.optional,
 );
@@ -265,6 +309,8 @@ interface InitFlags {
   readonly createLabel: Option.Option<"true" | "false">;
   readonly buildImage: Option.Option<"true" | "false">;
   readonly installTemplateDeps: Option.Option<"true" | "false">;
+  readonly vcs: Option.Option<Vcs>;
+  readonly reviewAgent: Option.Option<ReviewAgent>;
 }
 
 /** The tri-state confirm flags: Some when the flag was passed. */
@@ -381,9 +427,6 @@ const missingInitFlags = (
     if (flags.agent._tag === "None") {
       missing.push("--agent");
     }
-    if (flags.sandbox._tag === "None") {
-      missing.push("--sandbox");
-    }
     if (tracker === undefined) {
       missing.push("--issue-tracker");
     }
@@ -403,10 +446,11 @@ const missingInitFlags = (
       missing.push("--install-template-deps");
     }
     // --build-image only applies to a provider with an image. Without
-    // --sandbox the provider is unknown, so --build-image is still named.
-    const sandboxName = Option.getOrUndefined(flags.sandbox);
+    // --sandbox the provider is the host's default, which has an image only
+    // where the host has no native provider.
+    const sandboxName =
+      Option.getOrUndefined(flags.sandbox) ?? defaultSandboxProvider();
     const providerHasImage =
-      sandboxName === undefined ||
       getSandboxProvider(sandboxName)?.image !== undefined;
     if (
       tracker !== "custom" &&
@@ -425,6 +469,8 @@ interface InitSelection {
   readonly sandboxProvider: SandboxProviderEntry;
   readonly issueTracker: IssueTrackerEntry;
   readonly template: string;
+  readonly vcs: Vcs;
+  readonly reviewAgent: ReviewAgent;
 }
 
 const selectAgent = (
@@ -436,6 +482,7 @@ const selectAgent = (
     flagName: "--agent",
     isInteractive,
     cancelMessage: "Agent selection cancelled.",
+    fallback: undefined,
     prompt: {
       message: "Select an agent:",
       initialValue: "claude-code",
@@ -450,8 +497,10 @@ const selectAgent = (
   );
 
 /**
- * No silent default sandbox provider: the user must choose. The host
- * OS's native provider is listed first and preselected.
+ * The sandbox provider: the `--sandbox` flag when given, else the host's own
+ * provider (its native one, or Docker) when there is no TTY to ask. The
+ * interactive prompt lists the host's native provider first, preselected and
+ * marked "(recommended)".
  */
 const selectSandboxProvider = (
   flag: Option.Option<string>,
@@ -464,6 +513,7 @@ const selectSandboxProvider = (
     flagName: "--sandbox",
     isInteractive,
     cancelMessage: "Sandbox provider selection cancelled.",
+    fallback: defaultSandboxProvider(),
     prompt: {
       message: "Select a sandbox provider:",
       ...(recommendedSandbox === undefined
@@ -490,6 +540,7 @@ const selectIssueTracker = (
     flagName: "--issue-tracker",
     isInteractive,
     cancelMessage: "Issue tracker selection cancelled.",
+    fallback: undefined,
     prompt: {
       message: "Select an issue tracker:",
       initialValue: "github-issues",
@@ -513,6 +564,7 @@ const selectTemplate = (
     flagName: "--template",
     isInteractive,
     cancelMessage: "Template selection cancelled.",
+    fallback: undefined,
     prompt: {
       message: "Select a template:",
       initialValue: "blank",
@@ -528,10 +580,11 @@ const selectTemplate = (
 const selectInitChoices = (
   flags: InitFlags,
   isInteractive: boolean,
+  cwd: string,
 ): Effect.Effect<InitSelection, InitError> =>
   Effect.gen(function* () {
     const agent = yield* selectAgent(flags.agent, isInteractive);
-    // Resolve model: CLI flag > agent default
+    // Resolve model: CLI flag (or existing config) > agent default
     const model =
       flags.model._tag === "Some" ? flags.model.value : agent.defaultModel;
     const sandboxProvider = yield* selectSandboxProvider(
@@ -543,7 +596,21 @@ const selectInitChoices = (
       isInteractive,
     );
     const template = yield* selectTemplate(flags.template, isInteractive);
-    return { agent, model, sandboxProvider, issueTracker, template };
+    const vcs =
+      flags.vcs._tag === "Some"
+        ? flags.vcs.value
+        : ((yield* detectRepoVcs(cwd)) ?? "jj");
+    const reviewAgent =
+      flags.reviewAgent._tag === "Some" ? flags.reviewAgent.value : "pr-agent";
+    return {
+      agent,
+      model,
+      sandboxProvider,
+      issueTracker,
+      template,
+      vcs,
+      reviewAgent,
+    };
   });
 
 /**
@@ -755,12 +822,80 @@ const finishInit = (
     yield* d.status("Init complete! Image built successfully.", "success");
   });
 
+/** Uses the flag when given; otherwise an existing config value when valid. */
+const someOrExisting = <T>(
+  flag: Option.Option<T>,
+  value: T | undefined,
+): Option.Option<T> =>
+  flag._tag === "Some" || value === undefined ? flag : Option.some(value);
+
+/**
+ * Re-running init on an existing config treats its values as the defaults, so
+ * the update only fills gaps instead of asking (or requiring) every flag
+ * again. An explicit flag still wins.
+ */
+const withExistingConfig = (
+  flags: InitFlags,
+  existing: ScaffoldConfig | undefined,
+): InitFlags => {
+  if (existing === undefined) {
+    return flags;
+  }
+  const agent =
+    existing.agent !== undefined && getAgent(existing.agent) !== undefined
+      ? existing.agent
+      : undefined;
+  const sandbox =
+    existing.sandboxProvider !== undefined &&
+    getSandboxProvider(existing.sandboxProvider) !== undefined
+      ? existing.sandboxProvider
+      : undefined;
+  const tracker =
+    existing.issueTracker !== undefined &&
+    getIssueTracker(existing.issueTracker) !== undefined
+      ? existing.issueTracker
+      : undefined;
+  const template =
+    existing.template !== undefined &&
+    listTemplates().some((entry) => entry.name === existing.template)
+      ? existing.template
+      : undefined;
+  const vcs: Vcs | undefined =
+    existing.vcs === "git" || existing.vcs === "jj" ? existing.vcs : undefined;
+  const reviewAgent: ReviewAgent | undefined =
+    existing.reviewAgent === "builtin" || existing.reviewAgent === "pr-agent"
+      ? existing.reviewAgent
+      : undefined;
+  return {
+    ...flags,
+    agent: someOrExisting(flags.agent, agent),
+    model: someOrExisting(
+      flags.model,
+      typeof existing.model === "string" ? existing.model : undefined,
+    ),
+    sandbox: someOrExisting(flags.sandbox, sandbox),
+    issueTracker: someOrExisting(flags.issueTracker, tracker),
+    template: someOrExisting(flags.template, template),
+    vcs: someOrExisting(flags.vcs, vcs),
+    reviewAgent: someOrExisting(flags.reviewAgent, reviewAgent),
+    // An update must not create a label, install dependencies or build an
+    // image unless the user explicitly asks again.
+    createLabel: someOrExisting(flags.createLabel, "false" as const),
+    buildImage: someOrExisting(flags.buildImage, "false" as const),
+    installTemplateDeps: someOrExisting(
+      flags.installTemplateDeps,
+      "false" as const,
+    ),
+  };
+};
+
 /**
  * Validates the flags and settles every choice, by flag or prompt, before
  * anything is written.
  */
 const decideInit = (
   flags: InitFlags,
+  cwd: string,
 ): Effect.Effect<
   {
     cwd: string;
@@ -772,31 +907,36 @@ const decideInit = (
   FileSystem.FileSystem
 > =>
   Effect.gen(function* () {
-    const cwd = process.cwd();
     // Early validation of CLI flags before interactive prompts
     yield* validateRegistryFlags(flags);
+    const existing = yield* readScaffoldConfig(cwd);
+    const effectiveFlags = withExistingConfig(flags, existing);
 
     const choices: InitConfirmChoices = {
-      createLabel: choiceToTriBool(flags.createLabel),
-      buildImage: choiceToTriBool(flags.buildImage),
-      installTemplateDeps: choiceToTriBool(flags.installTemplateDeps),
+      createLabel: choiceToTriBool(effectiveFlags.createLabel),
+      buildImage: choiceToTriBool(effectiveFlags.buildImage),
+      installTemplateDeps: choiceToTriBool(effectiveFlags.installTemplateDeps),
     };
 
     const isInteractive = process.stdin.isTTY === true;
 
-    // Without a TTY, every prompt init would show must be answered by a flag.
-    // Check them all here, before anything is written (the label, .sandcastle/,
-    // zod), and name every missing flag at once, so a scripted init never
-    // stops halfway with a partial scaffold behind it.
+    // Without a TTY, every prompt init would show must be answered by a flag
+    // or an existing config. Check them all here, before anything is written
+    // (the label, .sandcastle/, zod), and name every missing flag at once, so
+    // a scripted init never stops halfway with a partial scaffold behind it.
     if (!isInteractive) {
-      const missing = yield* missingInitFlags(flags, choices, cwd);
+      const missing = yield* missingInitFlags(effectiveFlags, choices, cwd);
       yield* failInitUnless(
         missing.length === 0,
         nonInteractiveMessage(missing),
       );
     }
 
-    const selection = yield* selectInitChoices(flags, isInteractive);
+    const selection = yield* selectInitChoices(
+      effectiveFlags,
+      isInteractive,
+      cwd,
+    );
     return { cwd, isInteractive, choices, selection };
   });
 
@@ -816,6 +956,8 @@ const scaffoldSelection = (
     createLabel: options.createLabel,
     issueTracker: selection.issueTracker,
     sandboxProvider: selection.sandboxProvider,
+    vcs: selection.vcs,
+    reviewAgent: selection.reviewAgent,
     imageName:
       selection.sandboxProvider.image === undefined
         ? undefined
@@ -892,6 +1034,12 @@ const completeInit = (
 const initCommand = Command.make(
   "init",
   {
+    directory: Args.directory({ name: "directory" }).pipe(
+      Args.withDescription(
+        "Directory to initialize (default: current directory)",
+      ),
+      Args.optional,
+    ),
     imageName: imageNameOption,
     template: templateOption,
     agent: agentOption,
@@ -901,12 +1049,30 @@ const initCommand = Command.make(
     createLabel: createLabelOption,
     buildImage: buildImageOption,
     installTemplateDeps: installTemplateDepsOption,
+    vcs: initVcsOption,
+    reviewAgent: initReviewAgentOption,
   },
-  (flags) =>
+  ({ directory, ...flags }) =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
       const d = yield* Display;
-      const { cwd, isInteractive, choices, selection } =
-        yield* decideInit(flags);
+      const cwd = resolve(Option.getOrElse(directory, () => process.cwd()));
+      const info = yield* fs
+        .stat(cwd)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (info?.type !== "Directory") {
+        return yield* new InitError({ message: `Not a directory: ${cwd}` });
+      }
+
+      const { isInteractive, choices, selection } = yield* decideInit(
+        flags,
+        cwd,
+      );
+      // Initialise the repository before anything reads it. A folder with no
+      // repo becomes a colocated jj repo by default, so orchestration works
+      // immediately after init.
+      yield* ensureRepository(cwd, selection.vcs);
+
       const context = { cwd, isInteractive };
       const shouldCreateLabel = yield* offerSandcastleLabel(
         selection,
@@ -915,7 +1081,7 @@ const initCommand = Command.make(
       );
 
       const scaffoldResult = yield* d.spinner(
-        "Scaffolding .sandcastle/ config directory...",
+        "Preparing .sandcastle/ config directory...",
         scaffoldSelection(selection, {
           cwd,
           createLabel: shouldCreateLabel,
@@ -1103,21 +1269,266 @@ const podmanCommand = Command.make("podman", {}, () =>
   Command.withSubcommands([podmanBuildImageCommand, podmanRemoveImageCommand]),
 );
 
+// --- Orchestrate command ---
+
+const reviewAgentOption = Options.choice("review-agent", [
+  "builtin",
+  "pr-agent",
+]).pipe(
+  Options.withDescription(
+    "Review engine for orchestration (default: pr-agent)",
+  ),
+  Options.optional,
+);
+
+const orchestrateCommand = Command.make(
+  "orchestrate",
+  {
+    taskFile: Args.file({ name: "task-file", exists: "yes" }).pipe(
+      Args.withDescription(
+        "Task Markdown document, or a JSON deliverable with --direct",
+      ),
+    ),
+    agents: Options.integer("agents").pipe(
+      Options.withDescription(
+        "Maximum number of concurrent agents (default: 4)",
+      ),
+      Options.optional,
+    ),
+    agent: agentOption,
+    model: initModelOption,
+    sandbox: sandboxOption,
+    vcs: Options.choice("vcs", ["git", "jj"]).pipe(
+      Options.withDescription(
+        "Version control system (default: auto-detected)",
+      ),
+      Options.optional,
+    ),
+    port: Options.integer("port").pipe(
+      Options.withDescription("Dashboard port (default: next free port)"),
+      Options.optional,
+    ),
+    maxIterations: Options.integer("max-iterations").pipe(
+      Options.withDescription("Agent iterations per deliverable (default: 10)"),
+      Options.optional,
+    ),
+    reviewAgent: reviewAgentOption,
+    direct: Options.boolean("direct").pipe(
+      Options.withDescription("Read one JSON deliverable and skip planning"),
+    ),
+    bookmark: Options.text("bookmark").pipe(
+      Options.withDescription(
+        "Bookmark for a single approved Jujutsu deliverable",
+      ),
+      Options.optional,
+    ),
+    issue: Options.text("issue").pipe(
+      Options.withDescription(
+        "Issue reference this orchestration implements (e.g. owner/repo#123)",
+      ),
+      Options.optional,
+    ),
+  },
+  ({
+    taskFile,
+    agents,
+    agent,
+    model,
+    sandbox,
+    vcs,
+    port,
+    maxIterations,
+    reviewAgent,
+    direct,
+    bookmark,
+    issue,
+  }) => {
+    const flags: OrchestrateFlags = {
+      ...(direct ? { direct } : {}),
+      ...(bookmark._tag === "Some" ? { bookmark: bookmark.value } : {}),
+      ...(issue._tag === "Some" ? { issue: issue.value } : {}),
+      ...(agents._tag === "Some" ? { agents: agents.value } : {}),
+      ...(agent._tag === "Some" ? { agent: agent.value } : {}),
+      ...(model._tag === "Some" ? { model: model.value } : {}),
+      ...(sandbox._tag === "Some" ? { sandbox: sandbox.value } : {}),
+      ...(vcs._tag === "Some" ? { vcs: vcs.value } : {}),
+      ...(port._tag === "Some" ? { port: port.value } : {}),
+      ...(maxIterations._tag === "Some"
+        ? { maxIterations: maxIterations.value }
+        : {}),
+      ...(reviewAgent._tag === "Some"
+        ? { reviewAgent: reviewAgent.value }
+        : {}),
+    };
+    return orchestrateRepo({ cwd: process.cwd(), taskFile, flags });
+  },
+);
+
+// --- Dashboard command ---
+
+const dashboardPortOption = Options.integer("port").pipe(
+  Options.withDescription("Dashboard port (default: next free port)"),
+  Options.optional,
+);
+
+const dashboardVcsOption = Options.choice("vcs", ["git", "jj"]).pipe(
+  Options.withDescription("Version control system (default: auto-detected)"),
+  Options.optional,
+);
+
+const openOption = Options.boolean("open").pipe(
+  Options.withDescription("Open the dashboard in your browser"),
+);
+
+const dashboardCommand = Command.make(
+  "dashboard",
+  {
+    port: dashboardPortOption,
+    vcs: dashboardVcsOption,
+    open: openOption,
+  },
+  ({ port, vcs, open }) =>
+    Effect.gen(function* () {
+      const d = yield* Display;
+      const cwd = process.cwd();
+      const dshBridgeTokenFile = process.env.KILN_DSH_TOKEN_FILE;
+      const restoreSignalShutdown = suspendSignalShutdown();
+      const dashboard = yield* Effect.tryPromise({
+        try: async () => {
+          const dshBridgeToken =
+            dshBridgeTokenFile === undefined
+              ? undefined
+              : await readDashboardBridgeToken(dshBridgeTokenFile);
+          return startDashboard({
+            cwd,
+            ...(dshBridgeToken ? { dshBridgeToken } : {}),
+            ...(port._tag === "Some" ? { port: port.value } : {}),
+            ...(vcs._tag === "Some" ? { vcs: vcs.value } : {}),
+          });
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.catchAll((error) =>
+          Effect.gen(function* () {
+            yield* d.status(
+              `Could not start the dashboard: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+              "error",
+            );
+            return yield* Effect.sync(() => process.exit(1));
+          }),
+        ),
+      );
+      yield* d.status(`Dashboard: ${dashboard.url}`, "info");
+      if (open) {
+        yield* openBrowser(dashboard.url);
+      }
+      yield* d.status("Press Ctrl+C to close the dashboard.", "info");
+      yield* Effect.never.pipe(
+        Effect.ensuring(
+          Effect.gen(function* () {
+            yield* Effect.tryPromise({
+              try: () => dashboard.close(),
+              catch: () => undefined,
+            }).pipe(Effect.ignore);
+            yield* Effect.sync(restoreSignalShutdown);
+          }),
+        ),
+      );
+    }),
+);
+
+// --- Doctor command ---
+
+const doctorHostOnlyOption = Options.boolean("host-only").pipe(
+  Options.withDescription(
+    "Only check the host; don't start a sandbox to check the agent in",
+  ),
+);
+
+/**
+ * `kiln doctor` — check that the agent can reach its model, on the host and
+ * in a sandbox. The sandbox half starts a real sandbox on the project
+ * directory, so it is slower than the host half.
+ */
+const doctorCommand = Command.make(
+  "doctor",
+  {
+    directory: Args.directory({ name: "directory" }).pipe(
+      Args.withDescription("Directory to check (default: current directory)"),
+      Args.optional,
+    ),
+    agent: agentOption,
+    model: initModelOption,
+    sandbox: sandboxOption,
+    hostOnly: doctorHostOnlyOption,
+  },
+  ({ directory, agent, model, sandbox, hostOnly }) =>
+    Effect.gen(function* () {
+      const d = yield* Display;
+      const cwd = resolve(Option.getOrElse(directory, () => process.cwd()));
+      const config = yield* readScaffoldConfig(cwd).pipe(
+        Effect.catchAll(() => Effect.succeed(undefined)),
+      );
+      const context = yield* resolveDoctorContext({
+        cwd,
+        config,
+        overrides: {
+          ...(agent._tag === "Some" ? { agent: agent.value } : {}),
+          ...(model._tag === "Some" ? { model: model.value } : {}),
+          ...(sandbox._tag === "Some" ? { sandbox: sandbox.value } : {}),
+        },
+      });
+
+      const print = (checks: readonly DoctorCheck[]) =>
+        Effect.forEach(checks, (check) =>
+          d.status(formatDoctorCheck(check), doctorSeverity(check.status)),
+        );
+
+      const hostFindings = yield* hostChecks(context);
+      yield* print(hostFindings);
+      const sandboxFindings = hostOnly
+        ? []
+        : yield* d.spinner(
+            "Checking the sandbox...",
+            doctorSandboxChecks(context),
+          );
+      yield* print(sandboxFindings);
+
+      const report = summarizeChecks([...hostFindings, ...sandboxFindings]);
+      yield* d.status(
+        formatDoctorSummary(report),
+        report.failures > 0 ? "error" : "success",
+      );
+      if (report.failures > 0) {
+        yield* Effect.sync(() => process.exit(1));
+      }
+    }),
+);
+
 // --- Root command ---
 
-const rootCommand = Command.make("sandcastle", {}, () =>
+const rootCommand = Command.make("kiln", {}, () =>
   Effect.gen(function* () {
     const d = yield* Display;
-    yield* d.status(`Sandcastle v${VERSION}`, "info");
+    yield* d.status(`Kiln v${VERSION}`, "info");
     yield* d.status("Use --help to see available commands.", "info");
   }),
 );
 
-export const sandcastle = rootCommand.pipe(
-  Command.withSubcommands([initCommand, dockerCommand, podmanCommand]),
+export const kiln = rootCommand.pipe(
+  Command.withSubcommands([
+    initCommand,
+    orchestrateCommand,
+    dashboardCommand,
+    doctorCommand,
+    dockerCommand,
+    podmanCommand,
+  ]),
 );
 
-export const cli = Command.run(sandcastle, {
-  name: "sandcastle",
+export const cli = Command.run(kiln, {
+  name: "kiln",
   version: VERSION,
 });

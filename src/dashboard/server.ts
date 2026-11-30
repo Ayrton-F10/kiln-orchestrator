@@ -1,16 +1,24 @@
+/* oxlint-disable eslint/complexity, eslint/max-lines-per-function, eslint/no-nested-ternary */
+import { randomUUID } from "node:crypto";
+import { Context } from "@deepseek-ai/cordis";
+import type { Server } from "node:http";
+import { DashboardState } from "./state.js";
+import { DashboardOrchestration } from "./orchestration.js";
+import { admitDashboardBridge } from "./dsh-bridge.js";
 import { createServer } from "node:http";
-import type { Server, ServerResponse } from "node:http";
 import { Data, Effect, Runtime } from "effect";
 import type { RunOptions, RunResult } from "../run.js";
-import { createDashboardJj } from "./jj.js";
-import { createRegistry } from "./registry.js";
+import {
+  dashboardSessionHeader,
+  dashboardSessionPath,
+} from "./orchestration-recovery.js";
 import { handleRequest } from "./routes.js";
-import { createTracker } from "./tracker.js";
 import type { DashboardStartOptions, SandcastleDashboard } from "./types.js";
 
 export type {
   DashboardEvent,
   DashboardRun,
+  Issue,
   SandcastleDashboard,
 } from "./types.js";
 
@@ -33,21 +41,14 @@ const listen = (
     });
   });
 
-const closeServer = (
-  server: Server,
-  clients: ReadonlySet<ServerResponse>,
-): Effect.Effect<void, DashboardServerError> =>
-  Effect.async((resume) => {
-    for (const client of clients) {
-      client.end();
-    }
+const closeServer = (server: Server): Promise<void> =>
+  new Promise((resolve, reject) => {
     server.close((error) => {
-      resume(
-        error === undefined
-          ? Effect.void
-          : Effect.fail(new DashboardServerError({ message: error.message })),
-      );
+      if (error === undefined) resolve();
+      else reject(error);
     });
+    // Clients can be holding SSE streams open through dsh when Kiln stops.
+    server.closeAllConnections();
   });
 
 export const startDashboardEffect = (
@@ -55,35 +56,89 @@ export const startDashboardEffect = (
   runTask: (options: RunOptions) => Promise<RunResult>,
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
-    const registry = createRegistry(options.cwd);
-    const jj = createDashboardJj(registry, options.jjCommandRunner);
+    const sessionId = randomUUID();
     const runtime = yield* Effect.runtime();
     const runFork = Runtime.runFork(runtime);
-    const runPromise = Runtime.runPromise(runtime);
+    const ctx = new Context();
+    let ready = false;
+    let dashboard: SandcastleDashboard;
     const server = createServer((request, response) => {
-      runFork(handleRequest({ request, response, registry, jj }));
+      if (request.method === "GET" && request.url === dashboardSessionPath) {
+        if (request.headers[dashboardSessionHeader] === sessionId) {
+          response
+            .writeHead(204, { [dashboardSessionHeader]: sessionId })
+            .end();
+        } else {
+          response.writeHead(404).end();
+        }
+        return;
+      }
+      if (!ready) {
+        response.writeHead(503).end();
+        return;
+      }
+      if (!admitDashboardBridge(request, response, options.dshBridgeToken))
+        return;
+      runFork(
+        handleRequest({
+          request,
+          response,
+          state: ctx.kilnDashboard,
+          orchestration: ctx.kilnOrchestration,
+        }),
+      );
     });
     yield* listen(server, options.port ?? 0);
     const address = server.address();
-    const actualPort =
+    const port =
       typeof address === "object" && address !== null
         ? address.port
         : (options.port ?? 0);
-    const trackRun = createTracker({
-      registry,
-      runTask,
-      updateJj: (entry) => runPromise(jj.update(entry)),
-      forkJjUpdate: (entry) => {
-        runFork(jj.update(entry));
+    const owner = { pid: process.pid, port, sessionId };
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const state = ctx.plugin(
+          DashboardState.plugin(options, runTask, owner),
+        );
+        try {
+          await state;
+          const orchestration = ctx.plugin(
+            DashboardOrchestration,
+            () => dashboard,
+          );
+          try {
+            await orchestration;
+            let closing: Promise<void> | undefined;
+            dashboard = ctx.kilnDashboard.dashboard(
+              `http://127.0.0.1:${port}/`,
+              () => {
+                if (closing !== undefined) return closing;
+                ready = false;
+                const transportClosed = closeServer(server);
+                closing = Promise.all([
+                  transportClosed,
+                  orchestration.dispose(),
+                ])
+                  .then(() => undefined)
+                  .finally(() => state.dispose());
+                return closing;
+              },
+            );
+            ready = true;
+            return dashboard;
+          } catch (error) {
+            await orchestration.dispose();
+            throw error;
+          }
+        } catch (error) {
+          await state.dispose();
+          await closeServer(server);
+          throw error;
+        }
       },
-      defaultJjCommandRunner: options.jjCommandRunner,
+      catch: (error) =>
+        new DashboardServerError({
+          message: error instanceof Error ? error.message : String(error),
+        }),
     });
-    return {
-      url: `http://127.0.0.1:${actualPort}/`,
-      runs: registry.runs,
-      createLoggingBridge: registry.createLoggingBridge,
-      trackRun,
-      publish: registry.publish,
-      close: () => runPromise(closeServer(server, registry.clients)),
-    };
   });

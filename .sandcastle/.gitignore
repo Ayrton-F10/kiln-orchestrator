@@ -1,3 +1,6 @@
 .env
 logs
 worktrees
+logs/
+worktrees/
+dashboard-run.bundle.mjs

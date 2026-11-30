@@ -1062,6 +1062,45 @@ describe("structured output error carries the failed session id", () => {
   });
 });
 
+describe("structured output tag matching", () => {
+  // Prose that *mentions* the tag before emitting it must not swallow the
+  // payload: the content belongs to the last closing tag, not the last opener.
+  const proseSandbox = createBindMountSandboxProvider({
+    name: "prose-emitting",
+    create: async () => ({
+      worktreePath: "/home/agent/workspace",
+      exec: async (
+        _command: string,
+        options?: { onLine?: (line: string) => void },
+      ) => {
+        options?.onLine?.(
+          JSON.stringify({
+            type: "result",
+            result:
+              'I will wrap the answer in <result> tags.\n<result>{"answer":42}</result>',
+          }),
+        );
+        return { stdout: "", stderr: "", exitCode: 0 };
+      },
+      copyFileIn: async () => {},
+      copyFileOut: async () => {},
+      close: async () => {},
+    }),
+  });
+
+  it("takes the payload from the last closing tag when prose mentions it", async () => {
+    const result = await run({
+      agent: claudeCode("claude-opus-4-8", { captureSessions: false }),
+      sandbox: proseSandbox,
+      prompt: "emit your answer inside <result> tags",
+      branchStrategy: { type: "head" },
+      output: Output.object({ tag: "result", schema: mockSchema() }),
+    });
+
+    expect(result.output).toStrictEqual({ answer: 42 });
+  });
+});
+
 describe("RunOptions with output", () => {
   it("allows output field on RunOptions", () => {
     const opts: RunOptions = {

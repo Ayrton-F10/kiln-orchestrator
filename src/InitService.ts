@@ -4,12 +4,25 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertBwrapUsable } from "./bwrapPreflight.js";
 import { InitError } from "./errors.js";
+import type {
+  DockerfileToolchains,
+  PackageCacheSetting,
+} from "./projectDockerfile.js";
+import { projectDockerfileSections } from "./projectDockerfile.js";
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
+import { detectRepoVcs, ensureRepository } from "./vcs.js";
+import type { Vcs } from "./vcs.js";
 
 const GITIGNORE = `.env
 logs/
 worktrees/
+workspaces/
+reviews/
+dashboard-state.json
+dashboard-ids/
+orchestrate-*.md
+orchestrate-*.json
 `;
 
 /**
@@ -19,6 +32,33 @@ worktrees/
  */
 const SETUP_ISSUE_TRACKER_DOC = "SETUP_ISSUE_TRACKER.md";
 const SETUP_ISSUE_TRACKER_PATH = `.sandcastle/${SETUP_ISSUE_TRACKER_DOC}`;
+
+/** Which review engine `kiln orchestrate` uses by default. */
+export type ReviewAgent = "builtin" | "pr-agent";
+
+/** The known keys of `.sandcastle/config.json`, plus any newer keys it holds. */
+export interface ScaffoldConfig {
+  readonly agent?: string;
+  readonly model?: string;
+  readonly sandboxProvider?: string;
+  readonly issueTracker?: string;
+  readonly template?: string;
+  readonly vcs?: Vcs;
+  readonly reviewAgent?: ReviewAgent;
+  /**
+   * The package caches the project shares with its sandboxes: `true` to
+   * detect them from the project's manifests, a list of host paths, or
+   * `false` for none.
+   */
+  readonly packageCaches?: PackageCacheSetting;
+  readonly [key: string]: unknown;
+}
+
+const CONFIG_FILENAME = "config.json";
+const DEFAULT_TEMPLATE = "blank";
+const DEFAULT_REVIEW_AGENT: ReviewAgent = "pr-agent";
+const configPath = (repoDir: string): string =>
+  join(repoDir, ".sandcastle", CONFIG_FILENAME);
 
 export interface TemplateMetadata {
   name: string;
@@ -235,6 +275,13 @@ export interface AgentEntry {
    * with `install` when a native provider is chosen and `command` is missing.
    */
   readonly hostCli: { readonly command: string; readonly install: string };
+  /**
+   * The env vars that carry this agent's credential. Any one of them is
+   * enough. A credential only reaches a sandbox when the project declares the
+   * variable in `.sandcastle/.env`, so `kiln doctor` checks these against the
+   * project's declarations.
+   */
+  readonly credentialEnvVars: readonly string[];
 }
 
 const CLAUDE_CODE_DOCKERFILE = `FROM node:22-bookworm
@@ -456,6 +503,7 @@ CLAUDE_CODE_OAUTH_TOKEN=
       command: "claude",
       install: "curl -fsSL https://claude.ai/install.sh | bash",
     },
+    credentialEnvVars: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
   },
   {
     name: "pi",
@@ -470,6 +518,7 @@ ANTHROPIC_API_KEY=`,
       command: "pi",
       install: "npm install -g @earendil-works/pi-coding-agent",
     },
+    credentialEnvVars: ["ANTHROPIC_API_KEY"],
   },
   {
     name: "codex",
@@ -484,6 +533,7 @@ CODEX_API_KEY=`,
       command: "codex",
       install: "npm install -g @openai/codex",
     },
+    credentialEnvVars: ["CODEX_API_KEY"],
   },
   {
     name: "cursor",
@@ -499,6 +549,7 @@ CURSOR_API_KEY=`,
       command: "agent",
       install: "curl https://cursor.com/install -fsS | bash",
     },
+    credentialEnvVars: ["CURSOR_API_KEY"],
   },
   {
     name: "opencode",
@@ -513,6 +564,7 @@ OPENCODE_API_KEY=`,
       command: "opencode",
       install: "npm install -g opencode-ai@latest",
     },
+    credentialEnvVars: ["OPENCODE_API_KEY"],
   },
   {
     name: "copilot",
@@ -530,6 +582,7 @@ COPILOT_GITHUB_TOKEN=`,
       command: "copilot",
       install: "npm install -g @github/copilot",
     },
+    credentialEnvVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   },
 ];
 
@@ -546,7 +599,7 @@ const isFile = (
   );
 
 /** True when a file named `command` is in one of the host `PATH` dirs. */
-const isOnHostPath = (
+export const isOnHostPath = (
   command: string,
 ): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
@@ -603,18 +656,27 @@ export interface IssueTrackerEntry {
   /** Lines to append to `.env.example` for this issue tracker, or empty string if none needed. */
   readonly envExample: string;
   /**
-   * TypeScript source for a `sandboxOptions` object literal (comment included)
-   * that the scaffolded main file passes to every sandbox provider call, or
-   * undefined to leave the calls bare. For trackers whose state must reach
-   * every sandbox, including worktree sandboxes, which get tracked files only.
+   * TypeScript source for the properties of a `sandboxOptions` object literal
+   * (comment included) that the scaffolded main file passes to every sandbox
+   * provider call, or undefined to add none. The scaffold builds one
+   * `sandboxOptions` const from these properties and the project's
+   * package-cache setting, so a tracker's options and the project's setting
+   * share one const. For trackers whose state must reach every sandbox,
+   * including worktree sandboxes, which get tracked files only.
    */
   readonly sandboxOptions?: string;
   /**
-   * The `sandboxOptions` source for a native provider, which shows every
+   * The `sandboxOptions` properties for a native provider, which shows every
    * path at its host path, so mounts must be identity mounts. Falls back to
    * `sandboxOptions` when unset.
    */
   readonly nativeSandboxOptions?: string;
+  /**
+   * The declarations the native `sandboxOptions` properties need, e.g. the
+   * `const beadsDir = ...` its mounts refer to. Written before the
+   * `sandboxOptions` const.
+   */
+  readonly nativeSandboxOptionsPreamble?: string;
 }
 
 const GITHUB_CLI_TOOLS = `# Install GitHub CLI
@@ -638,22 +700,18 @@ const BEADS_SANDBOX_OPTIONS = `// Beads keeps its database in .beads/, which git
 // sandbox never gets it. Mount the host's .beads/ into every sandbox and point
 // bd at it, so every phase reads and closes issues in the one shared database.
 // Run this file from the repo root (hostPath is relative to the cwd).
-const sandboxOptions = {
-  mounts: [{ hostPath: ".beads", sandboxPath: "${BEADS_SANDBOX_DIR}" }],
-  env: { BEADS_DIR: "${BEADS_SANDBOX_DIR}" },
-};`;
+mounts: [{ hostPath: ".beads", sandboxPath: "${BEADS_SANDBOX_DIR}" }],
+env: { BEADS_DIR: "${BEADS_SANDBOX_DIR}" }`;
 
 // A native sandbox shows every path at its host path, so the host's .beads/
 // appears at its own absolute path, and bd (the host's own) is pointed there.
+const BEADS_NATIVE_SANDBOX_PREAMBLE = `const beadsDir = \`\${process.cwd()}/.beads\`;`;
 const BEADS_NATIVE_SANDBOX_OPTIONS = `// Beads keeps its database in .beads/, which git ignores, so a worktree
 // sandbox never gets it. Mount the host's .beads/ into every sandbox, at its
 // own path, and point bd at it, so every phase reads and closes issues in the
 // one shared database. Run this file from the repo root.
-const beadsDir = \`\${process.cwd()}/.beads\`;
-const sandboxOptions = {
-  mounts: [{ hostPath: beadsDir, sandboxPath: beadsDir }],
-  env: { BEADS_DIR: beadsDir },
-};`;
+mounts: [{ hostPath: beadsDir, sandboxPath: beadsDir }],
+env: { BEADS_DIR: beadsDir }`;
 
 const BEADS_TOOLS = `# Install system dependencies for Beads
 RUN apt-get update && apt-get install -y \\
@@ -721,6 +779,54 @@ export const beadsVersionWarning = (
   return `Your host runs bd ${hostVersion}, but ${shared}, and an older bd can't safely write a database a newer one has migrated. Set ARG BEADS_VERSION in the Dockerfile to ${hostVersion} and rebuild the image, or use bd ${BEADS_VERSION} on the host.`;
 };
 
+// Linear has no official CLI, so the tracker talks to Linear's official
+// GraphQL API with curl + jq, both of which every agent image already installs.
+// The commands build their JSON bodies with `jq -n`, so the GraphQL text never
+// has to survive shell quoting, and `issue(id:)`/`issueUpdate` accept Linear's
+// human identifier (e.g. ENG-123) as well as the UUID.
+const LINEAR_API_URL = "https://api.linear.app/graphql";
+
+const LINEAR_TOOLS = `# Linear is reached through its official GraphQL API (${LINEAR_API_URL})
+# with curl + jq, both of which this image already installs. No extra CLI is
+# required, so there is nothing to install here.`;
+
+/** A Linear GraphQL POST whose request body is the given shell expression. */
+const linearCurl = (body: string): string =>
+  `curl -fsS ${LINEAR_API_URL} -H "Authorization: $LINEAR_API_KEY" -H "Content-Type: application/json" -d "${body}"`;
+
+/**
+ * Prints the open Linear issues carrying the ready label as a JSON array. The
+ * label defaults to `ready-for-agent` and is overridable with
+ * `LINEAR_READY_LABEL`. Fails the run (non-zero exit) on a GraphQL error.
+ */
+const LINEAR_LIST_TASKS_COMMAND = `${linearCurl(
+  `$(jq -n --arg q 'query($l: String!) { issues(filter: { labels: { name: { eq: $l } } }, first: 100) { nodes { identifier title description url state { name } } } }' --arg l "\${LINEAR_READY_LABEL:-ready-for-agent}" '{query: $q, variables: {l: $l}}')`,
+)} | jq -e 'if .errors then (.errors | error) else [.data.issues.nodes[] | {number: .identifier, title, body: .description, url, state: .state.name}] end'`;
+
+/** Prints one Linear issue by identifier, including its description and comments. */
+const LINEAR_VIEW_TASK_COMMAND = `${linearCurl(
+  `$(jq -n --arg q 'query($id: String!) { issue(id: $id) { identifier title description url state { name } comments { nodes { user { name } body } } } }' --arg id '<ID>' '{query: $q, variables: {id: $id}}')`,
+)} | jq -er 'if .errors then (.errors | error) else .data.issue | [.identifier + ": " + .title, .url, "State: " + .state.name, "", (.description // "(no description)"), "", "Comments:", ([.comments.nodes[] | "- " + (.user.name // "unknown") + ": " + .body] | if length == 0 then "(none)" else join("\\n") end)] | join("\\n") end'`;
+
+/**
+ * Moves one Linear issue by identifier to its team's completed state and leaves
+ * a closing comment. Fails the run when the lookup, the comment, or the state
+ * change does not succeed.
+ */
+const LINEAR_CLOSE_TASK_COMMAND =
+  `R=$(${linearCurl(`$(jq -n --arg q 'query($id: String!) { issue(id: $id) { id team { states { nodes { id type } } } } }' --arg id '<ID>' '{query: $q, variables: {id: $id}}')`)}) && ` +
+  `IUUID=$(printf %s "$R" | jq -er '.data.issue.id') && ` +
+  `SID=$(printf %s "$R" | jq -er '[.data.issue.team.states.nodes[] | select(.type == "completed")][0].id') && ` +
+  `${linearCurl(`$(jq -n --arg q 'mutation($i: CommentCreateInput!) { commentCreate(input: $i) { success } }' --arg id "$IUUID" '{query: $q, variables: {i: {issueId: $id, body: "Completed by Sandcastle"}}}')`)} > /dev/null && ` +
+  `${linearCurl(`$(jq -n --arg q 'mutation($id: String!, $s: String!) { issueUpdate(id: $id, input: { stateId: $s }) { success } }' --arg id "$IUUID" --arg s "$SID" '{query: $q, variables: {id: $id, s: $s}}')`)} | jq -er '.data.issueUpdate.success'`;
+
+const LINEAR_ENV_EXAMPLE = `# Linear personal API key — the agent reads and closes Linear issues with it.
+# Create one at https://linear.app/settings/account/security (Personal API keys).
+# The agent lists issues carrying the "ready-for-agent" label by default.
+# Set LINEAR_READY_LABEL to use a different label.
+LINEAR_API_KEY=
+LINEAR_READY_LABEL=`;
+
 // Sentinels baked into the scaffold for the `custom` issue tracker. The
 // project ships deliberately broken-until-configured; the setup agent finds
 // and replaces these markers in place (see SETUP_ISSUE_TRACKER.md). Defined as
@@ -755,6 +861,17 @@ GH_HOST=
 # GH_ENTERPRISE_TOKEN=`,
   },
   {
+    name: "linear",
+    label: "Linear",
+    templateArgs: {
+      LIST_TASKS_COMMAND: LINEAR_LIST_TASKS_COMMAND,
+      VIEW_TASK_COMMAND: LINEAR_VIEW_TASK_COMMAND,
+      CLOSE_TASK_COMMAND: LINEAR_CLOSE_TASK_COMMAND,
+      ISSUE_TRACKER_TOOLS: LINEAR_TOOLS,
+    },
+    envExample: LINEAR_ENV_EXAMPLE,
+  },
+  {
     name: "beads",
     label: "Beads",
     templateArgs: {
@@ -766,6 +883,7 @@ GH_HOST=
     envExample: "",
     sandboxOptions: BEADS_SANDBOX_OPTIONS,
     nativeSandboxOptions: BEADS_NATIVE_SANDBOX_OPTIONS,
+    nativeSandboxOptionsPreamble: BEADS_NATIVE_SANDBOX_PREAMBLE,
   },
   {
     name: "custom",
@@ -905,6 +1023,22 @@ export const getSandboxProvider = (
 ): SandboxProviderEntry | undefined =>
   SANDBOX_PROVIDER_REGISTRY.find((p) => p.name === name);
 
+/**
+ * The sandbox provider a host defaults to: its own native provider
+ * (Bubblewrap on Linux, Seatbelt on macOS), or Docker where the host has no
+ * native one. The one mapping, shared by `init`, `sandcastle orchestrate` and
+ * `kiln doctor`.
+ */
+export const defaultSandboxProvider = (
+  platform: NodeJS.Platform = process.platform,
+): string =>
+  SANDBOX_PROVIDER_REGISTRY.find((p) => p.nativePlatform === platform)?.name ??
+  "docker";
+
+/** The registry entry for the host's default provider. */
+const defaultSandboxProviderEntry = (): SandboxProviderEntry =>
+  getSandboxProvider(defaultSandboxProvider()) ?? SANDBOX_PROVIDER_REGISTRY[0];
+
 // ---------------------------------------------------------------------------
 // Next steps
 // ---------------------------------------------------------------------------
@@ -994,8 +1128,8 @@ export const getNextStepsLines = (
   packageManager: PackageManager,
   /** Template dependencies the host already has (declared, or installed by init). */
   installedDependencies: readonly string[],
-  /** The chosen sandbox provider. Defaults to the first (Docker). */
-  sandboxProvider: SandboxProviderEntry = SANDBOX_PROVIDER_REGISTRY[0],
+  /** The chosen sandbox provider. Defaults to the host native provider (bwrap on Linux, seatbelt on macOS) or Docker. */
+  sandboxProvider: SandboxProviderEntry = defaultSandboxProviderEntry(),
 ): string[] => {
   const runStep = `Run \`${runScriptCommand(packageManager, "sandcastle")}\` to start the agent`;
   // The custom issue tracker's steps win over template-specific steps
@@ -1071,34 +1205,43 @@ const COMPILED_FILE_EXTENSIONS = [
   ".d.mts.map",
 ];
 
+/**
+ * Copies the template's files that are missing, leaving existing files (and
+ * any user edits in them) untouched. Returns the names it created.
+ */
 const copyTemplateFiles = (
   templateDir: string,
   destDir: string,
   mainFilename: string,
-): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+): Effect.Effect<string[], InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const files = yield* fs
       .readDirectory(templateDir)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    yield* Effect.all(
-      files
-        .filter(
-          (f) =>
-            f !== "template.json" &&
-            f !== ".env.example" &&
-            !COMPILED_FILE_EXTENSIONS.some((ext) => f.endsWith(ext)),
-        )
-        .map((f) => {
-          const destName = f === "main.mts" ? mainFilename : f;
-          return fs
-            .copyFile(join(templateDir, f), join(destDir, destName))
-            .pipe(
-              Effect.mapError((e) => new InitError({ message: e.message })),
-            );
-        }),
-      { concurrency: "unbounded" },
-    );
+    const created: string[] = [];
+    for (const file of files) {
+      if (
+        file === "template.json" ||
+        file === ".env.example" ||
+        COMPILED_FILE_EXTENSIONS.some((ext) => file.endsWith(ext))
+      ) {
+        continue;
+      }
+      const destName = file === "main.mts" ? mainFilename : file;
+      const dest = join(destDir, destName);
+      const exists = yield* fs
+        .exists(dest)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      if (exists) {
+        continue;
+      }
+      yield* fs
+        .copyFile(join(templateDir, file), dest)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      created.push(destName);
+    }
+    return created;
   });
 
 /** What gets written into the scaffolded main file. */
@@ -1109,8 +1252,99 @@ interface MainFileChoices {
   readonly model: string;
   readonly sandboxProvider: SandboxProviderEntry;
   readonly issueTracker: IssueTrackerEntry;
+  readonly templateName: string;
+  readonly vcs: Vcs;
+  readonly reviewAgent: ReviewAgent;
   readonly imageName: string | undefined;
 }
+
+/** The settings `sandcastle orchestrate` reads back from .sandcastle/. */
+const configDefaults = (choices: MainFileChoices): ScaffoldConfig => ({
+  agent: choices.agent.name,
+  model: choices.model,
+  sandboxProvider: choices.sandboxProvider.name,
+  issueTracker: choices.issueTracker.name,
+  template: choices.templateName,
+  vcs: choices.vcs,
+  reviewAgent: choices.reviewAgent,
+  // Share the host's package caches by default: an install inside the
+  // sandbox then reuses what the host already downloaded.
+  packageCaches: true,
+});
+
+/**
+ * Reads `.sandcastle/config.json`. A missing file is `undefined`; malformed
+ * JSON is an error, so init never overwrites a config it cannot understand.
+ */
+const readConfigFile = (
+  path: string,
+): Effect.Effect<
+  ScaffoldConfig | undefined,
+  InitError,
+  FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!exists) {
+      return undefined;
+    }
+    const text = yield* fs
+      .readFileString(path)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return yield* new InitError({
+        message: `${path} is not valid JSON: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+    }
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return yield* new InitError({
+        message: `${path} must contain a JSON object.`,
+      });
+    }
+    return parsed as ScaffoldConfig;
+  });
+
+export const readScaffoldConfig = (
+  repoDir: string,
+): Effect.Effect<
+  ScaffoldConfig | undefined,
+  InitError,
+  FileSystem.FileSystem
+> => readConfigFile(configPath(repoDir));
+
+/**
+ * Write the selected setup as `.sandcastle/config.json`, keeping every value
+ * an older config already has and adding the keys it lacks.
+ */
+const writeConfigJson = (
+  choices: MainFileChoices,
+): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = join(choices.configDir, CONFIG_FILENAME);
+    const existing = yield* readConfigFile(path);
+    const kept = Object.fromEntries(
+      Object.entries(existing ?? {}).filter(
+        ([, value]) => value !== undefined && value !== null,
+      ),
+    );
+    const merged = { ...configDefaults(choices), ...kept };
+    yield* fs
+      .writeFileString(path, `${JSON.stringify(merged, null, 2)}\n`)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+  });
 
 /**
  * Rewrites the scaffolded main file with `edit`, if the file exists. `edit`
@@ -1204,23 +1438,43 @@ const rewriteMainTs = (
   );
 
 /**
- * Pass the issue tracker's `sandboxOptions` (if any) to every sandbox provider
- * call in a scaffolded main file: declare the options after the provider
- * import, then rewrite each bare `<provider>()` call to
- * `<provider>(sandboxOptions)`. Runs after `rewriteMainTs`, so the provider
- * name is already the selected one.
+ * The `sandboxOptions` const the scaffolded main file passes to every sandbox
+ * provider call: the project's package-cache setting, plus the issue
+ * tracker's own options. One const, so neither replaces the other.
  */
-const applyIssueTrackerSandboxOptions = (
+const buildSandboxOptions = (choices: MainFileChoices): string => {
+  const { issueTracker, sandboxProvider } = choices;
+  const native = sandboxProvider.image === undefined;
+  const properties = native
+    ? (issueTracker.nativeSandboxOptions ?? issueTracker.sandboxOptions)
+    : issueTracker.sandboxOptions;
+  const preamble = native
+    ? issueTracker.nativeSandboxOptionsPreamble
+    : undefined;
+  const indented = (properties ?? "")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => `  ${line}`);
+  return [
+    ...(preamble === undefined ? [] : [preamble]),
+    "const sandboxOptions = {",
+    "  packageCaches: true,",
+    ...indented,
+    "};",
+  ].join("\n");
+};
+
+/**
+ * Pass the `sandboxOptions` const to every sandbox provider call in a
+ * scaffolded main file: declare the options after the provider import, then
+ * rewrite each bare `<provider>()` call to `<provider>(sandboxOptions)`. Runs
+ * after `rewriteMainTs`, so the provider name is already the selected one.
+ */
+const applySandboxOptions = (
   choices: MainFileChoices,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> => {
   const { issueTracker, sandboxProvider, mainFilename } = choices;
-  const sandboxOptions =
-    sandboxProvider.image === undefined
-      ? (issueTracker.nativeSandboxOptions ?? issueTracker.sandboxOptions)
-      : issueTracker.sandboxOptions;
-  if (sandboxOptions === undefined || sandboxOptions === "") {
-    return Effect.void;
-  }
+  const sandboxOptions = buildSandboxOptions(choices);
   const provider = sandboxProvider.name;
   const importRe = new RegExp(
     `^import \\{ ${provider} \\} from "@ai-hero/sandcastle/sandboxes/${provider}";$`,
@@ -1251,13 +1505,16 @@ const applyIssueTrackerSandboxOptions = (
  */
 const rewritePromptFiles = (
   configDir: string,
+  only?: ReadonlySet<string>,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const files = yield* fs
       .readDirectory(configDir)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    const mdFiles = files.filter((f) => f.endsWith(".md"));
+    const mdFiles = files.filter(
+      (f) => f.endsWith(".md") && (only === undefined || only.has(f)),
+    );
     yield* Effect.all(
       mdFiles.map((f) =>
         Effect.gen(function* () {
@@ -1305,41 +1562,49 @@ const isTextFile = (filename: string): boolean => {
   return TEXT_FILE_EXTENSIONS.has(filename.slice(dotIdx));
 };
 
+/** Fills the issue tracker's `{{KEY}}` placeholders in one text value. */
+const applyTemplateArgs = (
+  content: string,
+  issueTracker: IssueTrackerEntry,
+): string => {
+  let updated = content;
+  for (const [key, value] of Object.entries(issueTracker.templateArgs)) {
+    updated = updated.replaceAll(new RegExp(`\\{\\{${key}\\}\\}`, "gu"), value);
+  }
+  return updated;
+};
+
 /**
  * Replace `{{KEY}}` template arguments from the issue tracker's
- * `templateArgs` map in all text files in the scaffolded config directory.
+ * `templateArgs` map in the text files this run created. Existing files are
+ * user content: init leaves them alone.
  */
 const substituteTemplateArgs = (
   configDir: string,
   issueTracker: IssueTrackerEntry,
+  only?: ReadonlySet<string>,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const files = yield* fs
       .readDirectory(configDir)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    const textFiles = files.filter((f) => isTextFile(f));
+    const textFiles = files.filter(
+      (f) => isTextFile(f) && (only === undefined || only.has(f)),
+    );
     yield* Effect.all(
       textFiles.map((f) =>
         Effect.gen(function* () {
           const filePath = join(configDir, f);
-          let content = yield* fs
+          const content = yield* fs
             .readFileString(filePath)
             .pipe(
               Effect.mapError((e) => new InitError({ message: e.message })),
             );
-          const original = content;
-          for (const [key, value] of Object.entries(
-            issueTracker.templateArgs,
-          )) {
-            content = content.replaceAll(
-              new RegExp(`\\{\\{${key}\\}\\}`, "gu"),
-              value,
-            );
-          }
-          if (content !== original) {
+          const updated = applyTemplateArgs(content, issueTracker);
+          if (updated !== content) {
             yield* fs
-              .writeFileString(filePath, content)
+              .writeFileString(filePath, updated)
               .pipe(
                 Effect.mapError((e) => new InitError({ message: e.message })),
               );
@@ -1460,10 +1725,34 @@ export interface ScaffoldOptions {
    * Omit to keep the provider's default, repo-scoped image name.
    */
   imageName?: string;
+  /** Version control system orchestration uses. Defaults to jj. */
+  vcs?: Vcs;
+  /** Review engine orchestration uses. Defaults to pr-agent. */
+  reviewAgent?: ReviewAgent;
 }
 
 export interface ScaffoldResult {
   mainFilename: string;
+  /** Whether `.sandcastle/` existed before this run. */
+  updated: boolean;
+  /** Files this run created; existing files are never returned. */
+  createdFiles: readonly string[];
+}
+
+/** Everything `initializeWorkspace` may override; the rest comes from config. */
+export interface InitializeWorkspaceOptions {
+  agent?: AgentEntry;
+  model?: string;
+  templateName?: string;
+  issueTracker?: IssueTrackerEntry;
+  sandboxProvider?: SandboxProviderEntry;
+  imageName?: string;
+  vcs?: Vcs;
+  reviewAgent?: ReviewAgent;
+}
+
+export interface InitializeWorkspaceResult extends ScaffoldResult {
+  vcs: Vcs;
 }
 
 /**
@@ -1480,69 +1769,235 @@ const detectMainFilename = (
       : "main.mts";
   });
 
-/** Creates `.sandcastle/`, failing when it already exists. */
-const createConfigDir = (
+/** Creates `.sandcastle/`, or keeps the existing directory. */
+const ensureConfigDir = (
   configDir: string,
+): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fs) => fs.makeDirectory(configDir, { recursive: true })),
+    Effect.mapError((e) => new InitError({ message: e.message })),
+  );
+
+/** Writes `content` unless the file exists; returns whether it was created. */
+const writeFileIfMissing = (
+  path: string,
+  content: string,
+): Effect.Effect<boolean, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (exists) {
+      return false;
+    }
+    yield* fs
+      .writeFileString(path, content)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    return true;
+  });
+
+/** Appends the lines of `generated` that `current` does not already contain. */
+const mergeLines = (
+  path: string,
+  generated: string,
 ): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const exists = yield* fs
-      .exists(configDir)
-      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
-    if (exists) {
-      return yield* new InitError({
-        message:
-          ".sandcastle/ directory already exists. Remove it first if you want to re-initialize.",
-      });
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!exists) {
+      yield* fs
+        .writeFileString(path, generated)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      return;
     }
+    const current = yield* fs
+      .readFileString(path)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    const present = new Set(current.split("\n").map((line) => line.trim()));
+    const missing = generated
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !present.has(line.trim()));
+    if (missing.length === 0) {
+      return;
+    }
+    const separator = current.endsWith("\n") ? "" : "\n";
     yield* fs
-      .makeDirectory(configDir, { recursive: false })
+      .writeFileString(path, `${current}${separator}${missing.join("\n")}\n`)
       .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
   });
 
+/** The env keys an `.env.example` line declares, commented or not. */
+const envLineKey = (line: string): string | undefined =>
+  /^#?\s*(?<key>[A-Z][A-Z0-9_]*)\s*=/u.exec(line)?.groups?.["key"];
+
 /**
- * Writes the Dockerfile (for a provider with an image), `.gitignore` and
- * `.env.example`, and copies the template's files.
+ * Adds the generated env keys an older `.env.example` lacks, carrying their
+ * explanatory comments with them. Existing lines are never rewritten.
+ */
+const mergeEnvExample = (
+  path: string,
+  generated: string,
+): Effect.Effect<boolean, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const exists = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!exists) {
+      yield* fs
+        .writeFileString(path, generated)
+        .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+      return true;
+    }
+    const current = yield* fs
+      .readFileString(path)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    const present = new Set(
+      current
+        .split("\n")
+        .map(envLineKey)
+        .filter((key) => key !== undefined),
+    );
+    const additions: string[] = [];
+    let comments: string[] = [];
+    for (const line of generated.split("\n")) {
+      const key = envLineKey(line);
+      if (key !== undefined) {
+        if (!present.has(key)) {
+          additions.push(...comments, line);
+          present.add(key);
+        }
+        comments = [];
+        continue;
+      }
+      if (line.trim().startsWith("#")) {
+        comments.push(line);
+      } else {
+        comments = [];
+      }
+    }
+    if (additions.length === 0) {
+      return false;
+    }
+    const separator = current.endsWith("\n\n")
+      ? ""
+      : current.endsWith("\n")
+        ? "\n"
+        : "\n\n";
+    yield* fs
+      .writeFileString(path, `${current}${separator}${additions.join("\n")}\n`)
+      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    return false;
+  });
+
+/**
+ * The toolchain sections of the scaffolded Dockerfile: the system packages
+ * the project's toolchains need, and the toolchain setup and pre-baked
+ * dependencies that follow. The root section goes where the issue tracker's
+ * tools are installed, the agent section after the working directory.
+ */
+const withToolchainSections = (
+  dockerfile: string,
+  sections: DockerfileToolchains,
+): string => {
+  let content = dockerfile;
+  if (sections.root !== "") {
+    content = content.replace(
+      "{{ISSUE_TRACKER_TOOLS}}",
+      (block) => `${block}\n\n${sections.root}`,
+    );
+  }
+  if (sections.agent !== "") {
+    content = content.replace(
+      "WORKDIR /home/agent",
+      (line) => `${line}\n\n${sections.agent}`,
+    );
+  }
+  return content;
+};
+
+/**
+ * Writes the Dockerfile for an image provider: the agent's template with the
+ * toolchain sections the project's manifests call for, and only when the file
+ * doesn't exist yet. Returns the created file name, or undefined.
+ */
+const writeDockerfile = (
+  choices: MainFileChoices,
+  template: string,
+): Effect.Effect<string | undefined, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const { image } = choices.sandboxProvider;
+    if (image === undefined) {
+      return undefined;
+    }
+    const sections = yield* projectDockerfileSections(
+      dirname(choices.configDir),
+    );
+    const made = yield* writeFileIfMissing(
+      join(choices.configDir, image.containerfileName),
+      withToolchainSections(template, sections),
+    );
+    return made ? image.containerfileName : undefined;
+  });
+
+/**
+ * Writes the Dockerfile (for a provider with an image), `.gitignore`,
+ * `.env.example` and `config.json`, and copies the template's files. Every
+ * file that already exists is left as it is; config and `.env.example` gain
+ * only the keys they lack.
  */
 const writeScaffoldFiles = (
   choices: MainFileChoices,
   templateDir: string,
-): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+): Effect.Effect<string[], InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const { configDir, agent, issueTracker } = choices;
-    // Build .env.example from agent + issue tracker env blocks
+    const created: string[] = [];
+    const dockerfileMade = yield* writeDockerfile(
+      choices,
+      agent.dockerfileTemplate,
+    );
+    if (dockerfileMade !== undefined) {
+      created.push(dockerfileMade);
+    }
+    const gitignorePath = join(configDir, ".gitignore");
+    const hadGitignore = yield* fs
+      .exists(gitignorePath)
+      .pipe(Effect.orElseSucceed(() => false));
+    yield* mergeLines(gitignorePath, GITIGNORE);
+    if (!hadGitignore) {
+      created.push(".gitignore");
+    }
+
     const envExampleParts = [agent.envExample];
     if (issueTracker.envExample) {
       envExampleParts.push(issueTracker.envExample);
     }
-    const envExampleContent = `${envExampleParts.join("\n")}\n`;
-
-    const { image } = choices.sandboxProvider;
-    yield* Effect.all(
-      [
-        ...(image === undefined
-          ? []
-          : [
-              fs
-                .writeFileString(
-                  join(configDir, image.containerfileName),
-                  agent.dockerfileTemplate,
-                )
-                .pipe(
-                  Effect.mapError((e) => new InitError({ message: e.message })),
-                ),
-            ]),
-        fs
-          .writeFileString(join(configDir, ".gitignore"), GITIGNORE)
-          .pipe(Effect.mapError((e) => new InitError({ message: e.message }))),
-        fs
-          .writeFileString(join(configDir, ".env.example"), envExampleContent)
-          .pipe(Effect.mapError((e) => new InitError({ message: e.message }))),
-        copyTemplateFiles(templateDir, configDir, choices.mainFilename),
-      ],
-      { concurrency: "unbounded" },
+    const envExampleContent = applyTemplateArgs(
+      `${envExampleParts.join("\n")}\n`,
+      issueTracker,
     );
+    const madeEnv = yield* mergeEnvExample(
+      join(configDir, ".env.example"),
+      envExampleContent,
+    );
+    if (madeEnv) {
+      created.push(".env.example");
+    }
+
+    yield* writeConfigJson(choices);
+    created.push(
+      ...(yield* copyTemplateFiles(
+        templateDir,
+        configDir,
+        choices.mainFilename,
+      )),
+    );
+    return created;
   });
 
 /**
@@ -1553,20 +2008,39 @@ const writeScaffoldFiles = (
  */
 const writeSetupIssueTrackerDoc = (
   choices: MainFileChoices,
-): Effect.Effect<void, InitError, FileSystem.FileSystem> =>
+): Effect.Effect<boolean, InitError, FileSystem.FileSystem> => {
+  const { image } = choices.sandboxProvider;
+  return writeFileIfMissing(
+    join(choices.configDir, SETUP_ISSUE_TRACKER_DOC),
+    buildSetupIssueTrackerDoc(
+      image === undefined
+        ? undefined
+        : buildImageShellCommand(image, choices.imageName),
+    ),
+  );
+};
+
+/** The main file an existing scaffold already uses, or the detected default. */
+const resolveMainFilename = (
+  repoDir: string,
+  configDir: string,
+): Effect.Effect<string, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const { image } = choices.sandboxProvider;
-    yield* fs
-      .writeFileString(
-        join(choices.configDir, SETUP_ISSUE_TRACKER_DOC),
-        buildSetupIssueTrackerDoc(
-          image === undefined
-            ? undefined
-            : buildImageShellCommand(image, choices.imageName),
-        ),
-      )
-      .pipe(Effect.mapError((e) => new InitError({ message: e.message })));
+    const desired = yield* detectMainFilename(repoDir);
+    const candidates = [
+      desired,
+      desired === "main.ts" ? "main.mts" : "main.ts",
+    ];
+    for (const candidate of candidates) {
+      const exists = yield* fs
+        .exists(join(configDir, candidate))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (exists) {
+        return candidate;
+      }
+    }
+    return desired;
   });
 
 export const scaffold = (
@@ -1575,15 +2049,21 @@ export const scaffold = (
 ): Effect.Effect<ScaffoldResult, InitError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const {
-      templateName = "blank",
+      templateName = DEFAULT_TEMPLATE,
       createLabel = true,
       issueTracker = ISSUE_TRACKER_REGISTRY[0], // default: github-issues
-      sandboxProvider = SANDBOX_PROVIDER_REGISTRY[0], // default: docker
+      sandboxProvider = defaultSandboxProviderEntry(),
+      vcs = "jj",
+      reviewAgent = DEFAULT_REVIEW_AGENT,
     } = options;
+    const fs = yield* FileSystem.FileSystem;
     const configDir = join(repoDir, ".sandcastle");
+    const updated = yield* fs
+      .exists(configDir)
+      .pipe(Effect.orElseSucceed(() => false));
     // Reads package.json only, so it can run before the directory exists.
-    const mainFilename = yield* detectMainFilename(repoDir);
-    yield* createConfigDir(configDir);
+    const mainFilename = yield* resolveMainFilename(repoDir, configDir);
+    yield* ensureConfigDir(configDir);
 
     const templateDir = yield* getTemplateDir(templateName);
     const choices: MainFileChoices = {
@@ -1593,28 +2073,119 @@ export const scaffold = (
       model: options.model,
       sandboxProvider,
       issueTracker,
+      templateName,
+      vcs,
+      reviewAgent,
       imageName: options.imageName,
     };
 
-    yield* writeScaffoldFiles(choices, templateDir);
+    const created = new Set(yield* writeScaffoldFiles(choices, templateDir));
 
-    // Rewrite main file with the selected agent factory, model, and sandbox provider
-    yield* rewriteMainTs(choices);
+    if (created.has(mainFilename)) {
+      // Rewrite the new main file with the selected agent factory, model,
+      // and sandbox provider.
+      yield* rewriteMainTs(choices);
+      // Pass the sandbox options to every sandbox call: the project's
+      // package-cache setting and the issue tracker's own options.
+      yield* applySandboxOptions(choices);
+    }
 
-    // Pass the issue tracker's sandbox options to every sandbox provider call
-    yield* applyIssueTrackerSandboxOptions(choices);
+    // Fill template arguments in the files this run created. Existing files
+    // are user content and stay untouched.
+    yield* substituteTemplateArgs(configDir, issueTracker, created);
 
-    // Replace issue tracker template arguments in all text files (must run before label stripping)
-    yield* substituteTemplateArgs(configDir, issueTracker);
-
-    // Strip --label Sandcastle from prompt files when the user declined label creation
+    // Strip --label Sandcastle from new prompt files when the user declined
+    // label creation.
     if (!createLabel) {
-      yield* rewritePromptFiles(configDir);
+      yield* rewritePromptFiles(configDir, created);
     }
 
     if (issueTracker.name === "custom") {
-      yield* writeSetupIssueTrackerDoc(choices);
+      const madeDoc = yield* writeSetupIssueTrackerDoc(choices);
+      if (madeDoc) {
+        created.add(SETUP_ISSUE_TRACKER_DOC);
+      }
     }
 
-    return { mainFilename };
+    return { mainFilename, updated, createdFiles: [...created] };
+  });
+
+const configuredVcs = (value: unknown): Vcs | undefined =>
+  value === "git" || value === "jj" ? value : undefined;
+
+const configuredReviewAgent = (value: unknown): ReviewAgent | undefined =>
+  value === "builtin" || value === "pr-agent" ? value : undefined;
+
+/**
+ * Create or update a workspace without prompts: the dashboard's entry point
+ * into init. Values already in `.sandcastle/config.json` win over the
+ * defaults, and the folder gets a colocated Jujutsu repo when it has no repo.
+ */
+export const initializeWorkspace = (
+  repoDir: string,
+  options: InitializeWorkspaceOptions = {},
+): Effect.Effect<InitializeWorkspaceResult, InitError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const existing = yield* readScaffoldConfig(repoDir);
+    const agent =
+      options.agent ??
+      (existing?.agent === undefined ? undefined : getAgent(existing.agent)) ??
+      getAgent("opencode") ??
+      listAgents()[0];
+    const sandboxProvider =
+      options.sandboxProvider ??
+      (existing?.sandboxProvider === undefined
+        ? undefined
+        : getSandboxProvider(existing.sandboxProvider)) ??
+      defaultSandboxProviderEntry();
+    const issueTracker =
+      options.issueTracker ??
+      (existing?.issueTracker === undefined
+        ? undefined
+        : getIssueTracker(existing.issueTracker)) ??
+      getIssueTracker("github-issues") ??
+      listIssueTrackers()[0];
+    if (
+      agent === undefined ||
+      sandboxProvider === undefined ||
+      issueTracker === undefined
+    ) {
+      return yield* new InitError({
+        message:
+          "No default agent, sandbox provider or issue tracker is registered.",
+      });
+    }
+
+    const configuredTemplate = options.templateName ?? existing?.template;
+    const templateName =
+      configuredTemplate !== undefined &&
+      listTemplates().some((template) => template.name === configuredTemplate)
+        ? configuredTemplate
+        : DEFAULT_TEMPLATE;
+    const model = options.model ?? existing?.model ?? agent.defaultModel;
+    const requestedVcs =
+      configuredVcs(options.vcs) ??
+      configuredVcs(existing?.vcs) ??
+      (yield* detectRepoVcs(repoDir)) ??
+      "jj";
+    const vcs = yield* ensureRepository(repoDir, requestedVcs);
+    const reviewAgent =
+      configuredReviewAgent(options.reviewAgent) ??
+      configuredReviewAgent(existing?.reviewAgent) ??
+      DEFAULT_REVIEW_AGENT;
+
+    const result = yield* scaffold(repoDir, {
+      agent,
+      model,
+      templateName,
+      createLabel: false,
+      issueTracker,
+      sandboxProvider,
+      ...(options.imageName === undefined
+        ? {}
+        : { imageName: options.imageName }),
+      vcs,
+      reviewAgent,
+    });
+    return { ...result, vcs };
   });

@@ -60,3 +60,23 @@ export const assertInteractiveSupported = (
     });
   }
 };
+
+/**
+ * Rejects the two `exec` cases a native sandbox has no answer for: `sudo`
+ * (there is no root) and use after `close`.
+ */
+export const assertExecAllowed = (
+  name: string,
+  sudo: boolean,
+  closed: boolean,
+): void => {
+  if (sudo) {
+    throw new Error(
+      `${name}() has no root: exec with sudo: true isn't supported in a native sandbox. ` +
+        "Use docker() for setup that needs root.",
+    );
+  }
+  if (closed) {
+    throw new Error(`${name}() sandbox is closed`);
+  }
+};

@@ -24,6 +24,7 @@ import {
   collectOutput,
   copyCreatingParents,
   makePrivateDirs,
+  preparePackageCaches,
   removePrivateDirs,
   sandboxExecArgs,
   sandboxSetup,
@@ -33,6 +34,7 @@ import {
 import type {
   IdentityMount,
   MountConfig,
+  PackageCacheSetting,
   PrivateDirs,
   SandboxSetup,
 } from "../seatbeltSandbox.js";
@@ -44,7 +46,10 @@ import type {
   ExecResult,
 } from "../SandboxProvider.js";
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
-import { markNativeSandboxProvider } from "../nativeSandboxProvider.js";
+import {
+  assertExecAllowed,
+  markNativeSandboxProvider,
+} from "../nativeSandboxProvider.js";
 import { registerShutdown } from "../shutdownRegistry.js";
 
 /** Options for {@link seatbelt}. */
@@ -67,6 +72,15 @@ export interface SeatbeltOptions {
    * otherwise. `readonly` defaults to `false`.
    */
   readonly mounts?: readonly MountConfig[];
+  /**
+   * The host's package caches to share with the sandbox: `true` to detect
+   * them from the project's manifests, a list of host paths (`~` expanded),
+   * or `false` for none. Each cache is mounted read-write at its host path
+   * and linked into the sandbox's home, so the agent's installs reuse what
+   * the host already has. A mounted cache is host state the agent can read
+   * and write. Omit to use the project's configured setting.
+   */
+  readonly packageCaches?: PackageCacheSetting;
 }
 
 type ExecOptions = Parameters<BindMountSandboxHandle["exec"]>[1];
@@ -162,10 +176,18 @@ const runOnHost = async <A, E>(
 const prepare = async (
   options: BindMountCreateOptions,
   userMounts: readonly IdentityMount[],
+  packageCaches: PackageCacheSetting | undefined,
 ): Promise<{ dirs: PrivateDirs; setup: SandboxSetup }> =>
   Effect.gen(function* () {
     const dirs = yield* makePrivateDirs;
-    const setup = yield* sandboxSetup(options, dirs, userMounts);
+    const caches = yield* preparePackageCaches(dirs.home, packageCaches, {
+      corePaths: options.packageCaches,
+      repoDir: options.hostRepoPath,
+    });
+    const setup = yield* sandboxSetup(options, dirs, {
+      userMounts,
+      packageCaches: caches,
+    });
     return { dirs, setup };
   }).pipe(runOnHost);
 
@@ -182,10 +204,14 @@ const reportedDirs = (
 
 const createHandle = async (
   options: BindMountCreateOptions,
-  config: { maxTailChars: number; userMounts: readonly IdentityMount[] },
+  config: {
+    maxTailChars: number;
+    userMounts: readonly IdentityMount[];
+    packageCaches: PackageCacheSetting | undefined;
+  },
 ): Promise<BindMountSandboxHandle> => {
-  const { maxTailChars, userMounts } = config;
-  const { dirs, setup } = await prepare(options, userMounts);
+  const { maxTailChars, userMounts, packageCaches } = config;
+  const { dirs, setup } = await prepare(options, userMounts, packageCaches);
   const live = new Set<ChildProcess>();
   const killAll = (): void => {
     for (const proc of live) {
@@ -200,15 +226,7 @@ const createHandle = async (
     worktreePath: options.worktreePath,
     ...reportedDirs(dirs),
     exec: async (command, opts) => {
-      if (opts?.sudo === true) {
-        throw new Error(
-          "seatbelt() has no root: exec with sudo: true isn't supported in a native sandbox. " +
-            "Use docker() for setup that needs root.",
-        );
-      }
-      if (closed) {
-        throw new Error("seatbelt() sandbox is closed");
-      }
+      assertExecAllowed("seatbelt", opts?.sudo === true, closed);
       const cwd = opts?.cwd ?? options.worktreePath;
       return runInSeatbelt(
         command,
@@ -270,7 +288,11 @@ export const seatbelt = (
       env: options?.env ?? {},
       sandboxHomedir: SANDBOX_HOME,
       create: async (createOptions) =>
-        createHandle(createOptions, { maxTailChars, userMounts }),
+        createHandle(createOptions, {
+          maxTailChars,
+          userMounts,
+          packageCaches: options?.packageCaches,
+        }),
     }),
   );
 };

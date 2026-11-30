@@ -22,6 +22,10 @@ _Avoid_: "local" (ambiguous -- the sandbox also has a local filesystem)
 The AI coding tool invoked inside the **sandbox** (e.g. Claude Code, Codex).
 _Avoid_: "RALPH", "the bot", "Claude" (too specific -- agent is swappable)
 
+**Orchestration**:
+One run of the CLI against a task document: a plan of parallel **tasks**, each with its own **worktree** and **branch**, and a set of structural phases (planner, implementer, reviewer, fixer, re-reviewer, merger).
+_Avoid_: "pipeline", "workflow", "swarm"
+
 ### Sandboxes
 
 **Sandbox provider**:
@@ -43,6 +47,10 @@ _Avoid_: "remote provider", "sync provider"
 **No-sandbox provider**:
 A **sandbox provider** where no container is created -- the **agent** runs directly on the **host**.
 _Avoid_: "local provider", "none provider", "host provider"
+
+**Package cache**:
+The **host** directory a package manager keeps the packages it has downloaded in, so an install reuses them instead of downloading them again. A **native sandbox provider** shares the **host**'s caches with the **agent**.
+_Avoid_: "cache", "npm cache", "store"
 
 ### Branching
 
@@ -161,7 +169,7 @@ _Avoid_: "container hook", "remote hook"
 ### Init
 
 **Init**:
-The CLI command that scaffolds the **config directory** in a **host** repo.
+The CLI command that creates or updates the **config directory** in a **host** repo, and records its version control system.
 _Avoid_: "create", "bootstrap", "new"
 
 **Config directory**:
