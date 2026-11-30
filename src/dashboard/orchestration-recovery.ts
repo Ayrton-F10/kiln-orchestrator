@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import { z } from "zod";
 import type {
   DashboardEvent,
@@ -83,7 +83,7 @@ const lastActivity = (
     if (timestamp === undefined) {
       return;
     }
-    const value = new Date(timestamp).getTime();
+    const value = DateTime.toDate(DateTime.unsafeMake(timestamp)).getTime();
     if (Number.isFinite(value)) {
       latest = Math.max(latest, value);
     }
@@ -105,7 +105,9 @@ const lastActivity = (
       observe(event.timestamp);
     }
   }
-  return Number.isFinite(latest) ? new Date(latest) : fallback;
+  return Number.isFinite(latest)
+    ? DateTime.toDate(DateTime.unsafeMake(latest))
+    : fallback;
 };
 
 const abortRunningPhases = (

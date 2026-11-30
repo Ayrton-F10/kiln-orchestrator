@@ -2,8 +2,8 @@
 import { randomUUID } from "node:crypto";
 import type { RunOptions, RunResult } from "../run.js";
 import type { JjCommandRunnerOption } from "../JjWorkspaceManager.js";
-import { makeRun, now } from "./registry.js";
-import type { DashboardRegistry } from "./registry.js";
+import { makeRun, now } from "./run-factory.js";
+import type { DashboardRegistry } from "./registry-types.js";
 import type { DashboardRun } from "./types.js";
 import { createIssueTracker } from "./issue-tracker.js";
 
@@ -130,13 +130,14 @@ const finishRun = (
   return update
     .then(() => ctx.refreshGraph())
     .then(() => {
+      const finishedAt = now();
       entry.status = "completed";
-      entry.finishedAt = now();
+      entry.finishedAt = finishedAt;
       registry.publish({
         type: "run_completed",
         runId: entry.runId,
         workspaceName: entry.workspaceName,
-        timestamp: entry.finishedAt,
+        timestamp: finishedAt,
       });
       return result;
     });
@@ -167,14 +168,15 @@ const failRun = (
   registry: DashboardRegistry,
   error: unknown,
 ): never => {
+  const finishedAt = now();
   entry.status = entry.abortController.signal.aborted ? "aborted" : "failed";
-  entry.finishedAt = now();
+  entry.finishedAt = finishedAt;
   registry.publish({
     type: "run_failed",
     runId: entry.runId,
     workspaceName: entry.workspaceName,
     error: String(error),
-    timestamp: entry.finishedAt,
+    timestamp: finishedAt,
   });
   throw error;
 };
@@ -201,12 +203,13 @@ export const createTracker =
       vcs: options.vcs ?? "git",
     });
     if (options.issueRef !== undefined) {
-      const issueRef = options.issueRef;
+      const { issueRef } = options;
       entry.issueRef = issueRef;
       void createIssueTracker(options.cwd ?? process.cwd())
         .then((tracker) => tracker.fetchIssue(issueRef))
         .then((issue) => {
           entry.issue = issue;
+          return issue;
         })
         .catch(() => {
           // Issue resolution is best-effort.

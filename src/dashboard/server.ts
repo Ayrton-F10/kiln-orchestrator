@@ -1,18 +1,19 @@
-/* oxlint-disable eslint/complexity, eslint/max-lines-per-function, eslint/no-nested-ternary */
 import { randomUUID } from "node:crypto";
 import { Context } from "@deepseek-ai/cordis";
-import type { Server } from "node:http";
-import { DashboardState } from "./state.js";
-import { DashboardOrchestration } from "./orchestration.js";
-import { admitDashboardBridge } from "./dsh-bridge.js";
 import { createServer } from "node:http";
-import { Data, Effect, Runtime } from "effect";
-import type { RunOptions, RunResult } from "../run.js";
+import { Effect } from "effect";
+import { DashboardOrchestration } from "./orchestration.js";
+import type { DashboardRuntime } from "./runtime.js";
+import type { DashboardServerError } from "./server-transport.js";
 import {
-  dashboardSessionHeader,
-  dashboardSessionPath,
-} from "./orchestration-recovery.js";
-import { handleRequest } from "./routes.js";
+  asServerError,
+  boundPort,
+  closeServer,
+  listen,
+} from "./server-transport.js";
+import { createRequestListener } from "./server-request.js";
+import type { RequestLifecycle } from "./server-request.js";
+import { DashboardState } from "./state.js";
 import type { DashboardStartOptions, SandcastleDashboard } from "./types.js";
 
 export type {
@@ -22,123 +23,133 @@ export type {
   SandcastleDashboard,
 } from "./types.js";
 
-class DashboardServerError extends Data.TaggedError("DashboardServerError")<{
-  readonly message: string;
-}> {}
+interface Disposable {
+  readonly dispose: () => Promise<void>;
+}
 
-const listen = (
-  server: Server,
-  port: number,
-): Effect.Effect<Server, DashboardServerError> =>
-  Effect.async((resume) => {
-    const onError = (error: Error): void => {
-      resume(Effect.fail(new DashboardServerError({ message: error.message })));
-    };
-    server.once("error", onError);
-    server.listen(port, "127.0.0.1", () => {
-      server.off("error", onError);
-      resume(Effect.succeed(server));
-    });
+const dispose = (target: Disposable): void => {
+  target.dispose().catch(() => undefined);
+};
+
+const createDashboard = (
+  lifecycle: RequestLifecycle,
+  state: Disposable,
+  orchestration: Disposable,
+): SandcastleDashboard => {
+  const { runtime, options, server } = lifecycle;
+  const dashboard = lifecycle.ctx.kilnDashboard.dashboard(
+    `http://127.0.0.1:${String(boundPort(server, options.port ?? 0))}/`,
+    () => {
+      if (lifecycle.closing !== undefined) {
+        return lifecycle.closing;
+      }
+      lifecycle.ready = false;
+      lifecycle.closing = Promise.all([
+        runtime.runPromise(closeServer(server)),
+        orchestration.dispose(),
+      ])
+        .then(() => undefined)
+        .finally(() => {
+          void state.dispose();
+        });
+      return lifecycle.closing;
+    },
+  );
+  lifecycle.dashboard.current = dashboard;
+  lifecycle.ready = true;
+  return dashboard;
+};
+
+const startStatePlugin = (
+  lifecycle: RequestLifecycle,
+  runTask: (
+    options: Parameters<DashboardState["trackRun"]>[0],
+  ) => ReturnType<DashboardState["trackRun"]>,
+) =>
+  Effect.gen(function* () {
+    const { ctx, options, runtime, sessionId } = lifecycle;
+    const state = ctx.plugin(
+      DashboardState.plugin({
+        options,
+        runTask,
+        owner: {
+          pid: process.pid,
+          port: boundPort(lifecycle.server, options.port ?? 0),
+          sessionId,
+        },
+        runtime,
+      }),
+    );
+    yield* Effect.tryPromise({
+      try: () => Promise.resolve(state),
+      catch: asServerError,
+    }).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          dispose(state);
+          void runtime
+            .runPromise(closeServer(lifecycle.server))
+            .catch(() => undefined);
+        }),
+      ),
+    );
+    return state;
   });
 
-const closeServer = (server: Server): Promise<void> =>
-  new Promise((resolve, reject) => {
-    server.close((error) => {
-      if (error === undefined) resolve();
-      else reject(error);
-    });
-    // Clients can be holding SSE streams open through dsh when Kiln stops.
-    server.closeAllConnections();
+const startOrchestrationPlugin = (lifecycle: RequestLifecycle) => {
+  const orchestration = lifecycle.ctx.plugin(DashboardOrchestration, () => {
+    const dashboard = lifecycle.dashboard.current;
+    if (dashboard === undefined) {
+      throw new Error("The dashboard has not started yet.");
+    }
+    return dashboard;
+  });
+  return Effect.tryPromise({
+    try: () => Promise.resolve(orchestration),
+    catch: asServerError,
+  }).pipe(
+    Effect.map(() => orchestration),
+    Effect.onError(() =>
+      Effect.sync(() => {
+        dispose(orchestration);
+      }),
+    ),
+  );
+};
+
+const startPlugins = (
+  lifecycle: RequestLifecycle,
+  runTask: (
+    options: Parameters<DashboardState["trackRun"]>[0],
+  ) => ReturnType<DashboardState["trackRun"]>,
+): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
+  Effect.gen(function* () {
+    const state = yield* startStatePlugin(lifecycle, runTask);
+    const orchestration = yield* startOrchestrationPlugin(lifecycle);
+    return createDashboard(lifecycle, state, orchestration);
   });
 
 export const startDashboardEffect = (
   options: DashboardStartOptions,
-  runTask: (options: RunOptions) => Promise<RunResult>,
+  runTask: (
+    options: Parameters<DashboardState["trackRun"]>[0],
+  ) => ReturnType<DashboardState["trackRun"]>,
+  runtime: DashboardRuntime,
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
     const sessionId = randomUUID();
-    const runtime = yield* Effect.runtime();
-    const runFork = Runtime.runFork(runtime);
     const ctx = new Context();
-    let ready = false;
-    let dashboard: SandcastleDashboard;
-    const server = createServer((request, response) => {
-      if (request.method === "GET" && request.url === dashboardSessionPath) {
-        if (request.headers[dashboardSessionHeader] === sessionId) {
-          response
-            .writeHead(204, { [dashboardSessionHeader]: sessionId })
-            .end();
-        } else {
-          response.writeHead(404).end();
-        }
-        return;
-      }
-      if (!ready) {
-        response.writeHead(503).end();
-        return;
-      }
-      if (!admitDashboardBridge(request, response, options.dshBridgeToken))
-        return;
-      runFork(
-        handleRequest({
-          request,
-          response,
-          state: ctx.kilnDashboard,
-          orchestration: ctx.kilnOrchestration,
-        }),
-      );
-    });
+    const server = createServer();
+    const lifecycle = {
+      ctx,
+      options,
+      sessionId,
+      server,
+      runtime,
+      dashboard: {},
+      ready: false,
+    };
+    server.on("request", createRequestListener(lifecycle, runtime.runFork));
     yield* listen(server, options.port ?? 0);
-    const address = server.address();
-    const port =
-      typeof address === "object" && address !== null
-        ? address.port
-        : (options.port ?? 0);
-    const owner = { pid: process.pid, port, sessionId };
-    return yield* Effect.tryPromise({
-      try: async () => {
-        const state = ctx.plugin(
-          DashboardState.plugin(options, runTask, owner),
-        );
-        try {
-          await state;
-          const orchestration = ctx.plugin(
-            DashboardOrchestration,
-            () => dashboard,
-          );
-          try {
-            await orchestration;
-            let closing: Promise<void> | undefined;
-            dashboard = ctx.kilnDashboard.dashboard(
-              `http://127.0.0.1:${port}/`,
-              () => {
-                if (closing !== undefined) return closing;
-                ready = false;
-                const transportClosed = closeServer(server);
-                closing = Promise.all([
-                  transportClosed,
-                  orchestration.dispose(),
-                ])
-                  .then(() => undefined)
-                  .finally(() => state.dispose());
-                return closing;
-              },
-            );
-            ready = true;
-            return dashboard;
-          } catch (error) {
-            await orchestration.dispose();
-            throw error;
-          }
-        } catch (error) {
-          await state.dispose();
-          await closeServer(server);
-          throw error;
-        }
-      },
-      catch: (error) =>
-        new DashboardServerError({
-          message: error instanceof Error ? error.message : String(error),
-        }),
-    });
+    return yield* startPlugins(lifecycle, runTask);
   });

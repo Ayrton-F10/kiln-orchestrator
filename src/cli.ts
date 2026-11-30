@@ -52,7 +52,7 @@ import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
 import type { DockerError, PodmanError } from "./errors.js";
 import { VERSION } from "./version.js";
-import { startDashboard } from "./run.js";
+import { startDashboard } from "./startDashboard.js";
 import { suspendSignalShutdown } from "./shutdownRegistry.js";
 import type { DoctorCheck } from "./doctor.js";
 import {
