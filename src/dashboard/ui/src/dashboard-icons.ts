@@ -10,6 +10,7 @@ const shapes = {
     '<path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="9" cy="15" r="2"/>',
   search: '<circle cx="9" cy="9" r="4.5"/><path d="m12.5 12.5 3.5 3.5"/>',
   plus: '<path d="M10 4v12M4 10h12"/>',
+  play: '<path d="M7.5 5.5v9l7-4.5z"/>',
   queued: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 1.5"/>',
   running: '<circle cx="10" cy="10" r="7"/><path d="M8.5 7v6l4.5-3z"/>',
   completed: '<circle cx="10" cy="10" r="7"/><path d="m7 10 2 2 4-4"/>',

@@ -20,6 +20,7 @@ const ghIssueSchema = Schema.Struct({
   url: Schema.String,
   state: Schema.String,
   labels: Schema.Array(ghLabelSchema),
+  updatedAt: Schema.String,
 });
 
 type GhIssue = Schema.Schema.Type<typeof ghIssueSchema>;
@@ -34,7 +35,7 @@ const GH_ISSUE_LIST_ARGS = [
   "--limit",
   "100",
   "--json",
-  "number,title,body,url,state,labels",
+  "number,title,body,url,state,labels,updatedAt",
 ] as const;
 
 const toListedIssue = (issue: GhIssue): ListedIssue => ({
@@ -46,6 +47,7 @@ const toListedIssue = (issue: GhIssue): ListedIssue => ({
   url: issue.url,
   state: issue.state.toLowerCase() === "closed" ? "closed" : "open",
   labels: issue.labels.map((label) => label.name),
+  updatedAt: issue.updatedAt,
 });
 
 const stderrOf = (error: unknown): string =>

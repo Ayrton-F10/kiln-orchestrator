@@ -12,6 +12,7 @@ export const isListedIssue = (value: unknown): value is ListedIssue =>
   stringField(value, "url") !== undefined &&
   (value.state === "open" || value.state === "closed") &&
   isOptionalString(value.body) &&
+  isOptionalString(value.updatedAt) &&
   Array.isArray(value.labels) &&
   value.labels.every((label: unknown) => typeof label === "string");
 

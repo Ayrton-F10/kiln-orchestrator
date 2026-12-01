@@ -103,6 +103,7 @@ export const mockIssues = (): ListedIssue[] => [
     url: "https://github.com/owner/repo/issues/101",
     state: "open",
     labels: ["bug", "ready-for-agent"],
+    updatedAt: "2026-12-01T00:00:00.000Z",
   },
   {
     ref: "owner/repo#102",
@@ -111,6 +112,7 @@ export const mockIssues = (): ListedIssue[] => [
     url: "https://github.com/owner/repo/issues/102",
     state: "open",
     labels: ["tests"],
+    updatedAt: "2026-11-30T00:00:00.000Z",
   },
   {
     ref: "owner/repo#103",
@@ -118,5 +120,6 @@ export const mockIssues = (): ListedIssue[] => [
     url: "https://github.com/owner/repo/issues/103",
     state: "open",
     labels: ["enhancement", "ready-for-agent"],
+    updatedAt: "2026-11-29T00:00:00.000Z",
   },
 ];

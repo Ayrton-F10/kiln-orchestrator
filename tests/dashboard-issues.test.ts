@@ -58,6 +58,7 @@ const issueJson = JSON.stringify([
     url: "https://github.com/o/r/issues/7",
     state: "OPEN",
     labels: [{ name: "bug" }, { name: "ready" }],
+    updatedAt: "2026-12-01T00:00:00Z",
   },
 ]);
 
@@ -109,6 +110,7 @@ describe("issue listing", () => {
           url: "https://github.com/o/r/issues/7",
           state: "open",
           labels: ["bug", "ready"],
+          updatedAt: "2026-12-01T00:00:00Z",
         },
       ]);
     },

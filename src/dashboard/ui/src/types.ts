@@ -98,6 +98,7 @@ export interface ListedIssue {
   readonly url: string;
   readonly state: "open" | "closed";
   readonly labels: readonly string[];
+  readonly updatedAt?: string;
 }
 
 /** What `GET /api/issues` returns for one workspace. */

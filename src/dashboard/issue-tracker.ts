@@ -73,6 +73,7 @@ const mockListedIssue = (number: number): ListedIssue => ({
   url: `https://example.com/issues/${String(number)}`,
   state: "open",
   labels: number === 1 ? ["mock", "ready"] : ["mock"],
+  updatedAt: "2026-12-01T00:00:00.000Z",
 });
 
 /** Mock tracker returning fixture issues for any reference. */

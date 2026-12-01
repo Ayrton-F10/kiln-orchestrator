@@ -58,9 +58,6 @@ export const wireIssueList = (
       callbacks.refresh();
     },
   );
-  mustQuery(root, ".retry", HTMLButtonElement).addEventListener("click", () => {
-    callbacks.refresh();
-  });
   mustQuery(root, ".label-filter", HTMLElement).addEventListener(
     "click",
     (event) => {
@@ -70,18 +67,15 @@ export const wireIssueList = (
       }
     },
   );
-  mustQuery(root, ".issues", HTMLUListElement).addEventListener(
-    "click",
-    (event) => {
-      const orchestrationId = orchestrationOf(event.target);
-      if (orchestrationId !== undefined) {
-        callbacks.selectOrchestration(orchestrationId);
-        return;
-      }
-      const ref = issueRefOf(event.target);
-      if (ref !== undefined) {
-        callbacks.orchestrate(ref);
-      }
-    },
-  );
+  mustQuery(root, ".issues", HTMLElement).addEventListener("click", (event) => {
+    const orchestrationId = orchestrationOf(event.target);
+    if (orchestrationId !== undefined) {
+      callbacks.selectOrchestration(orchestrationId);
+      return;
+    }
+    const ref = issueRefOf(event.target);
+    if (ref !== undefined) {
+      callbacks.orchestrate(ref);
+    }
+  });
 };

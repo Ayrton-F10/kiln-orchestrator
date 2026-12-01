@@ -157,6 +157,49 @@ describe("issue-list", () => {
     expect(query(root, ".summary", HTMLElement).textContent).toBe(
       "1 open issue",
     );
+    const orchestrate = query(root, ".orchestrate", HTMLButtonElement);
+    expect(orchestrate.getAttribute("aria-label")).toBe(
+      "Orchestrate #7 Fix login",
+    );
+    expect(orchestrate.querySelector('[data-icon="play"]')).not.toBeNull();
+  });
+
+  it("groups by linked status and shows the updated date", async () => {
+    const { list } = mount({
+      issues: [
+        issue({ updatedAt: "2026-12-01T00:00:00.000Z" }),
+        issue({
+          ref: "o/r#8",
+          title: "Add tests",
+          url: "https://github.com/o/r/issues/8",
+          labels: ["tests"],
+        }),
+      ],
+      plans: [plan()],
+      runs: [plannedRun("running")],
+    });
+    const root = rootOf(list);
+    await waitFor(() => {
+      expect(root.querySelectorAll(".issue")).toHaveLength(2);
+    });
+
+    const group = (status: string) =>
+      query(root, `details[data-group="${status}"]`, HTMLDetailsElement);
+    expect(group("running").hidden).toBe(false);
+    expect(query(group("running"), ".count", HTMLElement).textContent).toBe(
+      "1",
+    );
+    expect(group("queued").hidden).toBe(false);
+    expect(query(group("queued"), ".count", HTMLElement).textContent).toBe("1");
+    expect(group("failed").hidden).toBe(true);
+    expect(group("completed").hidden).toBe(true);
+
+    expect(
+      query(root, ".row-date", HTMLTimeElement).getAttribute("datetime"),
+    ).toBe("2026-12-01T00:00:00.000Z");
+    expect(
+      query(root, '.row-icon [data-icon="running"]', SVGElement),
+    ).not.toBeNull();
   });
 
   it("narrows by one label at a time and by text search", async () => {

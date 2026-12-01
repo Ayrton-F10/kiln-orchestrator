@@ -35,6 +35,8 @@ export interface ListedIssue {
   readonly state: "open" | "closed";
   /** Label names carried by the issue. */
   readonly labels: readonly string[];
+  /** When the tracker last updated the issue, when it reports one. */
+  readonly updatedAt?: string;
 }
 
 /** The structural stage a run occupies inside an orchestration. */

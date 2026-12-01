@@ -6,9 +6,9 @@ import {
   errorMessage,
   filterIssues,
   ISSUE_LIST_MARKUP,
-  issueRowsMarkup,
   labelChipsMarkup,
   linkedOrchestrations,
+  renderIssueGroups,
   summaryText,
   uniqueLabels,
 } from "./issue-list-view.js";
@@ -67,7 +67,9 @@ export class IssueList extends HTMLElement {
     this.query = "";
     this.label = "";
     mustQuery(this.root, ".search input", HTMLInputElement).value = "";
-    this.root.querySelector("h2")?.focus({ preventScroll: true });
+    this.root
+      .querySelector<HTMLElement>(".filter-controls > summary")
+      ?.focus({ preventScroll: true });
     this.render();
     this.startTimer();
     void this.load(false);
@@ -234,9 +236,11 @@ export class IssueList extends HTMLElement {
   }
 
   private renderRows(visible: readonly ListedIssue[]): void {
-    const linked = linkedOrchestrations(this.plans, this.runs);
-    mustQuery(this.root, ".issues", HTMLUListElement).innerHTML =
-      issueRowsMarkup(visible, linked);
+    renderIssueGroups(
+      this.root,
+      visible,
+      linkedOrchestrations(this.plans, this.runs),
+    );
     const empty = mustQuery(this.root, ".empty", HTMLElement);
     empty.textContent =
       this.issues.length === 0 ? "No open issues." : "No issues match.";

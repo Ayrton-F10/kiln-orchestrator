@@ -502,6 +502,7 @@ export interface ListedIssue {
     readonly ref: string;
     readonly state: "open" | "closed";
     readonly title: string;
+    readonly updatedAt?: string;
     readonly url: string;
 }
 
