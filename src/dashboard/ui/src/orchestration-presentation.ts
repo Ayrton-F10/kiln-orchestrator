@@ -3,9 +3,13 @@ export const orchestrationTitle = (
   tasks: readonly { title: string }[],
 ): string => {
   // Dashboard launches without a title used to inherit the generated task filename.
-  if (!/^orchestrate-\d{13}$/u.test(name)) return name;
+  if (!/^orchestrate-\d{13}$/u.test(name)) {
+    return name;
+  }
   const first = tasks[0]?.title.trim();
-  if (!first) return "Untitled orchestration";
+  if (!first) {
+    return "Untitled orchestration";
+  }
   return tasks.length === 1 ? first : `${first} + ${tasks.length - 1} more`;
 };
 
@@ -15,11 +19,11 @@ export const diagnosticSummary = (value: string): string => {
   }
   // Older review failures embedded the whole shell invocation between these markers.
   const legacyDetails =
-    /^PR-Agent review failed: [^\n]*?--diff-file[\s\S]*?\sfailed:\s*([\s\S]+)$/u.exec(
+    /^PR-Agent review failed: [^\n]*?--diff-file[\s\S]*?\sfailed:\s*(?<details>[\s\S]+)$/u.exec(
       value,
     );
   const first =
-    (legacyDetails?.[1] ?? value)
+    (legacyDetails?.groups?.["details"] ?? value)
       .split("\n")
       .find((line) => line.trim() !== "")
       ?.trim()

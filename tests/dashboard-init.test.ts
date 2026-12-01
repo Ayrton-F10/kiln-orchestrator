@@ -7,14 +7,61 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { request } from "node:http";
-import type { IncomingMessage } from "node:http";
+import { IncomingMessage, request } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { prAgentDoctor, startDashboard } from "@ai-hero/sandcastle";
+
+const present = <T>(value: T | undefined): T => {
+  if (value === undefined) {
+    throw new Error("Expected value to be defined");
+  }
+  return value;
+};
+
+const configUrl = (dashboardUrl: string, cwd?: string): URL => {
+  const url = new URL("/api/config", dashboardUrl);
+  if (cwd !== undefined) {
+    url.searchParams.set("cwd", cwd);
+  }
+  return url;
+};
+
+const getWorkspaceConfig = async (
+  dashboardUrl: string,
+  cwd?: string,
+): Promise<Response> => fetch(configUrl(dashboardUrl, cwd));
+
+const processAlive = (pid: number): boolean => {
+  try {
+    const status = execFileSync("ps", ["-p", String(pid), "-o", "stat="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return status !== "" && !status.startsWith("Z");
+  } catch {
+    return false;
+  }
+};
+
+const hasFinishedRun = (
+  runs: Iterable<{
+    readonly meta?: { readonly phase?: string };
+    readonly status: string;
+  }>,
+  phase: string,
+): boolean =>
+  [...runs].some(
+    (run) => run.meta?.phase === phase && run.status !== "running",
+  );
+
+const checkpointWorkspaceSatisfies = (
+  run: { readonly checkpoint?: { readonly workspace?: unknown } },
+  expectWorkspace: boolean,
+): boolean => !expectWorkspace || run.checkpoint?.workspace !== undefined;
 
 const gitRepo = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-init-"));
@@ -42,10 +89,10 @@ const readResponse = async (
     throw new TypeError("HTTP response missing");
   }
   const incoming: unknown = emitted[0];
-  if (!(incoming instanceof Object)) {
+  if (!(incoming instanceof IncomingMessage)) {
     throw new TypeError("HTTP response missing");
   }
-  return incoming as IncomingMessage;
+  return incoming;
 };
 
 const postJson = async (
@@ -106,7 +153,7 @@ process.exit(1);
 
       const result = await prAgentDoctor({ cwd: root, bin });
       expect(result.available).toBe(false);
-      expect(result.output).toMatch(/provider rejected/i);
+      expect(result.output).toMatch(/provider rejected/iu);
       expect(result.output).not.toContain("fixture-gateway-key");
       expect(result.output).not.toContain("Authorization");
     },
@@ -131,8 +178,11 @@ process.exit(1);
         ],
       }),
     );
-    const getState = async (url: string): Promise<unknown> =>
-      (await fetch(new URL("/api/state", url))).json();
+    const getState = async (url: string): Promise<unknown> => {
+      const response = await fetch(new URL("/api/state", url));
+      const data: unknown = await response.json();
+      return data;
+    };
 
     let dashboard = await startDashboard({ cwd: root });
     try {
@@ -150,7 +200,7 @@ process.exit(1);
         tasks: [],
       });
       dashboard.createStandaloneBridge("standalone", "Standalone");
-      expect(await getState(dashboard.url)).toMatchObject({
+      await expect(getState(dashboard.url)).resolves.toMatchObject({
         runs: [
           { runId: "legacy", displayId: "AR-1" },
           { runId: "planner", orchestrationDisplayId: "AR-2" },
@@ -162,7 +212,7 @@ process.exit(1);
       writeFileSync(config, JSON.stringify({ projectCode: "NEXT" }));
       dashboard = await startDashboard({ cwd: root });
       dashboard.createStandaloneBridge("new", "New run");
-      expect(await getState(dashboard.url)).toMatchObject({
+      await expect(getState(dashboard.url)).resolves.toMatchObject({
         runs: [
           { runId: "legacy", displayId: "AR-1" },
           { runId: "planner", orchestrationDisplayId: "AR-2" },
@@ -172,10 +222,11 @@ process.exit(1);
       });
       writeFileSync(config, "{}");
       dashboard.createStandaloneBridge("default", "No project code");
-      expect(await getState(dashboard.url)).toMatchObject({
-        runs: expect.arrayContaining([
-          expect.objectContaining({ runId: "default", displayId: "RUN-5" }),
-        ]),
+      const defaultRun: unknown = expect.arrayContaining([
+        expect.objectContaining({ runId: "default", displayId: "RUN-5" }),
+      ]);
+      await expect(getState(dashboard.url)).resolves.toMatchObject({
+        runs: defaultRun,
       });
     } finally {
       await dashboard.close();
@@ -190,8 +241,11 @@ process.exit(1);
     const schema = z.object({
       runs: z.array(z.object({ runId: z.string(), displayId: z.string() })),
     });
-    const getRuns = async (url: string): Promise<z.infer<typeof schema>> =>
-      schema.parse(await (await fetch(new URL("/api/state", url))).json());
+    const getRuns = async (url: string): Promise<z.infer<typeof schema>> => {
+      const response = await fetch(new URL("/api/state", url));
+      const data: unknown = await response.json();
+      return schema.parse(data);
+    };
     try {
       first.createStandaloneBridge("first", "First");
       second.createStandaloneBridge("second", "Second");
@@ -206,7 +260,7 @@ process.exit(1);
       );
       expect(
         new Set([...a.runs, ...b.runs].map((entry) => entry.displayId)),
-      ).toEqual(new Set(["RUN-1", "RUN-2", "RUN-3"]));
+      ).toStrictEqual(new Set(["RUN-1", "RUN-2", "RUN-3"]));
     } finally {
       await first.close();
       await second.close();
@@ -266,11 +320,11 @@ process.exit(1);
       }),
     );
 
-    for (const _ of [1, 2]) {
+    const verifyRecovery = async (): Promise<void> => {
       const dashboard = await startDashboard({ cwd: root, vcs: "git" });
       try {
         const response = await fetch(new URL("/api/state", dashboard.url));
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           runs: [
             { runId: "klingon:planner", status: "completed" },
             {
@@ -295,11 +349,13 @@ process.exit(1);
         });
         expect(
           dashboard.runs.get("klingon:implementer:test")?.checkpoint,
-        ).toEqual({ baseRef: "base" });
+        ).toStrictEqual({ baseRef: "base" });
       } finally {
         await dashboard.close();
       }
-    }
+    };
+    await verifyRecovery();
+    await verifyRecovery();
   });
 
   it("keeps a quiet planner running in a second dashboard and records graceful shutdown", async () => {
@@ -322,10 +378,11 @@ process.exit(1);
 
       const restarted = await startDashboard({ cwd: root, vcs: "git" });
       try {
+        const finishedAt: unknown = expect.any(Date);
         expect(restarted.runs.get("quiet:planner")).toMatchObject({
           status: "aborted",
           error: "Kiln stopped before recording a final result.",
-          finishedAt: expect.any(Date),
+          finishedAt,
         });
         expect(restarted.plans.has("quiet")).toBe(false);
       } finally {
@@ -402,16 +459,16 @@ process.exit(1);
       const recovered = await startDashboard({ cwd: root, vcs: "git" });
       try {
         expect(recovered.runs.get("between:planner")?.status).toBe("completed");
-        expect(recovered.plans.get("between")?.outcome).toEqual({
+        expect(recovered.plans.get("between")?.outcome).toStrictEqual({
           status: "aborted",
           finishedAt: lastActivity,
           detail: "Kiln stopped before recording a final result.",
         });
-        expect(recovered.plans.get("complete")?.outcome).toEqual({
+        expect(recovered.plans.get("complete")?.outcome).toStrictEqual({
           status: "completed",
           finishedAt: lastActivity,
         });
-        expect(recovered.plans.get("failed")?.outcome).toEqual({
+        expect(recovered.plans.get("failed")?.outcome).toStrictEqual({
           status: "failed",
           finishedAt: lastActivity,
           detail: "Planner error",
@@ -470,26 +527,31 @@ process.exit(1);
       );
     }
     const dashboard = await startDashboard({ cwd: root });
-    const getConfig = (cwd?: string): Promise<Response> => {
-      const url = new URL("/api/config", dashboard.url);
-      if (cwd !== undefined) url.searchParams.set("cwd", cwd);
-      return fetch(url);
-    };
     try {
       await dashboard.addWorkspace(target);
-      expect(await (await getConfig()).json()).toEqual(rootConfig);
-      expect(await (await getConfig(target)).json()).toEqual(targetConfig);
-      expect((await getConfig(join(target, "unknown"))).status).toBe(404);
+      const rootResponse = await getWorkspaceConfig(dashboard.url);
+      await expect(rootResponse.json()).resolves.toStrictEqual(rootConfig);
+      const targetResponse = await getWorkspaceConfig(dashboard.url, target);
+      await expect(targetResponse.json()).resolves.toStrictEqual(targetConfig);
+      const unknownResponse = await getWorkspaceConfig(
+        dashboard.url,
+        join(target, "unknown"),
+      );
+      expect(unknownResponse.status).toBe(404);
 
       const path = join(target, ".sandcastle", "config.json");
       writeFileSync(path, "{");
-      expect((await getConfig(target)).status).toBe(500);
+      const invalidResponse = await getWorkspaceConfig(dashboard.url, target);
+      expect(invalidResponse.status).toBe(500);
       writeFileSync(path, "null");
-      expect((await getConfig(target)).status).toBe(500);
+      const nullResponse = await getWorkspaceConfig(dashboard.url, target);
+      expect(nullResponse.status).toBe(500);
       rmSync(path);
-      expect(await (await getConfig(target)).json()).toEqual({});
+      const missingResponse = await getWorkspaceConfig(dashboard.url, target);
+      await expect(missingResponse.json()).resolves.toStrictEqual({});
       mkdirSync(path);
-      expect((await getConfig(target)).status).toBe(500);
+      const directoryResponse = await getWorkspaceConfig(dashboard.url, target);
+      expect(directoryResponse.status).toBe(500);
     } finally {
       await dashboard.close();
     }
@@ -500,7 +562,7 @@ process.exit(1);
     dirs.push(root);
     const id = "legacy-orchestration";
     const dashboard = await startDashboard({ cwd: root });
-    const update = (edit: unknown): Promise<Response> =>
+    const update = async (edit: unknown): Promise<Response> =>
       fetch(new URL(`/api/orchestrations/${id}/history`, dashboard.url), {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -517,34 +579,36 @@ process.exit(1);
         update({ action: "add-tag", tag: "Failed" }),
         update({ action: "set-archived", archived: true }),
       ]);
-      expect(updates.map((response) => response.status)).toEqual([
+      expect(updates.map((response) => response.status)).toStrictEqual([
         200, 200, 200,
       ]);
       const duplicate = await update({ action: "add-tag", tag: "EPIC A" });
       const data: unknown = await duplicate.json();
+      const expectedTags: unknown = expect.arrayContaining([
+        "Epic A",
+        "Failed",
+      ]);
       expect(data).toMatchObject({
         orchestrationId: id,
-        tags: expect.arrayContaining(["Epic A", "Failed"]),
+        tags: expectedTags,
         archived: true,
       });
       const removal = await update({ action: "remove-tag", tag: "FAILED" });
-      expect(await removal.json()).toEqual({
+      await expect(removal.json()).resolves.toStrictEqual({
         orchestrationId: id,
         tags: ["Epic A"],
         archived: true,
       });
-      expect((await update({ action: "add-tag", tag: " " })).status).toBe(400);
-      expect(
-        (
-          await fetch(
-            new URL("/api/orchestrations/missing/history", dashboard.url),
-            {
-              method: "PATCH",
-              body: JSON.stringify({ action: "set-archived", archived: true }),
-            },
-          )
-        ).status,
-      ).toBe(404);
+      const blankResponse = await update({ action: "add-tag", tag: " " });
+      expect(blankResponse.status).toBe(400);
+      const missingResponse = await fetch(
+        new URL("/api/orchestrations/missing/history", dashboard.url),
+        {
+          method: "PATCH",
+          body: JSON.stringify({ action: "set-archived", archived: true }),
+        },
+      );
+      expect(missingResponse.status).toBe(404);
     } finally {
       await dashboard.close();
     }
@@ -552,7 +616,7 @@ process.exit(1);
     const restarted = await startDashboard({ cwd: root });
     try {
       const state = await fetch(new URL("/api/state", restarted.url));
-      expect(await state.json()).toMatchObject({
+      await expect(state.json()).resolves.toMatchObject({
         orchestrationHistory: [
           { orchestrationId: id, tags: ["Epic A"], archived: true },
         ],
@@ -565,7 +629,7 @@ process.exit(1);
           body: JSON.stringify({ action: "set-archived", archived: false }),
         },
       );
-      expect(await restore.json()).toEqual({
+      await expect(restore.json()).resolves.toStrictEqual({
         orchestrationId: id,
         tags: ["Epic A"],
         archived: false,
@@ -613,33 +677,18 @@ process.exit(1);
           (run) => run.meta?.phase === "planner",
         );
         expect(planner?.status).toBe("running");
+        const plannerRunId = present(planner).runId;
         const url = new URL(
-          `/api/runs/${encodeURIComponent(planner!.runId)}/abort`,
+          `/api/runs/${encodeURIComponent(plannerRunId)}/abort`,
           dashboard.url,
         );
-        expect((await postJson(url, {})).status).toBe(200);
+        const abort = await postJson(url, {});
+        expect(abort.status).toBe(200);
         expect(planner?.status).toBe("aborted");
         expect(planner?.error).toBe("Aborted from dashboard");
         const pid = Number(readFileSync(pidFile, "utf8"));
         await expect
-          .poll(
-            () => {
-              try {
-                const status = execFileSync(
-                  "ps",
-                  ["-p", String(pid), "-o", "stat="],
-                  {
-                    encoding: "utf8",
-                    stdio: ["ignore", "pipe", "ignore"],
-                  },
-                ).trim();
-                return status !== "" && !status.startsWith("Z");
-              } catch {
-                return false;
-              }
-            },
-            { timeout: 5000 },
-          )
+          .poll(() => processAlive(pid), { timeout: 5000 })
           .toBe(false);
       } finally {
         await dashboard.close();
@@ -797,13 +846,7 @@ printf '%s\n' '{"review":{"key_issues_to_review":[],"security_concerns":"No"}}' 
   it.skipIf(process.platform === "win32").each(retryVcs)(
     "resumes a persisted planner failure and then reruns only the failed reviewer with %s",
     async (vcs) => {
-      const root = gitRepo();
-      if (vcs === "jj") {
-        execFileSync("jj", ["git", "init", "--colocate"], {
-          cwd: root,
-          stdio: "ignore",
-        });
-      }
+      const root = orchestrationRepo(vcs);
       const bin = mkdtempSync(join(tmpdir(), "dashboard-rerun-bin-"));
       dirs.push(root, bin);
       const plan = {
@@ -867,16 +910,16 @@ esac
         );
         expect(launch.status).toBe(202);
         const runs = () => [...dashboard.runs.values()];
-        const getRun = (phase: string, taskKey?: string) =>
-          runs().find(
-            (run) => run.meta?.phase === phase && run.meta.taskKey === taskKey,
-          );
+        const getRun = (phase: string, taskKey?: string) => {
+          const matching = runs().filter((run) => run.meta?.phase === phase);
+          return matching.find((run) => run.meta?.taskKey === taskKey);
+        };
         await expect
           .poll(() => getRun("planner")?.status, { timeout: 10_000 })
           .toBe("failed");
         await dashboard.close();
         dashboard = await startDashboard(options);
-        const retry = (runId: string) =>
+        const retry = async (runId: string) =>
           postJson(
             new URL(
               `/api/runs/${encodeURIComponent(runId)}/rerun`,
@@ -884,13 +927,14 @@ esac
             ),
             {},
           );
-        const plannerId = getRun("planner")!.runId;
+        const plannerId = present(getRun("planner")).runId;
         const state = await fetch(new URL("/api/state", dashboard.url));
-        expect(await state.json()).toMatchObject({
+        await expect(state.json()).resolves.toMatchObject({
           runs: [{ runId: plannerId, status: "failed", canRerun: true }],
         });
         writeFileSync(join(bin, "planner-ready"), "");
-        expect((await retry(plannerId)).status).toBe(202);
+        const plannerRetry = await retry(plannerId);
+        expect(plannerRetry.status).toBe(202);
         await expect
           .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
             timeout: 10_000,
@@ -902,12 +946,14 @@ esac
         expect(getRun("implementer", "second")).toBeUndefined();
         const planner = getRun("planner");
         const implemented = getRun("implementer", "first");
-        expect((await retry(plannerId)).status).toBe(409);
+        const duplicateRetry = await retry(plannerId);
+        expect(duplicateRetry.status).toBe(409);
         writeFileSync(join(bin, "reviewer-ready"), "");
-        const failedReviewer = getRun("reviewer", "first")!;
+        const failedReviewer = present(getRun("reviewer", "first"));
         const reviewerId = failedReviewer.runId;
-        if (vcs === "jj")
-          expect(failedReviewer.checkpoint?.workspace).toBeDefined();
+        expect(checkpointWorkspaceSatisfies(failedReviewer, vcs === "jj")).toBe(
+          true,
+        );
         const offOrigin = await fetch(
           new URL(
             `/api/runs/${encodeURIComponent(reviewerId)}/rerun`,
@@ -920,9 +966,9 @@ esac
           retry(reviewerId),
           retry(reviewerId),
         ]);
-        expect(retries.map((response) => response.status).sort()).toEqual([
-          202, 409,
-        ]);
+        const retryStatuses = retries.map((response) => response.status);
+        expect(retryStatuses).toHaveLength(2);
+        expect(retryStatuses).toStrictEqual(expect.arrayContaining([202, 409]));
         await expect
           .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
             timeout: 10_000,
@@ -931,9 +977,9 @@ esac
         expect(getRun("planner")).toBe(planner);
         expect(getRun("implementer", "first")).toBe(implemented);
         expect(getRun("reviewer", "first")?.status).toBe("completed");
-        expect(getRun("reviewer", "first")?.checkpoint?.workspace).toEqual(
-          failedReviewer.checkpoint?.workspace,
-        );
+        expect(
+          getRun("reviewer", "first")?.checkpoint?.workspace,
+        ).toStrictEqual(failedReviewer.checkpoint?.workspace);
         expect(getRun("implementer", "second")?.status).toBe("completed");
         expect(getRun("merger")?.status).toBe("completed");
       } finally {
@@ -1020,38 +1066,36 @@ esac
         );
         expect(response.status).toBe(202);
         await expect
-          .poll(
-            () =>
-              [...dashboard.runs.values()].some(
-                ({ meta, status }) =>
-                  meta?.phase === "reviewer" && status !== "running",
-              ),
-            { timeout: 5000 },
-          )
+          .poll(() => hasFinishedRun(dashboard.runs.values(), "reviewer"), {
+            timeout: 5000,
+          })
           .toBe(true);
         const phases = [...dashboard.runs.values()];
         expect(
           phases.find((run) => run.meta?.phase === "implementer")?.status,
         ).toBe("completed");
         const review = phases.find((run) => run.meta?.phase === "reviewer");
-        expect(review?.status, review?.error).toBe("completed");
+        expect(review?.status).toBe("completed");
         const report = await fetch(
           new URL(
-            `/api/runs/${encodeURIComponent(review?.runId ?? "")}/report?format=json`,
+            `/api/runs/${encodeURIComponent(present(review).runId)}/report?format=json`,
             dashboard.url,
           ),
         );
         expect(report.status).toBe(200);
-        expect(await report.json()).toMatchObject({
-          review_skipped: expect.stringContaining("No changes to review"),
+        const skippedReview: unknown = expect.stringContaining(
+          "No changes to review",
+        );
+        await expect(report.json()).resolves.toMatchObject({
+          review_skipped: skippedReview,
         });
         await expect
           .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
             timeout: 5000,
           })
           .toBe("completed");
-        const plan = [...dashboard.plans.values()][0];
-        expect(plan?.tasks[0]?.outcome).toMatchObject({
+        const [completedPlan] = dashboard.plans.values();
+        expect(completedPlan?.tasks[0]?.outcome).toMatchObject({
           status: "completed",
           review: "skipped",
           noChanges: true,

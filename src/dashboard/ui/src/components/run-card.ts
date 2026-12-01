@@ -60,6 +60,12 @@ const escapeHtml = (value: string): string =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
+const fromAbortButton = (event: Event): boolean =>
+  event.target instanceof Element && event.target.closest(".abort") !== null;
+
+const isCardTarget = (event: Event): boolean =>
+  event.target instanceof HTMLElement && event.target.matches(".card");
+
 export class RunCard extends HTMLElement {
   private readonly root: ShadowRoot;
   private _run: DashboardRun | null = null;
@@ -72,44 +78,24 @@ export class RunCard extends HTMLElement {
     this.root = this.attachShadow({ mode: "open" });
     this.root.innerHTML = `<style>${styles}</style><div class="card"></div>`;
     this.root.querySelector(".card")?.addEventListener("click", (event) => {
-      if ((event.target as HTMLElement).closest(".abort") !== null) return;
-      if (this._run === null) return;
-      this.dispatchEvent(
-        new CustomEvent("select-run", {
-          bubbles: true,
-          composed: true,
-          detail: { runId: this._run.runId },
-        }),
-      );
+      if (!fromAbortButton(event)) {
+        this.dispatchRun("select-run");
+      }
     });
     this.root.addEventListener("click", (event) => {
-      if ((event.target as HTMLElement).closest(".abort") === null) return;
-      if (this._run === null) return;
-      this.dispatchEvent(
-        new CustomEvent("abort-run", {
-          bubbles: true,
-          composed: true,
-          detail: { runId: this._run.runId },
-        }),
-      );
+      if (fromAbortButton(event)) {
+        this.dispatchRun("abort-run");
+      }
     });
     this.root.addEventListener("keydown", (event) => {
-      if (
-        !(event.target instanceof HTMLElement) ||
-        !event.target.matches(".card")
-      )
+      if (!(event instanceof KeyboardEvent) || !isCardTarget(event)) {
         return;
-      const key = (event as KeyboardEvent).key;
-      if (key !== "Enter" && key !== " ") return;
-      if (this._run === null) return;
+      }
+      if (event.key !== "Enter" && event.key !== " ") {
+        return;
+      }
       event.preventDefault();
-      this.dispatchEvent(
-        new CustomEvent("select-run", {
-          bubbles: true,
-          composed: true,
-          detail: { runId: this._run.runId },
-        }),
-      );
+      this.dispatchRun("select-run");
     });
   }
 
@@ -131,9 +117,25 @@ export class RunCard extends HTMLElement {
     this.render();
   }
 
+  private dispatchRun(type: "select-run" | "abort-run"): void {
+    const { _run } = this;
+    if (_run === null) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent(type, {
+        bubbles: true,
+        composed: true,
+        detail: { runId: _run.runId },
+      }),
+    );
+  }
+
   private render(): void {
     const card = this.root.querySelector<HTMLElement>(".card");
-    if (card === null) return;
+    if (card === null) {
+      return;
+    }
     if (this._run === null) {
       card.innerHTML = "";
       return;
@@ -143,7 +145,7 @@ export class RunCard extends HTMLElement {
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", `Select run ${run.label}, ${run.status}`);
-    const issue = run.issue;
+    const { issue } = run;
     const duration =
       run.finishedAt === undefined
         ? ""
@@ -156,7 +158,7 @@ export class RunCard extends HTMLElement {
         <time class="row-date" datetime="${escapeHtml(run.startedAt)}">${formatRunDay(run.startedAt)}</time>
       </div>
       <span class="meta">${escapeHtml(run.workspaceName ?? "working copy")} · ${formatRunDate(run.startedAt)}${duration}</span>
-      ${issue !== undefined ? `<issue-link href="${escapeHtml(issue.url)}" label="#${String(issue.number)} ${escapeHtml(issue.title)}"></issue-link>` : ""}
+      ${issue === undefined ? "" : `<issue-link href="${escapeHtml(issue.url)}" label="#${String(issue.number)} ${escapeHtml(issue.title)}"></issue-link>`}
       ${run.status === "running" ? '<button class="abort" type="button">Abort</button>' : ""}
     `;
   }

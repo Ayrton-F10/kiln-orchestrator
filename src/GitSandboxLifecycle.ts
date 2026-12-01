@@ -166,6 +166,41 @@ const mergeBack = (
     );
   });
 
+interface FinishOptions<A> {
+  readonly run: LifecycleRun;
+  readonly baseHead: string;
+  readonly result: A;
+  readonly targetBranch: string;
+  readonly tempBranch: string;
+  readonly hostCurrentBranch: string | null;
+}
+
+/**
+ * Merges this run's commits onto the host branch and collects them. An
+ * explicit branch (no host branch) keeps the commits on the target branch.
+ */
+const finishLifecycle = <A>(
+  finish: FinishOptions<A>,
+): Effect.Effect<SandboxLifecycleResult<A>, SandboxError, Display> =>
+  Effect.gen(function* () {
+    const { baseHead, hostCurrentBranch, result, run, targetBranch } = finish;
+    if (hostCurrentBranch === null) {
+      const commits = yield* collectCommitsLogged(
+        `${baseHead}..refs/heads/${targetBranch}`,
+        run.options.hostRepoDir,
+        run.commitCollectionTimeoutMs,
+      );
+      return { result, branch: targetBranch, commits };
+    }
+
+    const commits = yield* mergeBack(run, {
+      baseHead,
+      tempBranch: finish.tempBranch,
+      hostBranch: hostCurrentBranch,
+    });
+    return { result, branch: hostCurrentBranch, commits };
+  });
+
 export const withGitLifecycle = <A>(
   options: SandboxLifecycleOptions,
   sandbox: SandboxService,
@@ -204,21 +239,12 @@ export const withGitLifecycle = <A>(
       });
     }
 
-    if (hostCurrentBranch === null) {
-      // Explicit branch: commits stay on that branch. A missing branch on
-      // the host means no commits were produced.
-      const commits = yield* collectCommitsLogged(
-        `${baseHead}..refs/heads/${targetBranch}`,
-        options.hostRepoDir,
-        run.commitCollectionTimeoutMs,
-      );
-      return { result, branch: targetBranch, commits };
-    }
-
-    const commits = yield* mergeBack(run, {
+    return yield* finishLifecycle({
+      run,
       baseHead,
+      result,
+      targetBranch,
       tempBranch: resolvedBranch,
-      hostBranch: hostCurrentBranch,
+      hostCurrentBranch,
     });
-    return { result, branch: hostCurrentBranch, commits };
   });

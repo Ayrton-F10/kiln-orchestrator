@@ -7,7 +7,7 @@
 import { Context } from '@deepseek-ai/cordis';
 
 // @public (undocumented)
-export function apply(ctx: Context, config: Config): Promise<void>;
+export const apply: (ctx: Context, config: Config) => Promise<void>;
 
 // @public (undocumented)
 export interface Config {

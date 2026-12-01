@@ -11,11 +11,6 @@ import path, { join } from "node:path";
 import { styleText } from "node:util";
 import { Effect, Layer } from "effect";
 import type { RunDiffObserver } from "./runDiff.js";
-import { startDashboardEffect } from "./dashboard/server.js";
-import type {
-  DashboardStartOptions,
-  SandcastleDashboard,
-} from "./dashboard/types.js";
 import { resolveCwd } from "./resolveCwd.js";
 import {
   assertForkSupported,
@@ -1159,9 +1154,3 @@ export async function run(
 
   return finishRun({ options, result, logging, outputMaxRetries });
 }
-
-/** Start the local dashboard and track one or more runs through its registry. */
-export const startDashboard = (
-  options: DashboardStartOptions,
-): Promise<SandcastleDashboard> =>
-  Effect.runPromise(startDashboardEffect(options, run));

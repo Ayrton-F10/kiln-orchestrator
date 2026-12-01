@@ -27,6 +27,11 @@ const MODEL = "tokenharbor/deepseek-v4.1-flash";
 const API_KEY_VAR = "TOKENHARBOR_API_KEY";
 const API_KEY = "thk_test_key";
 
+// The fake pi is a POSIX shell script run through `sh`, and the bind-mount
+// provider stands in for bwrap; Windows has neither, and its native sandbox
+// is no-sandbox. The catalog logic runs on the Linux and macOS jobs.
+const isWindows = process.platform === "win32";
+
 const CATALOG = {
   providers: {
     tokenharbor: {
@@ -182,7 +187,7 @@ const withHostPiConfig = async <T>(
   }
 };
 
-describe("pi's model catalog in a sandbox", () => {
+describe.skipIf(isWindows)("pi's model catalog in a sandbox", () => {
   it("reaches the agent with the credential it names", async () => {
     const setupResult = await setup({ catalog: CATALOG });
     try {

@@ -1,4 +1,5 @@
 import { dashboardApi } from "./dashboard-url.js";
+import { isRecord, readJson, stringField } from "./dom.js";
 import type {
   ConnectionStatus,
   DashboardRun,
@@ -7,6 +8,10 @@ import type {
   OrchestrationHistoryEdit,
   StreamEvent,
 } from "./types.js";
+
+import { mockRuns } from "./data-source-mock.js";
+
+export { mockRuns } from "./data-source-mock.js";
 
 export interface DataSourceHandlers {
   readonly onState: (state: DashboardState) => void;
@@ -23,103 +28,53 @@ export interface ProjectConfig {
 
 /** The single seam between the UI and its data, mock or real. */
 export interface DataSource {
-  getState(): Promise<DashboardState>;
-  getProjectConfig(signal: AbortSignal): Promise<ProjectConfig>;
+  readonly getState: () => Promise<DashboardState>;
+  readonly getProjectConfig: (signal: AbortSignal) => Promise<ProjectConfig>;
   /** Subscribe to live updates. Returns an unsubscribe function. */
-  subscribe(handlers: DataSourceHandlers): () => void;
-  abort(runId: string): Promise<void>;
-  rerun(runId: string): Promise<void>;
-  editHistory(
+  readonly subscribe: (handlers: DataSourceHandlers) => () => void;
+  readonly abort: (runId: string) => Promise<void>;
+  readonly rerun: (runId: string) => Promise<void>;
+  readonly editHistory: (
     id: string,
     edit: OrchestrationHistoryEdit,
-  ): Promise<OrchestrationHistory>;
+  ) => Promise<OrchestrationHistory>;
 }
 
-const event = (
-  type: string,
-  iteration: number,
-  message: string,
-): StreamEvent => ({
-  type,
-  iteration,
-  timestamp: new Date().toISOString(),
-  message,
-});
+const CONFIG_KEYS = [
+  "projectCode",
+  "agent",
+  "model",
+  "sandboxProvider",
+  "reviewAgent",
+] as const;
 
-/** Fixtures shaped exactly like the backend DashboardRun. */
-export const mockRuns = (): DashboardRun[] => [
-  {
-    runId: "run-fix-login",
-    label: "fix-login-bug",
-    workspaceName: "fix-login-ws",
-    vcs: "jj",
-    issueRef: "owner/repo#101",
-    issue: {
-      number: 101,
-      title: "Fix login redirect",
-      url: "https://github.com/owner/repo/issues/101",
-      state: "open",
-    },
-    status: "running",
-    iteration: 3,
-    startedAt: new Date(Date.now() - 8 * 60_000).toISOString(),
-    latestChanges: [
-      {
-        changeId: "abc123",
-        commitId: "abc123",
-        description: "wip: auth guard",
-      },
-    ],
-    events: [
-      event("iteration_started", 3, "Iteration 3 started"),
-      event("toolCall", 3, "Reading src/auth.ts"),
-      event("text", 3, "Adjusting redirect logic"),
-    ],
-  },
-  {
-    runId: "run-add-tests",
-    label: "add-tests",
-    workspaceName: "add-tests-ws",
-    vcs: "jj",
-    issueRef: "owner/repo#102",
-    issue: {
-      number: 102,
-      title: "Add integration tests",
-      url: "https://github.com/owner/repo/issues/102",
-      state: "open",
-    },
-    status: "completed",
-    iteration: 2,
-    startedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
-    finishedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-    latestChanges: [],
-    events: [
-      event("iteration_started", 1, "Iteration 1 started"),
-      event("iteration_completed", 2, "All tests passing"),
-    ],
-  },
-  {
-    runId: "run-refactor-auth",
-    label: "refactor-auth",
-    workspaceName: "refactor-auth-ws",
-    vcs: "git",
-    status: "failed",
-    iteration: 1,
-    startedAt: new Date(Date.now() - 20 * 60_000).toISOString(),
-    finishedAt: new Date(Date.now() - 18 * 60_000).toISOString(),
-    latestChanges: [],
-    events: [event("error", 1, "Type error in auth module")],
-  },
-  {
-    runId: "run-docs",
-    label: "update-docs",
-    status: "queued",
-    iteration: 0,
-    startedAt: new Date().toISOString(),
-    latestChanges: [],
-    events: [],
-  },
-];
+const isOptionalString = (value: unknown): value is string | undefined =>
+  value === undefined || typeof value === "string";
+
+const isProjectConfig = (value: unknown): value is ProjectConfig =>
+  isRecord(value) && CONFIG_KEYS.every((key) => isOptionalString(value[key]));
+
+const isDashboardState = (value: unknown): value is DashboardState =>
+  isRecord(value) && Array.isArray(value.runs);
+
+const isOrchestrationHistory = (
+  value: unknown,
+): value is OrchestrationHistory =>
+  isRecord(value) &&
+  stringField(value, "orchestrationId") !== undefined &&
+  Array.isArray(value.tags) &&
+  value.tags.every((tag: unknown) => typeof tag === "string") &&
+  typeof value.archived === "boolean";
+
+const messageFrom = async (
+  response: Response,
+  fallback: string,
+): Promise<string> => {
+  const payload: unknown = await response.json().catch(() => null);
+  return isRecord(payload)
+    ? (stringField(payload, "error") ?? fallback)
+    : fallback;
+};
 
 /** In-memory data source that simulates SSE updates on a timer. */
 export class MockDataSource implements DataSource {
@@ -130,33 +85,40 @@ export class MockDataSource implements DataSource {
     this.runs = runs.map((run) => ({ ...run }));
   }
 
-  async getState(): Promise<DashboardState> {
+  private snapshot(): DashboardState {
     return { runs: this.runs.map((run) => ({ ...run })), graph: [] };
+  }
+
+  async getState(): Promise<DashboardState> {
+    return this.snapshot();
   }
 
   subscribe(handlers: DataSourceHandlers): () => void {
     handlers.onStatus("live");
-    handlers.onState({ runs: this.runs.map((run) => ({ ...run })), graph: [] });
+    handlers.onState(this.snapshot());
     let iteration = 4;
     this.timer = setInterval(() => {
       const running = this.runs.find((run) => run.status === "running");
-      if (running === undefined) return;
+      if (running === undefined) {
+        return;
+      }
       running.iteration = iteration++;
+      const message = `Iteration ${String(running.iteration)} started`;
       running.events = [
         ...running.events,
-        event(
-          "iteration_started",
-          running.iteration,
-          `Iteration ${String(running.iteration)} started`,
-        ),
+        {
+          type: "iteration_started",
+          iteration: running.iteration,
+          timestamp: new Date().toISOString(),
+          message,
+        } satisfies StreamEvent,
       ];
-      handlers.onState({
-        runs: this.runs.map((run) => ({ ...run })),
-        graph: [],
-      });
+      handlers.onState(this.snapshot());
     }, 4000);
     return () => {
-      if (this.timer !== null) clearInterval(this.timer);
+      if (this.timer !== null) {
+        clearInterval(this.timer);
+      }
       this.timer = null;
     };
   }
@@ -185,29 +147,46 @@ export class MockDataSource implements DataSource {
 /** Data source backed by the local Sandcastle dashboard server. */
 export class RealDataSource implements DataSource {
   private readonly cwd: string;
-  constructor(cwd: string = "") {
+
+  constructor(cwd = "") {
     this.cwd = cwd;
   }
 
   private withCwd(url: string): string {
-    if (this.cwd === "") return url;
+    if (this.cwd === "") {
+      return url;
+    }
     const separator = url.includes("?") ? "&" : "?";
     return `${url}${separator}cwd=${encodeURIComponent(this.cwd)}`;
   }
 
+  private async request(
+    path: `/api/${string}`,
+    init: RequestInit,
+    failure: (status: number) => string,
+  ): Promise<Response> {
+    const response = await fetch(this.withCwd(dashboardApi(path)), init);
+    if (!response.ok) {
+      throw new Error(await messageFrom(response, failure(response.status)));
+    }
+    return response;
+  }
+
   async getState(): Promise<DashboardState> {
     const response = await fetch(this.withCwd(dashboardApi("/api/state")));
-    if (!response.ok)
+    if (!response.ok) {
       throw new Error(`Failed to load state: ${String(response.status)}`);
-    return (await response.json()) as DashboardState;
+    }
+    return readJson(response, isDashboardState);
   }
 
   async getProjectConfig(signal: AbortSignal): Promise<ProjectConfig> {
-    const response = await fetch(this.withCwd(dashboardApi("/api/config")), {
-      signal,
-    });
-    if (!response.ok) throw new Error("Could not load project settings.");
-    return (await response.json()) as ProjectConfig;
+    const response = await this.request(
+      "/api/config",
+      { signal },
+      () => "Could not load project settings.",
+    );
+    return readJson(response, isProjectConfig);
   }
 
   subscribe(handlers: DataSourceHandlers): () => void {
@@ -218,14 +197,21 @@ export class RealDataSource implements DataSource {
     let reconnecting = false;
     const refreshState = (): void => {
       void this.getState()
-        .then(handlers.onState)
-        .catch(() => handlers.onStatus("error"));
+        .then((state) => {
+          handlers.onState(state);
+          return undefined;
+        })
+        .catch(() => {
+          handlers.onStatus("error");
+        });
     };
     const connect = (): void => {
       source = new EventSource(url);
       source.addEventListener("open", () => {
         handlers.onStatus("live");
-        if (reconnecting) refreshState();
+        if (reconnecting) {
+          refreshState();
+        }
         reconnecting = false;
       });
       source.addEventListener("error", () => {
@@ -250,43 +236,24 @@ export class RealDataSource implements DataSource {
     id: string,
     edit: OrchestrationHistoryEdit,
   ): Promise<OrchestrationHistory> {
-    const response = await fetch(
-      this.withCwd(
-        dashboardApi(`/api/orchestrations/${encodeURIComponent(id)}/history`),
-      ),
+    const response = await this.request(
+      `/api/orchestrations/${encodeURIComponent(id)}/history`,
       {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(edit),
       },
+      (status) => `Unable to update orchestration (HTTP ${String(status)}).`,
     );
-    if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      throw new Error(
-        body.error ??
-          `Unable to update orchestration (HTTP ${response.status}).`,
-      );
-    }
-    return (await response.json()) as OrchestrationHistory;
+    return readJson(response, isOrchestrationHistory);
   }
 
   async rerun(runId: string): Promise<void> {
-    const response = await fetch(
-      this.withCwd(
-        dashboardApi(`/api/runs/${encodeURIComponent(runId)}/rerun`),
-      ),
+    await this.request(
+      `/api/runs/${encodeURIComponent(runId)}/rerun`,
       { method: "POST" },
+      (status) => `Could not rerun step (HTTP ${String(status)}).`,
     );
-    if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      throw new Error(
-        body.error ?? `Could not rerun step (HTTP ${response.status}).`,
-      );
-    }
   }
 
   async abort(runId: string): Promise<void> {
@@ -294,15 +261,13 @@ export class RealDataSource implements DataSource {
       this.withCwd(
         dashboardApi(`/api/runs/${encodeURIComponent(runId)}/abort`),
       ),
-      {
-        method: "POST",
-      },
+      { method: "POST" },
     );
   }
 }
 
 /** Pick the source: `?mock` for fixture-driven development, otherwise the live backend. */
-export const createDataSource = (cwd: string = ""): DataSource =>
-  new URLSearchParams(window.location.search).has("mock")
+export const createDataSource = (cwd = ""): DataSource =>
+  new URLSearchParams(globalThis.location.search).has("mock")
     ? new MockDataSource()
     : new RealDataSource(cwd);

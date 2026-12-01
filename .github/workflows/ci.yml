@@ -55,19 +55,20 @@ jobs:
       # in the PR as a report diff, which CODEOWNERS routes to Matt.
       - run: npm run api:report -- --check
       - run: npm run lint
-      # `npm test`, split so the e2e tests run once: the floor runs them with
-      # coverage, fails on a failing test, and holds their line coverage to
-      # scripts/coverage-baseline.json (see scripts/coverage-floor.ts).
+      # `npm test`, split so the e2e tests run once: the floor runs the e2e
+      # and dashboard-ui tests with coverage, fails on a failing test, and
+      # holds their line coverage to scripts/coverage-baseline.json (see
+      # scripts/coverage-floor.ts).
       - run: npx vitest run --project tooling --project legacy
       - run: npm run coverage:floor
 
   # Everything that runs on a real Windows host, in one job: real cmd.exe and
   # Windows argv rules for noSandbox (#940), plus the end-to-end tests
   # (tests/, which include tests/no-sandbox.windows.test.ts). The e2e tests
-  # run from src through the vitest alias, so no build is needed — and
-  # `npm run build`'s postbuild uses rm/cp, which Windows lacks. Most of the
-  # legacy suite assumes a POSIX host (sh, /tmp, POSIX path joins), so only
-  # its Windows-relevant file runs here.
+  # run from src through the vitest alias, so only the dashboard UI assets are
+  # built here: the dsh test serves and fetches them. Most of the legacy suite
+  # assumes a POSIX host (sh, /tmp, POSIX path joins), so only its
+  # Windows-relevant file runs here.
   windows:
     runs-on: windows-latest
     steps:
@@ -77,6 +78,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm run build:ui
       # Coverage for scripts/coverage-gate.ts: code that runs only on win32
       # can count toward deleting a legacy test. The gate merges this artifact
       # with `--coverage-from <dir>` (see the comment at the top of the gate).

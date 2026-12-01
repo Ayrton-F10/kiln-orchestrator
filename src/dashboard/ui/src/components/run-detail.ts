@@ -1,15 +1,12 @@
-import { statusBadge, statusIconStyles } from "../dashboard-icons.js";
-import { formatDuration, formatRunDate } from "../format-run-time.js";
-import { PHASE_LABEL } from "../group-runs.js";
-import {
-  diagnosticSummary,
-  orchestrationTitle,
-} from "../orchestration-presentation.js";
+import { statusIconStyles } from "../dashboard-icons.js";
+import { mustQuery } from "../dom.js";
+import { formatDuration } from "../format-run-time.js";
 import type { DashboardRun } from "../types.js";
-import { type AgentStream, defineAgentStream } from "./agent-stream.js";
+import { AgentStream, defineAgentStream } from "./agent-stream.js";
 import { defineIssueLink } from "./issue-link.js";
-import { defineReviewReport, type ReviewReport } from "./review-report.js";
-import { defineRunChanges, type RunChanges } from "./run-changes.js";
+import { defineReviewReport, ReviewReport } from "./review-report.js";
+import { defineRunChanges, RunChanges } from "./run-changes.js";
+import { overviewMarkup } from "./run-detail-markup.js";
 
 const styles = `
   ${statusIconStyles}
@@ -49,21 +46,14 @@ const styles = `
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;
 
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
 export class RunDetail extends HTMLElement {
   rerun?: (runId: string) => Promise<void>;
+  cwd = "";
+  orchestrationTitle: string | undefined;
   private readonly rerunning = new Set<string>();
   private rerunError: { runId: string; message: string } | undefined;
   private readonly root: ShadowRoot;
   private _run: DashboardRun | null = null;
-  private _cwd = "";
-  private _orchestrationTitle: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private overviewMarkup = "";
 
@@ -84,8 +74,13 @@ export class RunDetail extends HTMLElement {
       </section>`;
     this.root.addEventListener("click", (event) => {
       const run = this._run;
-      if (run === null) return;
-      const target = event.target as HTMLElement;
+      if (run === null) {
+        return;
+      }
+      const { target } = event;
+      if (!(target instanceof HTMLElement)) {
+        return;
+      }
       if (target.matches(".back") && run.meta !== undefined) {
         this.dispatchEvent(
           new CustomEvent("select-orchestration", {
@@ -100,7 +95,9 @@ export class RunDetail extends HTMLElement {
         void this.rerunStep(run);
         return;
       }
-      if (!target.matches(".abort")) return;
+      if (!target.matches(".abort")) {
+        return;
+      }
       this.dispatchEvent(
         new CustomEvent("abort-run", {
           bubbles: true,
@@ -112,7 +109,9 @@ export class RunDetail extends HTMLElement {
   }
 
   connectedCallback(): void {
-    this.timer = setInterval(() => this.updateDuration(), 1000);
+    this.timer = setInterval(() => {
+      this.updateDuration();
+    }, 1000);
   }
 
   disconnectedCallback(): void {
@@ -129,22 +128,15 @@ export class RunDetail extends HTMLElement {
     this.render(changed);
   }
 
-  set cwd(value: string) {
-    this._cwd = value;
-  }
-
-  set orchestrationTitle(value: string | undefined) {
-    this._orchestrationTitle = value;
-  }
-
   private async rerunStep(run: DashboardRun): Promise<void> {
     if (
       this.rerun === undefined ||
       run.status !== "failed" ||
       run.canRerun !== true ||
       this.rerunning.has(run.runId)
-    )
+    ) {
       return;
+    }
     this.rerunning.add(run.runId);
     this.rerunError = undefined;
     this.render(false);
@@ -170,112 +162,92 @@ export class RunDetail extends HTMLElement {
   private updateDuration(): void {
     const run = this._run;
     const duration = this.root.querySelector(".duration");
-    if (run === null || duration === null) return;
+    if (run === null || duration === null) {
+      return;
+    }
     const text =
       run.finishedAt !== undefined || run.status === "running"
         ? formatDuration(run.startedAt, run.finishedAt)
         : "—";
-    if (duration.textContent !== text) duration.textContent = text;
+    if (duration.textContent !== text) {
+      duration.textContent = text;
+    }
   }
 
   private render(changed: boolean): void {
     const run = this._run;
-    this.root.querySelector<HTMLElement>(".empty")!.hidden = run !== null;
-    this.root.querySelector<HTMLElement>(".run")!.hidden = run === null;
+    mustQuery(this.root, ".empty", HTMLElement).hidden = run !== null;
+    mustQuery(this.root, ".run", HTMLElement).hidden = run === null;
     if (run === null) {
-      this.root.querySelector(".report")!.replaceChildren();
-      this.root.querySelector(".changes")!.replaceChildren();
-      this.root.querySelector(".activity")!.replaceChildren();
+      this.clearSlots();
       return;
     }
-    const issue = run.issue;
-    const meta = run.meta;
-    const name =
-      this._orchestrationTitle ??
-      (meta === undefined
-        ? undefined
-        : orchestrationTitle(meta.orchestrationName, []));
-    const title = meta?.taskTitle ?? name ?? run.label;
-    const error = run.error === undefined ? "" : diagnosticSummary(run.error);
-    const context =
-      meta === undefined
-        ? ""
-        : [
-            meta.taskTitle === undefined ? undefined : name,
-            PHASE_LABEL[meta.phase],
-            meta.wave === undefined ? undefined : `Wave ${meta.wave}`,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-    const pending = this.rerunning.has(run.runId);
-    const markup = `
-      ${meta === undefined ? "" : '<button class="back" type="button">‹ Orchestration overview</button>'}
-      <div class="heading">
-        <h2 class="title">${escapeHtml(title)}</h2>
-        ${statusBadge(run.status)}
-      </div>
-      ${context === "" ? "" : `<p class="context">${escapeHtml(context)}</p>`}
-      <dl class="facts">
-        <div><dt>Run ID</dt><dd><code>${escapeHtml(run.displayId ?? run.runId)}</code></dd></div>
-        <div><dt>Started</dt><dd><time datetime="${escapeHtml(run.startedAt)}">${formatRunDate(run.startedAt)}</time></dd></div>
-        <div><dt>Duration</dt><dd class="duration"></dd></div>
-        <div><dt>Iteration</dt><dd>${run.iteration}</dd></div>
-        <div><dt>Workspace</dt><dd>${escapeHtml(run.workspaceName ?? "Working copy")}</dd></div>
-        ${run.status === "running" ? '<div><button class="abort" type="button">Abort run</button></div>' : ""}
-        ${run.status === "failed" && run.canRerun === true ? `<div><button class="rerun" type="button" ${pending ? "disabled" : ""}>${pending ? "Starting…" : "Rerun step"}</button></div>` : ""}
-      </dl>
-      ${this.rerunError?.runId === run.runId ? `<p class="rerun-error" role="alert">${escapeHtml(this.rerunError.message)}</p>` : ""}
-      ${
-        run.error === undefined
-          ? ""
-          : `<div class="error"><p>${escapeHtml(error)}</p>${
-              error === run.error
-                ? ""
-                : `<details><summary>Technical details</summary><pre>${escapeHtml(run.error)}</pre></details>`
-            }</div>`
-      }
-      ${issue === undefined ? "" : `<issue-link href="${escapeHtml(issue.url)}" label="#${String(issue.number)} ${escapeHtml(issue.title)}"></issue-link>`}
-    `;
+    this.renderOverview(run);
+    this.updateDuration();
+    this.syncReport(run);
+    this.syncChanges(run);
+    this.syncActivity(run, changed);
+  }
+
+  private clearSlots(): void {
+    mustQuery(this.root, ".report", HTMLElement).replaceChildren();
+    mustQuery(this.root, ".changes", HTMLElement).replaceChildren();
+    mustQuery(this.root, ".activity", HTMLElement).replaceChildren();
+  }
+
+  private renderOverview(run: DashboardRun): void {
+    const markup = overviewMarkup(run, {
+      orchestrationTitle: this.orchestrationTitle,
+      pending: this.rerunning.has(run.runId),
+      rerunError:
+        this.rerunError?.runId === run.runId
+          ? this.rerunError.message
+          : undefined,
+    });
     if (markup !== this.overviewMarkup) {
-      this.root.querySelector(".overview")!.innerHTML = markup;
+      mustQuery(this.root, ".overview", HTMLElement).innerHTML = markup;
       this.overviewMarkup = markup;
     }
-    this.updateDuration();
+  }
 
-    const reportSlot = this.root.querySelector(".report")!;
+  private syncReport(run: DashboardRun): void {
+    const reportSlot = mustQuery(this.root, ".report", HTMLElement);
     const report = reportSlot.querySelector<ReviewReport>("review-report");
     if (run.reportPath === undefined) {
       report?.remove();
-    } else if (
-      report === null ||
-      report.runId !== run.runId ||
-      report.cwd !== this._cwd
+      return;
+    }
+    if (
+      report !== null &&
+      report.runId === run.runId &&
+      report.cwd === this.cwd
     ) {
-      const replacement = document.createElement(
-        "review-report",
-      ) as ReviewReport;
-      reportSlot.replaceChildren(replacement);
-      replacement.cwd = this._cwd;
-      replacement.runId = run.runId;
+      return;
     }
+    reportSlot.replaceChildren(document.createElement("review-report"));
+    const replacement = mustQuery(reportSlot, "review-report", ReviewReport);
+    replacement.cwd = this.cwd;
+    replacement.runId = run.runId;
+  }
 
-    const changesSlot = this.root.querySelector(".changes")!;
-    let changes = changesSlot.querySelector<RunChanges>("run-changes");
-    if (changes === null) {
-      changes = document.createElement("run-changes") as RunChanges;
-      changesSlot.append(changes);
+  private syncChanges(run: DashboardRun): void {
+    const changesSlot = mustQuery(this.root, ".changes", HTMLElement);
+    if (changesSlot.querySelector("run-changes") === null) {
+      changesSlot.append(document.createElement("run-changes"));
     }
-    changes.select(run, this._cwd);
+    mustQuery(changesSlot, "run-changes", RunChanges).select(run, this.cwd);
+  }
 
-    const activity = this.root.querySelector(".activity")!;
-    let stream = activity.querySelector<AgentStream>("agent-stream");
-    if (stream === null || changed) {
-      stream = document.createElement("agent-stream") as AgentStream;
-      activity.replaceChildren(stream);
+  private syncActivity(run: DashboardRun, changed: boolean): void {
+    const activity = mustQuery(this.root, ".activity", HTMLElement);
+    const existing = activity.querySelector<AgentStream>("agent-stream");
+    if (existing === null || changed) {
+      activity.replaceChildren(document.createElement("agent-stream"));
     }
+    const stream = mustQuery(activity, "agent-stream", AgentStream);
     stream.hidden = run.reportPath !== undefined && run.events.length === 0;
     stream.formatReview =
-      meta?.phase === "reviewer" || meta?.phase === "re-reviewer";
+      run.meta?.phase === "reviewer" || run.meta?.phase === "re-reviewer";
     stream.events = run.events;
   }
 }

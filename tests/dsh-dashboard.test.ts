@@ -4,10 +4,44 @@ import { join } from "node:path";
 import { startDashboard } from "@ai-hero/sandcastle";
 import { Context } from "@deepseek-ai/cordis";
 import { WebServer } from "@deepseek-ai/dsh-host-webserver";
-import { expect, it, vi } from "vitest";
+import type {
+  WebAdmission,
+  WebAuthRequest,
+} from "@deepseek-ai/dsh-host-webserver";
+import { assert, expect, test, vi } from "vitest";
 import * as plugin from "@ai-hero/sandcastle/dsh-dashboard";
 
-it("shares the authenticated dashboard with dsh and disposes only its proxy", async () => {
+const bytesOf = (value: unknown): Uint8Array => {
+  if (!(value instanceof Uint8Array)) {
+    throw new TypeError("expected the events stream to send a chunk");
+  }
+  return value;
+};
+
+const assetPathOf = (html: string): string => {
+  const assetPath = /src="(?<path>\.\/assets\/[^"]+)"/u.exec(html)?.groups
+    ?.path;
+  if (assetPath === undefined) {
+    throw new TypeError("missing the dashboard asset path");
+  }
+  return assetPath;
+};
+
+const authorizeWith =
+  (peer: { readonly signal?: AbortSignal | undefined }) =>
+  (request: WebAuthRequest): WebAdmission => {
+    const { headers } = request;
+    const authorization =
+      headers instanceof Headers
+        ? headers.get("authorization")
+        : headers.authorization;
+    if (authorization === "Bearer dsh-test") {
+      return { kind: "allow", peer };
+    }
+    return { kind: "deny", status: 401 };
+  };
+
+test("shares the authenticated dashboard with dsh and disposes only its proxy", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "kiln-dsh-"));
   const file = join(cwd, "token");
   const token = "dashboard-bridge-token-for-the-test";
@@ -19,16 +53,7 @@ it("shares the authenticated dashboard with dsh and disposes only its proxy", as
   try {
     await server;
     const peer = { signal: new AbortController().signal };
-    const authorization = ctx.on("webserver/authorize", (request) => {
-      const { headers } = request;
-      const token =
-        headers instanceof Headers
-          ? headers.get("authorization")
-          : headers.authorization;
-      return token === "Bearer dsh-test"
-        ? { kind: "allow", peer }
-        : { kind: "deny", status: 401 };
-    });
+    const authorization = ctx.on("webserver/authorize", authorizeWith(peer));
     const dashboard = await startDashboard({
       cwd,
       vcs: "git",
@@ -55,18 +80,19 @@ it("shares the authenticated dashboard with dsh and disposes only its proxy", as
       expect(page.url).toBe(`${kiln}/`);
       expect(page.status).toBe(200);
       const html = await page.text();
-      const assetPath = /src="(\.\/assets\/[^"]+)"/u.exec(html)?.[1];
+      const assetPath = assetPathOf(html);
       expect(assetPath).toBeDefined();
-      const asset = await fetch(new URL(assetPath!, page.url), options);
+      const asset = await fetch(new URL(assetPath, page.url), options);
       expect(asset.status).toBe(200);
       await asset.body?.cancel();
 
       dashboard.createStandaloneBridge("shared-run", "Shared run");
       const remoteState = await fetch(`${kiln}/api/state`, options);
       expect(remoteState.ok).toBe(true);
-      expect(await remoteState.json()).toEqual(
-        await (await fetch(new URL("/api/state", dashboard.url))).json(),
-      );
+      const remoteBody: unknown = await remoteState.json();
+      const ownerState = await fetch(new URL("/api/state", dashboard.url));
+      const ownerBody: unknown = await ownerState.json();
+      expect(remoteBody).toStrictEqual(ownerBody);
 
       const rejected = await fetch(`${kiln}/api/runs/shared-run/abort`, {
         method: "POST",
@@ -80,8 +106,11 @@ it("shares the authenticated dashboard with dsh and disposes only its proxy", as
 
       const events = await fetch(`${kiln}/api/events`, options);
       expect(events.headers.get("content-type")).toContain("text/event-stream");
-      const reader = events.body!.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toContain(
+      assert(events.body);
+      const reader = events.body.getReader();
+      const connected = await reader.read();
+      const connectedValue: unknown = connected.value;
+      expect(new TextDecoder().decode(bytesOf(connectedValue))).toContain(
         "connected",
       );
 
@@ -89,31 +118,35 @@ it("shares the authenticated dashboard with dsh and disposes only its proxy", as
         method: "POST",
         headers: { ...headers, origin },
       });
-      expect(await aborted.json()).toEqual({ ok: true });
+      await expect(aborted.json()).resolves.toStrictEqual({ ok: true });
       expect(
         dashboard.runs.get("shared-run")?.abortController.signal.aborted,
       ).toBe(true);
 
       await bridge.dispose();
-      await expect(reader.read()).rejects.toThrow();
+      await expect(reader.read()).rejects.toThrow("terminated");
       const afterUnload = await fetch(`${kiln}/api/state`, options);
       expect(afterUnload.status).toBe(404);
       await afterUnload.body?.cancel();
-      expect((await fetch(new URL("/api/state", dashboard.url))).ok).toBe(true);
+      const ownerAfterUnload = await fetch(
+        new URL("/api/state", dashboard.url),
+      );
+      expect(ownerAfterUnload.ok).toBe(true);
 
       const ownerEvents = await fetch(new URL("/api/events", dashboard.url));
-      const ownerReader = ownerEvents.body!.getReader();
+      assert(ownerEvents.body);
+      const ownerReader = ownerEvents.body.getReader();
       await ownerReader.read();
       const closed = ownerReader.read().then(
         (result) => result.done,
         () => true,
       );
       await dashboard.close();
-      expect(await closed).toBe(true);
+      await expect(closed).resolves.toBe(true);
     } finally {
       await bridge.dispose();
       await dashboard.close();
-      await authorization();
+      authorization();
     }
   } finally {
     await server.dispose();

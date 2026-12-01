@@ -1,6 +1,6 @@
 import { Args, Command, Options } from "@effect/cli";
 import { FileSystem } from "@effect/platform";
-import { Effect, Option } from "effect";
+import { Config, Data, Effect, Option } from "effect";
 import * as clack from "@clack/prompts";
 import { execFile, execSync } from "node:child_process";
 import { join, resolve } from "node:path";
@@ -52,7 +52,8 @@ import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
 import type { DockerError, PodmanError } from "./errors.js";
 import { VERSION } from "./version.js";
-import { startDashboard } from "./run.js";
+import { startDashboard } from "./startDashboard.js";
+import type { SandcastleDashboard } from "./dashboard/types.js";
 import { suspendSignalShutdown } from "./shutdownRegistry.js";
 import type { DoctorCheck } from "./doctor.js";
 import {
@@ -76,6 +77,12 @@ const resolveImageName = (
   cliFlag: Option.Option<string>,
   cwd: string,
 ): string => (cliFlag._tag === "Some" ? cliFlag.value : defaultImageName(cwd));
+
+/** Exits the process; the returned Effect never succeeds. */
+const exitCli = (code: number): Effect.Effect<never> =>
+  Effect.sync((): void => {
+    process.exit(code);
+  }).pipe(Effect.zipRight(Effect.never));
 
 // --- UID build-args ---
 
@@ -829,6 +836,13 @@ const someOrExisting = <T>(
 ): Option.Option<T> =>
   flag._tag === "Some" || value === undefined ? flag : Option.some(value);
 
+/** An existing config value, kept only when its registry still knows it. */
+const keepExisting = (
+  value: string | undefined,
+  isKnown: (candidate: string) => boolean,
+): string | undefined =>
+  value !== undefined && isKnown(value) ? value : undefined;
+
 /**
  * Re-running init on an existing config treats its values as the defaults, so
  * the update only fills gaps instead of asking (or requiring) every flag
@@ -841,25 +855,21 @@ const withExistingConfig = (
   if (existing === undefined) {
     return flags;
   }
-  const agent =
-    existing.agent !== undefined && getAgent(existing.agent) !== undefined
-      ? existing.agent
-      : undefined;
-  const sandbox =
-    existing.sandboxProvider !== undefined &&
-    getSandboxProvider(existing.sandboxProvider) !== undefined
-      ? existing.sandboxProvider
-      : undefined;
-  const tracker =
-    existing.issueTracker !== undefined &&
-    getIssueTracker(existing.issueTracker) !== undefined
-      ? existing.issueTracker
-      : undefined;
-  const template =
-    existing.template !== undefined &&
-    listTemplates().some((entry) => entry.name === existing.template)
-      ? existing.template
-      : undefined;
+  const agent = keepExisting(
+    existing.agent,
+    (name) => getAgent(name) !== undefined,
+  );
+  const sandbox = keepExisting(
+    existing.sandboxProvider,
+    (name) => getSandboxProvider(name) !== undefined,
+  );
+  const tracker = keepExisting(
+    existing.issueTracker,
+    (name) => getIssueTracker(name) !== undefined,
+  );
+  const template = keepExisting(existing.template, (name) =>
+    listTemplates().some((entry) => entry.name === name),
+  );
   const vcs: Vcs | undefined =
     existing.vcs === "git" || existing.vcs === "jj" ? existing.vcs : undefined;
   const reviewAgent: ReviewAgent | undefined =
@@ -1380,6 +1390,30 @@ const openOption = Options.boolean("open").pipe(
   Options.withDescription("Open the dashboard in your browser"),
 );
 
+/** The dashboard couldn't start: its bridge token is unreadable, or the server failed. */
+class DashboardStartError extends Data.TaggedError("DashboardStartError")<{
+  readonly message: string;
+}> {}
+
+/** Starts the dashboard, reading the bridge token file when one is configured. */
+const startDashboardFromCli = (params: {
+  readonly cwd: string;
+  readonly tokenFile: string | undefined;
+  readonly port: number | undefined;
+  readonly vcs: Vcs | undefined;
+}): Promise<SandcastleDashboard> =>
+  (params.tokenFile === undefined
+    ? Promise.resolve(undefined)
+    : readDashboardBridgeToken(params.tokenFile)
+  ).then((dshBridgeToken) =>
+    startDashboard({
+      cwd: params.cwd,
+      ...(dshBridgeToken === undefined ? {} : { dshBridgeToken }),
+      ...(params.port === undefined ? {} : { port: params.port }),
+      ...(params.vcs === undefined ? {} : { vcs: params.vcs }),
+    }),
+  );
+
 const dashboardCommand = Command.make(
   "dashboard",
   {
@@ -1391,32 +1425,30 @@ const dashboardCommand = Command.make(
     Effect.gen(function* () {
       const d = yield* Display;
       const cwd = process.cwd();
-      const dshBridgeTokenFile = process.env.KILN_DSH_TOKEN_FILE;
+      const tokenFile = Option.getOrUndefined(
+        yield* Config.option(Config.string("KILN_DSH_TOKEN_FILE")),
+      );
       const restoreSignalShutdown = suspendSignalShutdown();
       const dashboard = yield* Effect.tryPromise({
-        try: async () => {
-          const dshBridgeToken =
-            dshBridgeTokenFile === undefined
-              ? undefined
-              : await readDashboardBridgeToken(dshBridgeTokenFile);
-          return startDashboard({
+        try: () =>
+          startDashboardFromCli({
             cwd,
-            ...(dshBridgeToken ? { dshBridgeToken } : {}),
-            ...(port._tag === "Some" ? { port: port.value } : {}),
-            ...(vcs._tag === "Some" ? { vcs: vcs.value } : {}),
-          });
-        },
-        catch: (error) => error,
+            tokenFile,
+            port: Option.getOrUndefined(port),
+            vcs: Option.getOrUndefined(vcs),
+          }),
+        catch: (cause) =>
+          new DashboardStartError({
+            message: cause instanceof Error ? cause.message : String(cause),
+          }),
       }).pipe(
         Effect.catchAll((error) =>
           Effect.gen(function* () {
             yield* d.status(
-              `Could not start the dashboard: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
+              `Could not start the dashboard: ${error.message}`,
               "error",
             );
-            return yield* Effect.sync(() => process.exit(1));
+            return yield* exitCli(1);
           }),
         ),
       );
@@ -1425,7 +1457,7 @@ const dashboardCommand = Command.make(
         yield* openBrowser(dashboard.url);
       }
       yield* d.status("Press Ctrl+C to close the dashboard.", "info");
-      yield* Effect.never.pipe(
+      return yield* Effect.never.pipe(
         Effect.ensuring(
           Effect.gen(function* () {
             yield* Effect.tryPromise({
@@ -1469,7 +1501,7 @@ const doctorCommand = Command.make(
       const d = yield* Display;
       const cwd = resolve(Option.getOrElse(directory, () => process.cwd()));
       const config = yield* readScaffoldConfig(cwd).pipe(
-        Effect.catchAll(() => Effect.succeed(undefined)),
+        Effect.orElseSucceed(() => undefined),
       );
       const context = yield* resolveDoctorContext({
         cwd,
@@ -1482,8 +1514,11 @@ const doctorCommand = Command.make(
       });
 
       const print = (checks: readonly DoctorCheck[]) =>
-        Effect.forEach(checks, (check) =>
-          d.status(formatDoctorCheck(check), doctorSeverity(check.status)),
+        Effect.forEach(
+          checks,
+          (check) =>
+            d.status(formatDoctorCheck(check), doctorSeverity(check.status)),
+          { concurrency: 1 },
         );
 
       const hostFindings = yield* hostChecks(context);
@@ -1502,7 +1537,7 @@ const doctorCommand = Command.make(
         report.failures > 0 ? "error" : "success",
       );
       if (report.failures > 0) {
-        yield* Effect.sync(() => process.exit(1));
+        return yield* exitCli(1);
       }
     }),
 );

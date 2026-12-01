@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   formatReviewFeedback,
@@ -181,14 +182,11 @@ describe("prAgentReviewPaths", () => {
       attempt: 2,
     });
 
-    expect(paths.patchPath).toBe(
-      "/repo/.sandcastle/reviews/run-1/pr-agent-runner-2.patch",
-    );
-    expect(paths.reportPath).toBe(
-      "/repo/.sandcastle/reviews/run-1/pr-agent-runner-2/review.md",
-    );
-    expect(paths.jsonPath).toBe(
-      "/repo/.sandcastle/reviews/run-1/pr-agent-runner-2/review.json",
-    );
+    // The paths are host paths: `resolve` gives each platform its form.
+    const reviews = join(resolve("/repo"), ".sandcastle", "reviews", "run-1");
+    const attemptDir = join(reviews, "pr-agent-runner-2");
+    expect(paths.patchPath).toBe(join(reviews, "pr-agent-runner-2.patch"));
+    expect(paths.reportPath).toBe(join(attemptDir, "review.md"));
+    expect(paths.jsonPath).toBe(join(attemptDir, "review.json"));
   });
 });

@@ -43,7 +43,7 @@ export const pct = (n: number): string => `${floorOf(n).toFixed(2)}%`;
 
 /** What the floor check weighs. */
 export interface FloorInput {
-  /** Line coverage the e2e tests reach now, in percent. */
+  /** Line coverage the tests reach now, in percent. */
   readonly found: number;
   /** The floor in this checkout's baseline. */
   readonly floor: number;
@@ -59,7 +59,7 @@ export const floorProblems = ({
 }: FloorInput): string[] => [
   ...(found + FLOOR_TOLERANCE < floor - 1e-9
     ? [
-        `e2e line coverage fell to ${pct(found)}, more than ${FLOOR_TOLERANCE.toFixed(1)} points below the floor of ${pct(floor)}. Cover the new or changed code from tests/ (through the public API); never lower the floor.`,
+        `test line coverage fell to ${pct(found)}, more than ${FLOOR_TOLERANCE.toFixed(1)} points below the floor of ${pct(floor)}. Cover the new or changed code from tests/ (through the public API), or from the dashboard-ui tests when it is browser code; never lower the floor.`,
       ]
     : []),
   ...(baseFloor !== undefined && floor < baseFloor

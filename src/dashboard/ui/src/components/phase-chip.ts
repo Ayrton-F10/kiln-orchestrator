@@ -1,6 +1,28 @@
+import { mustQuery } from "../dom.js";
 import { PHASE_LABEL } from "../group-runs.js";
 import type { ChipStatus } from "../group-runs.js";
 import type { PhaseKind } from "../types.js";
+
+const PHASE_KINDS: ReadonlySet<string> = new Set(Object.keys(PHASE_LABEL));
+const isPhaseKind = (value: string): value is PhaseKind =>
+  PHASE_KINDS.has(value);
+
+const CHIP_STATUSES: ReadonlySet<string> = new Set([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "aborted",
+  "blocked",
+]);
+const isChipStatus = (value: string): value is ChipStatus =>
+  CHIP_STATUSES.has(value);
+
+const phaseOf = (raw: string | null): PhaseKind =>
+  raw !== null && isPhaseKind(raw) ? raw : "implementer";
+
+const statusOf = (raw: string | null): ChipStatus =>
+  raw !== null && isChipStatus(raw) ? raw : "queued";
 
 const GLYPHS: Record<PhaseKind, string> = {
   planner: "P",
@@ -70,6 +92,36 @@ const styles = `
   .active .name { font-weight: 600; }
 `;
 
+interface ChipFlags {
+  readonly compact: boolean;
+  readonly partial: boolean;
+  readonly active: boolean;
+}
+
+const chipClass = (status: ChipStatus, flags: ChipFlags): string =>
+  [
+    "chip",
+    status,
+    ...(flags.compact ? ["compact"] : []),
+    ...(flags.partial ? ["partial"] : []),
+    ...(flags.active ? ["active"] : []),
+  ].join(" ");
+
+const applyActive = (chip: HTMLButtonElement, active: boolean): void => {
+  chip.toggleAttribute("aria-current", active);
+  if (active) {
+    chip.setAttribute("aria-current", "true");
+  }
+};
+
+const applyDisabled = (chip: HTMLButtonElement, runId: string | null): void => {
+  if (runId === null || runId === "") {
+    chip.setAttribute("aria-disabled", "true");
+  } else {
+    chip.removeAttribute("aria-disabled");
+  }
+};
+
 export class PhaseChip extends HTMLElement {
   static observedAttributes = [
     "phase",
@@ -106,10 +158,9 @@ export class PhaseChip extends HTMLElement {
   }
 
   private render(): void {
-    const chip = this.root.querySelector<HTMLButtonElement>(".chip");
-    if (chip === null) return;
-    const phase = (this.getAttribute("phase") ?? "implementer") as PhaseKind;
-    const status = (this.getAttribute("status") ?? "queued") as ChipStatus;
+    const chip = mustQuery(this.root, ".chip", HTMLButtonElement);
+    const phase = phaseOf(this.getAttribute("phase"));
+    const status = statusOf(this.getAttribute("status"));
     const label = this.getAttribute("label") ?? PHASE_LABEL[phase] ?? phase;
     // A failed chip always keeps its name: shape alone cannot carry a failure.
     const compact = this.hasAttribute("compact") && status !== "failed";
@@ -117,31 +168,23 @@ export class PhaseChip extends HTMLElement {
     const active = this.hasAttribute("active");
     const runId = this.getAttribute("run-id");
 
-    chip.className = [
-      "chip",
-      status,
-      ...(compact ? ["compact"] : []),
-      ...(partial ? ["partial"] : []),
-      ...(active ? ["active"] : []),
-    ].join(" ");
+    chip.className = chipClass(status, { compact, partial, active });
     const description = `${label}, ${status}${partial ? ", partial coverage" : ""}`;
     chip.setAttribute("aria-label", description);
     chip.title = description;
-    chip.toggleAttribute("aria-current", active);
-    if (active) chip.setAttribute("aria-current", "true");
-    if (runId === null || runId === "") {
-      chip.setAttribute("aria-disabled", "true");
-    } else {
-      chip.removeAttribute("aria-disabled");
-    }
-    this.root.querySelector(".glyph")!.textContent = GLYPHS[phase] ?? "";
-    this.root.querySelector(".name")!.textContent = label;
+    applyActive(chip, active);
+    applyDisabled(chip, runId);
+    mustQuery(this.root, ".glyph", HTMLSpanElement).textContent =
+      GLYPHS[phase] ?? "";
+    mustQuery(this.root, ".name", HTMLSpanElement).textContent = label;
   }
 
   /** Select the run this chip represents, when it has one. */
   select(): void {
     const runId = this.getAttribute("run-id");
-    if (runId === null || runId === "") return;
+    if (runId === null || runId === "") {
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent("select-run", {
         bubbles: true,

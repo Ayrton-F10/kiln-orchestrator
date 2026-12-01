@@ -64,6 +64,15 @@ export const TOOLING_TESTS: readonly string[] = [
 ];
 
 /**
+ * The dashboard UI tests. They need jsdom and the Vite alias, so they stay
+ * under src/ instead of moving to tests/. Mirrors the `dashboard-ui` vitest
+ * project in vitest.config.ts.
+ */
+export const DASHBOARD_UI_TESTS: readonly string[] = [
+  "src/dashboard/ui/src/**/*.test.ts",
+];
+
+/**
  * Effect diagnostics that do not apply where they are reported. The language
  * service has no per-file config, so these live here. `"*"` exempts every
  * Effect diagnostic.
@@ -144,9 +153,9 @@ export const ALLOWED_DIRECTIVES: readonly Exemption[] = [
     why: "A native sandbox's private dirs must go when SIGINT/SIGTERM interrupts a run, and the shutdown registry's teardowns are synchronous (the process exits as soon as they return), so the removal is rmSync. One file-level node/no-sync disable, nothing else.",
   },
   {
-    files: ["src/dashboard/registry.ts"],
+    files: ["src/dashboard/registry.ts", "src/dashboard/registry-state.ts"],
     rules: ["oxlint-disable"],
-    why: "Dashboard state persistence is best-effort file IO around registry creation and publish/flush; the ratchet would otherwise flag every sync call.",
+    why: "Dashboard state and its persistence are best-effort file IO around registry creation and publish/flush; the ratchet would otherwise flag every sync call.",
   },
   {
     files: ["src/dashboard/jj.ts"],

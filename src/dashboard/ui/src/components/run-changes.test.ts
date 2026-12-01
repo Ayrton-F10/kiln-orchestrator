@@ -1,7 +1,7 @@
 import { afterEach, assert, expect, test, vi } from "vitest";
 import { mockRuns } from "../data-source.js";
 import { parseUnifiedDiff } from "../unified-diff.js";
-import { defineRunChanges, type RunChanges } from "./run-changes.js";
+import { defineRunChanges, RunChanges } from "./run-changes.js";
 
 defineRunChanges();
 
@@ -65,7 +65,7 @@ test("updates an expanded file and renders patch text without creating markup", 
       }),
     );
   vi.stubGlobal("fetch", fetchDiff);
-  const changes = document.createElement("run-changes") as RunChanges;
+  const changes = new RunChanges();
   document.body.append(changes);
   const root = changes.shadowRoot;
   changes.select(
@@ -123,7 +123,7 @@ test("ignores a patch response after selecting a different attempt", async () =>
       }),
     );
   vi.stubGlobal("fetch", fetchDiff);
-  const changes = document.createElement("run-changes") as RunChanges;
+  const changes = new RunChanges();
   document.body.append(changes);
   changes.select(
     { ...run, recordedDiff: { status: "ready", version: "1" } },
@@ -147,7 +147,7 @@ test("ignores a patch response after selecting a different attempt", async () =>
 
 test("distinguishes waiting, empty, oversized, and older runs", () => {
   const [run] = mockRuns();
-  const changes = document.createElement("run-changes") as RunChanges;
+  const changes = new RunChanges();
   const status = () =>
     changes.shadowRoot?.querySelector(".status")?.textContent;
   changes.select(run, "");

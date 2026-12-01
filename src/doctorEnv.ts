@@ -4,11 +4,13 @@
  * with an empty value takes its value from the host environment.
  */
 
+import { env } from "node:process";
+
 import type { DoctorCheck, RequiredCredential } from "./doctorReport.js";
 
 /** Whether the host environment has a non-empty value for a var. */
 const isSetInHostEnv = (name: string): boolean => {
-  const value = process.env[name];
+  const value = env[name];
   return value !== undefined && value !== "";
 };
 

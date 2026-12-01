@@ -647,6 +647,10 @@ const buildSandboxHandle = (
         streamEmitterLayer,
       );
 
+      // In merge-to-head mode the lifecycle records and merges back to the
+      // host's current branch, so no branch is forwarded.
+      const lifecycleBranch = isJj || mergeToHead ? undefined : branch;
+
       let result;
       try {
         result = await Effect.runPromise(
@@ -660,15 +664,7 @@ const buildSandboxHandle = (
               prompt: isJj
                 ? `${resolvedPrompt.text}\n\nSandcastle manages Jujutsu workspaces on the host. Edit files in this workspace; do not run git or jj commands.`
                 : resolvedPrompt.text,
-              branch: (() => {
-                if (isJj) {
-                  return undefined;
-                }
-                if (mergeToHead) {
-                  return undefined;
-                }
-                return branch;
-              })(),
+              branch: lifecycleBranch,
               provider,
               completionSignal: runOptions.completionSignal,
               idleTimeoutSeconds: runOptions.idleTimeoutSeconds,
@@ -1362,6 +1358,166 @@ const closeSandboxAndWorktree = (target: {
     return { preservedWorktreePath: undefined };
   });
 
+interface JjStartOptions {
+  readonly options: CreateSandboxOptions;
+  readonly hostRepoDir: string;
+  readonly workspacePath: string;
+}
+
+interface JjStartContext {
+  readonly provider: SandboxProvider;
+  readonly hostRepoDir: string;
+  readonly env: Record<string, string>;
+  readonly workspacePath: string;
+}
+
+/** Starts a jj workspace's provider sandbox, plus the metadata overlay it uses. */
+const startJjProvider = async (
+  start: JjStartContext,
+): Promise<{
+  readonly result: StartSandboxResult;
+  readonly overlayDir: string | undefined;
+}> => {
+  if (start.provider.tag === "bind-mount") {
+    const overlay = await Effect.runPromise(
+      metadataOverlays(start.workspacePath),
+    );
+    const result = await Effect.runPromise(
+      startSandbox({
+        provider: start.provider,
+        hostRepoDir: start.hostRepoDir,
+        env: start.env,
+        worktreeOrRepoPath: start.workspacePath,
+        gitMounts: overlay.mounts,
+        protectGit: false,
+        repoDir: SANDBOX_REPO_DIR,
+      }),
+    );
+    return { result, overlayDir: overlay.dir };
+  }
+  if (start.provider.tag === "isolated") {
+    const result = await Effect.runPromise(
+      startSandbox({
+        provider: start.provider,
+        hostRepoDir: start.hostRepoDir,
+        env: start.env,
+      }),
+    );
+    return { result, overlayDir: undefined };
+  }
+  const result = await Effect.runPromise(
+    startSandbox({
+      provider: start.provider,
+      hostRepoDir: start.hostRepoDir,
+      env: start.env,
+      worktreeOrRepoPath: start.workspacePath,
+    }),
+  );
+  return { result, overlayDir: undefined };
+};
+
+/** Closes a started jj provider and removes its metadata overlay, if any. */
+const closeJjProvider = async (
+  providerHandle: ProviderHandle | undefined,
+  overlayDir: string | undefined,
+): Promise<void> => {
+  if (providerHandle !== undefined) {
+    try {
+      await providerHandle.close();
+    } catch {
+      // ignore
+    }
+  }
+  if (overlayDir !== undefined) {
+    try {
+      await Effect.runPromise(removeMetadataOverlays(overlayDir));
+    } catch {
+      // ignore
+    }
+  }
+};
+
+/** Copies requested paths, runs the host worktree hooks, and resolves env. */
+const prepareJjWorkspace = async (
+  start: JjStartOptions,
+): Promise<Record<string, string>> => {
+  const { hostRepoDir, options, workspacePath } = start;
+  const copyPaths = options.copyToWorktree;
+  if (copyPaths !== undefined && copyPaths.length > 0) {
+    await Effect.runPromise(
+      copyToWorktree(
+        copyPaths,
+        hostRepoDir,
+        workspacePath,
+        options.timeouts?.copyToWorktreeMs,
+      ),
+    );
+  }
+
+  const onWorktreeReady = options.hooks?.host?.onWorktreeReady;
+  if (onWorktreeReady !== undefined && onWorktreeReady.length > 0) {
+    await Effect.runPromise(runHostHooks(onWorktreeReady, workspacePath));
+  }
+
+  const resolvedEnv = await Effect.runPromise(
+    resolveEnv(hostRepoDir).pipe(Effect.provide(NodeContext.layer)),
+  );
+  return mergeProviderEnv({
+    resolvedEnv,
+    agentProviderEnv: {},
+    sandboxProviderEnv: options.sandbox.env,
+  });
+};
+
+const startJjSandbox = async (
+  start: JjStartOptions,
+): Promise<{
+  readonly providerHandle: ProviderHandle | undefined;
+  readonly sandbox: SandboxService;
+  readonly sandboxRepoDir: string;
+  readonly overlayDir: string | undefined;
+}> => {
+  const { hostRepoDir, options, workspacePath } = start;
+  const mountsToClean: MountEntry[] = [];
+  let providerHandle: ProviderHandle | undefined;
+  let overlayDir: string | undefined;
+  try {
+    const env = await prepareJjWorkspace(start);
+    const { overlayDir: startedOverlay, result } = await startJjProvider({
+      provider: options.sandbox,
+      hostRepoDir,
+      env,
+      workspacePath,
+    });
+    const { handle, sandbox, worktreePath } = result;
+    overlayDir = startedOverlay;
+    providerHandle = handle;
+
+    // Run onSandboxReady hooks.
+    await Effect.runPromise(
+      runOnSandboxReadyHooks({
+        sandbox,
+        sandboxRepoDir: worktreePath,
+        worktreePath: workspacePath,
+        hooks: options.hooks,
+      }).pipe(
+        Effect.onError(() =>
+          tearDownStartedSandbox(providerHandle, mountsToClean),
+        ),
+      ),
+    );
+    return {
+      providerHandle,
+      sandbox,
+      sandboxRepoDir: worktreePath,
+      overlayDir,
+    };
+  } catch (error) {
+    await closeJjProvider(providerHandle, overlayDir);
+    throw error;
+  }
+};
+
 const createJjSandbox = async (
   options: CreateSandboxOptions,
 ): Promise<Sandbox> => {
@@ -1395,108 +1551,12 @@ const createJjSandbox = async (
       manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
     ));
 
-  const mountsToClean: MountEntry[] = [];
-  let providerHandle:
-    | BindMountSandboxHandle
-    | IsolatedSandboxHandle
-    | NoSandboxHandle
-    | undefined;
-  let sandbox: SandboxService;
-  let sandboxRepoDir = workspace.path;
-  let overlayDir: string | undefined;
-
-  try {
-    // Copy files into workspace if requested (bind-mount/no-sandbox only).
-    if (options.copyToWorktree && options.copyToWorktree.length > 0) {
-      await Effect.runPromise(
-        copyToWorktree(
-          options.copyToWorktree,
-          hostRepoDir,
-          workspace.path,
-          options.timeouts?.copyToWorktreeMs,
-        ),
-      );
-    }
-
-    // Host onWorktreeReady hooks.
-    const onWorktreeReady = options.hooks?.host?.onWorktreeReady;
-    if (onWorktreeReady !== undefined && onWorktreeReady.length > 0) {
-      await Effect.runPromise(runHostHooks(onWorktreeReady, workspace.path));
-    }
-
-    const resolvedEnv = await Effect.runPromise(
-      resolveEnv(hostRepoDir).pipe(Effect.provide(NodeContext.layer)),
-    );
-    const env = mergeProviderEnv({
-      resolvedEnv,
-      agentProviderEnv: {},
-      sandboxProviderEnv: options.sandbox.env,
+  const { providerHandle, sandbox, sandboxRepoDir, overlayDir } =
+    await startJjSandbox({
+      options,
+      hostRepoDir,
+      workspacePath: workspace.path,
     });
-
-    let startResult: StartSandboxResult;
-    if (options.sandbox.tag === "bind-mount") {
-      const overlay = await Effect.runPromise(metadataOverlays(workspace.path));
-      overlayDir = overlay.dir;
-      startResult = await Effect.runPromise(
-        startSandbox({
-          provider: options.sandbox,
-          hostRepoDir,
-          env,
-          worktreeOrRepoPath: workspace.path,
-          gitMounts: overlay.mounts,
-          protectGit: false,
-          repoDir: SANDBOX_REPO_DIR,
-        }),
-      );
-    } else {
-      startResult = await Effect.runPromise(
-        startSandbox({
-          provider: options.sandbox,
-          hostRepoDir,
-          env,
-          worktreeOrRepoPath: workspace.path,
-        }),
-      );
-    }
-    const {
-      handle: startedHandle,
-      sandbox: startedSandbox,
-      worktreePath: startedPath,
-    } = startResult;
-    providerHandle = startedHandle;
-    sandbox = startedSandbox;
-    sandboxRepoDir = startedPath;
-
-    // Run onSandboxReady hooks.
-    await Effect.runPromise(
-      runOnSandboxReadyHooks({
-        sandbox,
-        sandboxRepoDir,
-        worktreePath: workspace.path,
-        hooks: options.hooks,
-      }).pipe(
-        Effect.onError(() =>
-          tearDownStartedSandbox(providerHandle, mountsToClean),
-        ),
-      ),
-    );
-  } catch (error) {
-    if (providerHandle !== undefined) {
-      try {
-        await providerHandle.close();
-      } catch {
-        // ignore
-      }
-    }
-    if (overlayDir !== undefined) {
-      try {
-        await Effect.runPromise(removeMetadataOverlays(overlayDir));
-      } catch {
-        // ignore
-      }
-    }
-    throw error;
-  }
 
   const unregisterShutdown = registerShutdown(() => {
     process.stderr.write(`\nWorktree preserved at ${workspace.path}\n`);
@@ -1508,20 +1568,7 @@ const createJjSandbox = async (
       return { preservedWorktreePath: undefined };
     }
     closed = true;
-    if (providerHandle !== undefined) {
-      try {
-        await providerHandle.close();
-      } catch {
-        // ignore
-      }
-    }
-    if (overlayDir !== undefined) {
-      try {
-        await Effect.runPromise(removeMetadataOverlays(overlayDir));
-      } catch {
-        // ignore
-      }
-    }
+    await closeJjProvider(providerHandle, overlayDir);
     // Preserve the workspace on close (do not integrate/forget).
     return { preservedWorktreePath: workspace.path };
   };

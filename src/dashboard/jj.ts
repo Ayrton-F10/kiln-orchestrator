@@ -7,8 +7,8 @@ import type {
   JjChangeInfo,
   JjCommandRunnerOption,
 } from "../JjWorkspaceManager.js";
-import type { DashboardRegistry } from "./registry.js";
-import { now } from "./registry.js";
+import type { DashboardRegistry } from "./registry-types.js";
+import { now } from "./run-factory.js";
 import type { DashboardRun } from "./types.js";
 
 const parseGitLog = (output: string): JjChangeInfo[] =>

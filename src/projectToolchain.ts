@@ -14,7 +14,7 @@
 
 import { Effect, Option, Schema } from "effect";
 import { access, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 /** The language toolchains a project can use. */
 export type ProjectToolchain = "node" | "python" | "rust" | "go" | "java";
@@ -114,8 +114,8 @@ export const packageManagerFor = (args: {
  * The host dirs a tool's package cache lives in, for `platform`. A tool may
  * have more than one: yarn keeps a classic cache and a Berry cache.
  *
- * The paths are resolved against `home`, so a caller gets absolute host dirs
- * it can mount.
+ * The paths are resolved against `home` and use `platform`'s separators, so a
+ * Windows host asking for a Linux or macOS layout gets the paths it asked for.
  */
 export const packageCacheDirs = (
   tool: PackageCacheTool,
@@ -128,8 +128,9 @@ export const packageCacheDirs = (
 ): readonly string[] => {
   const { home, platform } = options;
   const mac = platform === "darwin";
+  const cachePath = platform === "win32" ? win32 : posix;
   const dirs = (relative: readonly string[]): string[] =>
-    relative.map((path) => join(home, path));
+    relative.map((relativePath) => cachePath.join(home, relativePath));
   switch (tool) {
     case "npm": {
       return dirs([".npm"]);

@@ -1,12 +1,31 @@
 // Build elements from the formatting we display and treat report text as data.
+const INLINE = /`(?<code>[^`\n]+)`|\*\*(?<strong>[^*\n]+)\*\*/gu;
+const HEADING = /^#{1,6}\s+(?<title>.+)$/u;
+const BULLET = /^\s*(?<marker>[-*+]|\d+\.)\s+(?<text>.+)$/u;
+
+type ListElement = HTMLUListElement | HTMLOListElement;
+type ListTag = "ol" | "ul";
+
+interface BlockState {
+  paragraph: string[];
+  list: ListElement | undefined;
+}
+
+interface RenderContext {
+  readonly output: HTMLElement;
+  readonly state: BlockState;
+}
+
 const appendInline = (element: HTMLElement, text: string): void => {
   let end = 0;
-  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/gu)) {
+  for (const match of text.matchAll(INLINE)) {
+    const code = match.groups?.["code"];
+    const strong = match.groups?.["strong"];
     element.append(text.slice(end, match.index));
     const emphasis = document.createElement(
-      match[1] === undefined ? "strong" : "code",
+      code === undefined ? "strong" : "code",
     );
-    emphasis.textContent = match[1] ?? match[2];
+    emphasis.textContent = code ?? strong ?? "";
     element.append(emphasis);
     end = match.index + match[0].length;
   }
@@ -25,55 +44,126 @@ export const reviewTextStyles = `
   .review-text pre code { padding: 0; }
 `;
 
+const flush = (output: HTMLElement, state: BlockState): void => {
+  if (state.paragraph.length === 0) {
+    return;
+  }
+  const paragraph = document.createElement("p");
+  appendInline(paragraph, state.paragraph.join("\n"));
+  output.append(paragraph);
+  state.paragraph = [];
+};
+
+const startList = (
+  output: HTMLElement,
+  state: BlockState,
+  tag: ListTag,
+): ListElement => {
+  const { list } = state;
+  if (list !== undefined && list.localName === tag) {
+    return list;
+  }
+  const created = document.createElement(tag);
+  state.list = created;
+  output.append(created);
+  return created;
+};
+
+const readCodeBlock = (
+  lines: readonly string[],
+  start: number,
+): { readonly pre: HTMLPreElement; readonly next: number } => {
+  const block: string[] = [];
+  let index = start;
+  while (index < lines.length && !lines[index].startsWith("```")) {
+    block.push(lines[index]);
+    index++;
+  }
+  const code = document.createElement("code");
+  code.textContent = block.join("\n");
+  const pre = document.createElement("pre");
+  pre.append(code);
+  return { pre, next: index };
+};
+
+const renderCodeBlock = (
+  context: RenderContext,
+  lines: readonly string[],
+  index: number,
+): number => {
+  flush(context.output, context.state);
+  const { pre, next } = readCodeBlock(lines, index + 1);
+  context.output.append(pre);
+  return next;
+};
+
+const renderHeading = (
+  context: RenderContext,
+  heading: RegExpExecArray,
+  index: number,
+): number => {
+  flush(context.output, context.state);
+  const title = document.createElement("h4");
+  appendInline(title, heading.groups?.["title"] ?? "");
+  context.output.append(title);
+  return index;
+};
+
+const renderBullet = (
+  context: RenderContext,
+  bullet: RegExpExecArray,
+  index: number,
+): number => {
+  flush(context.output, context.state);
+  const marker = bullet.groups?.["marker"] ?? "";
+  const text = bullet.groups?.["text"] ?? "";
+  const tag: ListTag = /\d/u.test(marker) ? "ol" : "ul";
+  const list = startList(context.output, context.state, tag);
+  const item = document.createElement("li");
+  appendInline(item, text);
+  list.append(item);
+  return index;
+};
+
+const renderLine = (
+  context: RenderContext,
+  lines: readonly string[],
+  index: number,
+): number => {
+  const line = lines[index];
+  const bullet = BULLET.exec(line);
+  if (bullet === null) {
+    context.state.list = undefined;
+  }
+  if (line.startsWith("```")) {
+    return renderCodeBlock(context, lines, index);
+  }
+  const heading = HEADING.exec(line);
+  if (heading !== null) {
+    return renderHeading(context, heading, index);
+  }
+  if (bullet !== null) {
+    return renderBullet(context, bullet, index);
+  }
+  if (line.trim() === "") {
+    flush(context.output, context.state);
+    return index;
+  }
+  context.state.paragraph.push(line);
+  return index;
+};
+
 export const renderReviewText = (text: string): HTMLElement => {
   const output = document.createElement("div");
   output.className = "review-text";
   const lines = text.replaceAll("\r\n", "\n").split("\n");
-  let paragraph: string[] = [];
-  let list: HTMLUListElement | HTMLOListElement | undefined;
-  const flush = (): void => {
-    if (paragraph.length === 0) return;
-    const p = document.createElement("p");
-    appendInline(p, paragraph.join("\n"));
-    output.append(p);
-    paragraph = [];
+  const context: RenderContext = {
+    output,
+    state: { paragraph: [], list: undefined },
   };
   for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const heading = /^#{1,6}\s+(.+)$/u.exec(line);
-    const bullet = /^\s*([-*+]|\d+\.)\s+(.+)$/u.exec(line);
-    if (bullet === null) list = undefined;
-    if (line.startsWith("```")) {
-      flush();
-      const code = document.createElement("code");
-      const block: string[] = [];
-      while (++index < lines.length && !lines[index].startsWith("```"))
-        block.push(lines[index]);
-      code.textContent = block.join("\n");
-      const pre = document.createElement("pre");
-      pre.append(code);
-      output.append(pre);
-    } else if (heading !== null) {
-      flush();
-      const title = document.createElement("h4");
-      appendInline(title, heading[1]);
-      output.append(title);
-    } else if (bullet !== null) {
-      flush();
-      const tag = /\d/u.test(bullet[1]) ? "ol" : "ul";
-      if (list?.localName !== tag) {
-        list = document.createElement(tag);
-        output.append(list);
-      }
-      const item = document.createElement("li");
-      appendInline(item, bullet[2]);
-      list.append(item);
-    } else if (line.trim() === "") {
-      flush();
-    } else {
-      paragraph.push(line);
-    }
+    index = renderLine(context, lines, index);
   }
-  flush();
+  flush(context.output, context.state);
   return output;
 };

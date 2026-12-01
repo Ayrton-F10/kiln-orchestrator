@@ -26,7 +26,9 @@ export class IssueLink extends HTMLElement {
 
   private render(): void {
     const anchor = this.root.querySelector("a");
-    if (anchor === null) return;
+    if (anchor === null) {
+      return;
+    }
     const href = this.getAttribute("href");
     const label = this.getAttribute("label") ?? href ?? "";
     anchor.textContent = label;

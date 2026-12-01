@@ -7,7 +7,8 @@ import {
   createIssueTracker,
   createMockIssueTracker,
   withCache,
-} from "./issue-tracker.js";
+} from "@ai-hero/sandcastle";
+import type { IssueTracker } from "@ai-hero/sandcastle";
 
 const tempRepo = async (): Promise<string> => {
   const dir = await mkdtemp(join(tmpdir(), "issue-tracker-"));
@@ -23,7 +24,7 @@ describe("issue tracker adapter", () => {
   });
 
   it("caches repeated fetches", async () => {
-    const fetchIssue = vi.fn(async () => ({
+    const fetchIssue = vi.fn<IssueTracker["fetchIssue"]>(async () => ({
       number: 1,
       title: "t",
       url: "u",
@@ -37,20 +38,20 @@ describe("issue tracker adapter", () => {
 
   it("parses a GitHub reference and fetches it", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           number: 7,
           title: "Bug",
           html_url: "https://github.com/o/r/issues/7",
           state: "open",
-        }),
+        },
         { status: 200 },
       ),
     );
     const issue = await createGitHubIssueTracker().fetchIssue("o/r#7");
     expect(issue.number).toBe(7);
     expect(issue.title).toBe("Bug");
-    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     fetchSpy.mockRestore();
   });
 
@@ -66,19 +67,20 @@ describe("issue tracker adapter", () => {
         "GH_TOKEN=declared-token\n",
       );
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             number: 9,
             title: "Linked",
             html_url: "https://github.com/o/r/issues/9",
             state: "open",
-          }),
+          },
           { status: 200 },
         ),
       );
-      const issue = await (await createIssueTracker(dir)).fetchIssue("o/r#9");
+      const tracker = await createIssueTracker(dir);
+      const issue = await tracker.fetchIssue("o/r#9");
       expect(issue.title).toBe("Linked");
-      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+      const init = fetchSpy.mock.calls[0]?.[1];
       expect(new Headers(init?.headers).get("authorization")).toBe(
         "Bearer declared-token",
       );
@@ -95,9 +97,10 @@ describe("issue tracker adapter", () => {
         join(dir, ".sandcastle", "config.json"),
         JSON.stringify({ issueTracker: "linear" }),
       );
-      await expect(
-        (await createIssueTracker(dir)).fetchIssue("ENG-123"),
-      ).rejects.toThrow();
+      const tracker = await createIssueTracker(dir);
+      await expect(tracker.fetchIssue("ENG-123")).rejects.toThrow(
+        "No issue tracker configured for metadata.",
+      );
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

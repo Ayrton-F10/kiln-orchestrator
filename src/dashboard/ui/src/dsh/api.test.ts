@@ -1,4 +1,5 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import type { DashboardState } from "../types.js";
 import { launch, runAction, watchState } from "./api.js";
 
 afterEach(() => {
@@ -6,13 +7,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("launches with project defaults and sends run actions to the selected project", async () => {
+test("launches with project defaults and sends run actions to the selected project", async () => {
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({ ok: true }));
   vi.stubGlobal("fetch", fetcher);
   await launch("/my workspace", "# Task", "Example");
   await runAction("/my workspace", "run:step/one", "abort");
   await runAction("/my workspace", "run:step/one", "rerun");
-  expect(fetcher.mock.calls).toEqual([
+  expect(fetcher.mock.calls).toStrictEqual([
     [
       "/kiln/api/orchestrate?cwd=%2Fmy+workspace",
       {
@@ -36,7 +37,7 @@ it("launches with project defaults and sends run actions to the selected project
   ]);
 });
 
-it("reloads run state when the event stream reconnects and closes it when leaving the panel", async () => {
+test("reloads run state when the event stream reconnects and closes it when leaving the panel", async () => {
   vi.useFakeTimers();
   const connections: EventStream[] = [];
   class EventStream extends EventTarget {
@@ -57,8 +58,8 @@ it("reloads run state when the event stream reconnects and closes it when leavin
   vi.stubGlobal("EventSource", EventStream);
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({ runs: [] }));
   vi.stubGlobal("fetch", fetcher);
-  const onState = vi.fn();
-  const onError = vi.fn();
+  const onState = vi.fn<(state: DashboardState) => void>();
+  const onError = vi.fn<(error: Error) => void>();
 
   const watcher = watchState("/project", onState, onError);
   expect(connections[0]?.url).toBe("/kiln/api/events?cwd=%2Fproject");
@@ -67,7 +68,7 @@ it("reloads run state when the event stream reconnects and closes it when leavin
 
   connections[0]?.close();
   connections[0]?.dispatchEvent(new Event("error"));
-  expect(onError).toHaveBeenCalledOnce();
+  expect(onError).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(2000);
   expect(connections).toHaveLength(2);
   connections[1]?.dispatchEvent(new Event("open"));

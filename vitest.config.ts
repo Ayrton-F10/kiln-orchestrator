@@ -3,6 +3,7 @@ import path from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 import pkg from "./package.json" with { type: "json" };
 import {
+  DASHBOARD_UI_TESTS,
   E2E_TESTS,
   LOCAL_TESTS,
   TOOLING_TESTS,
@@ -101,7 +102,7 @@ export default defineConfig({
           name: "dashboard-ui",
           environment: "jsdom",
           setupFiles: ["./src/dashboard/ui/vitest.setup.ts"],
-          include: ["src/dashboard/ui/src/**/*.test.ts"],
+          include: [...DASHBOARD_UI_TESTS],
         },
       },
     ],
