@@ -1,5 +1,5 @@
 // Running vitest with coverage, shared by scripts/coverage-gate.ts (the
-// deletion gate) and scripts/coverage-floor.ts (the e2e coverage floor).
+// deletion gate) and scripts/coverage-floor.ts (the coverage floor).
 //
 // End-to-end coverage merges the e2e tests' own vitest process with the CLI
 // subprocesses they spawn: any Node process running the built dist/ writes
@@ -160,6 +160,17 @@ export interface Suite {
 export const E2E_SUITE: Suite = {
   label: "e2e tests",
   args: ["--project", "e2e"],
+};
+
+/**
+ * The dashboard UI tests (the `dashboard-ui` project). They run browser code
+ * under jsdom, which the e2e suite cannot execute, so the coverage floor
+ * merges their lines with the e2e ones. They stay in src/ because they import
+ * the UI modules directly; see scripts/lint-ratchet-config.ts.
+ */
+export const UI_SUITE: Suite = {
+  label: "dashboard ui tests",
+  args: ["--project", "dashboard-ui"],
 };
 
 /**
