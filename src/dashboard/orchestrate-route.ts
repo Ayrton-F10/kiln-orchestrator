@@ -7,7 +7,11 @@ import {
   encodeDirectTask,
 } from "../orchestrate/scheduler.js";
 import { json, parseJson, readBody } from "./http.js";
-import { ensureInitialized, ensureWorkspace } from "./initialize.js";
+import {
+  ensureInitialized,
+  ensureOrchestrationState,
+  ensureWorkspace,
+} from "./initialize.js";
 import { checkReviewEngine } from "./review-agent.js";
 import type { RouteContext } from "./route-types.js";
 import { now } from "./run-factory.js";
@@ -109,6 +113,37 @@ const launchName = (
   return title ?? `orchestrate-${String(now().getTime())}`;
 };
 
+interface Rejection {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** Initialize the workspace, then validate its state and review engine. */
+const prepareLaunch = (input: {
+  readonly context: RouteContext;
+  readonly cwd: string;
+  readonly parsed: ParsedOrchestration;
+  readonly flags: OrchestrateFlags;
+}) =>
+  Effect.gen(function* () {
+    const { context, cwd, parsed, flags } = input;
+    // The launch's own choices seed the config when this workspace has never
+    // been initialized. Run this before opening the workspace so its VCS is
+    // detected from the repository init just created.
+    yield* ensureInitialized(cwd, initializationOptions(parsed.parsed));
+    yield* ensureWorkspace(context, cwd);
+    // Reject a launch whose workspace cannot start before answering 202.
+    const stateError = yield* ensureOrchestrationState(cwd, flags);
+    if (stateError !== undefined) {
+      return { status: 400, body: { error: stateError } } satisfies Rejection;
+    }
+    // Review preflight also runs when retrying a prior launch.
+    const reviewStatus = yield* checkReviewEngine(cwd, flags.reviewAgent);
+    return reviewStatus === undefined
+      ? undefined
+      : ({ status: 400, body: reviewStatus } satisfies Rejection);
+  });
+
 export const serveOrchestrate = (context: RouteContext, url: URL) =>
   Effect.gen(function* () {
     const body = yield* readBody(context.request).pipe(
@@ -131,15 +166,9 @@ export const serveOrchestrate = (context: RouteContext, url: URL) =>
       return;
     }
     const flags = buildFlags(parsed.parsed, parsed.direct);
-    // The launch's own choices seed the config when this workspace has never
-    // been initialized. Run this before opening the workspace so its VCS is
-    // detected from the repository init just created.
-    yield* ensureInitialized(cwd, initializationOptions(parsed.parsed));
-    yield* ensureWorkspace(context, cwd);
-    // Review preflight also runs when retrying a prior launch.
-    const reviewStatus = yield* checkReviewEngine(cwd, flags.reviewAgent);
-    if (reviewStatus !== undefined) {
-      json(context.response, 400, reviewStatus);
+    const rejection = yield* prepareLaunch({ context, cwd, parsed, flags });
+    if (rejection !== undefined) {
+      json(context.response, rejection.status, rejection.body);
       return;
     }
     const orchestrationId = crypto.randomUUID();

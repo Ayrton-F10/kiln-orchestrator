@@ -109,6 +109,9 @@ const submitFailureMessage = (
   if (status === 409) {
     return "An orchestration is already running in this workspace.";
   }
+  if (error.error !== undefined && error.error.trim() !== "") {
+    return error.error;
+  }
   return `Kiln could not start the orchestration (HTTP ${status}).`;
 };
 

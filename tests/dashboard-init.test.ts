@@ -824,15 +824,16 @@ printf '%s\n' '{"review":{"key_issues_to_review":[],"security_concerns":"No"}}' 
       writeFileSync(join(root, "dirty.txt"), "uncommitted source");
       const dashboard = await startDashboard({ cwd: root, vcs });
       try {
-        await expect(
-          postJson(new URL("/api/orchestrate", dashboard.url), {
+        const launch = await postJson(
+          new URL("/api/orchestrate", dashboard.url),
+          {
             prompt: "Leave the source change alone.",
             vcs,
-          }),
-        ).resolves.toMatchObject({ status: 202 });
-        await expect
-          .poll(() => [...dashboard.runs.values()][0]?.error)
-          .toMatch(/uncommitted changes/u);
+          },
+        );
+        expect(launch.status).toBe(400);
+        expect(launch.body).toContain("uncommitted changes");
+        expect(dashboard.runs.size).toBe(0);
         expect(dashboard.plans.size).toBe(0);
         expect(readFileSync(join(root, "dirty.txt"), "utf8")).toBe(
           "uncommitted source",
@@ -842,6 +843,32 @@ printf '%s\n' '{"review":{"key_issues_to_review":[],"security_concerns":"No"}}' 
       }
     },
   );
+
+  it("rejects an integration bookmark on a Git launch before it starts", async () => {
+    const root = orchestrationRepo("git");
+    dirs.push(root);
+    mkdirSync(join(root, ".sandcastle"));
+    writeFileSync(
+      join(root, ".sandcastle", "config.json"),
+      JSON.stringify({ reviewAgent: "builtin" }),
+    );
+    const dashboard = await startDashboard({ cwd: root, vcs: "git" });
+    try {
+      const launch = await postJson(
+        new URL("/api/orchestrate", dashboard.url),
+        {
+          prompt: "Retain the result.",
+          bookmark: "work/result",
+        },
+      );
+      expect(launch.status).toBe(400);
+      expect(launch.body).toContain("requires Jujutsu");
+      expect(dashboard.runs.size).toBe(0);
+      expect(dashboard.plans.size).toBe(0);
+    } finally {
+      await dashboard.close();
+    }
+  });
 
   it.skipIf(process.platform === "win32").each(retryVcs)(
     "resumes a persisted planner failure and then reruns only the failed reviewer with %s",

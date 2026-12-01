@@ -511,3 +511,40 @@ test("prefills name, issue and prompt from an issue row", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+test("surfaces the preflight reason when the launch is rejected", async () => {
+  defineOrchestrateForm();
+  const preflight =
+    "The Jujutsu working copy has uncommitted changes. Commit or stash your changes before orchestrating.";
+  const fetcher = orchestrateFetcher(
+    Promise.resolve(Response.json({ error: preflight }, { status: 400 })),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const element = new OrchestrateForm();
+    document.body.append(element);
+    element.prepare("/demo", "Demo");
+    const root = shadowRootOf(element);
+    await vi.waitFor(() => {
+      expect(
+        root.querySelector<HTMLInputElement>('[name="customModel"]')?.value,
+      ).toBe("custom/example");
+    });
+    const prompt = requireElement(root.querySelector("textarea"), "textarea");
+    prompt.value = "Write the task";
+    prompt.dispatchEvent(new Event("input"));
+    requireElement(
+      root.querySelector<HTMLButtonElement>('[type="submit"]'),
+      "submit",
+    ).click();
+
+    await vi.waitFor(() => {
+      expect(root.querySelector(".launch h3")?.textContent).toBe(
+        "Orchestration could not start",
+      );
+    });
+    expect(root.querySelector(".launch-status")?.textContent).toBe(preflight);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

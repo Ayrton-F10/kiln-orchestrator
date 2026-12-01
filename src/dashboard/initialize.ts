@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { initializeWorkspace } from "../InitService.js";
 import type { InitializeWorkspaceOptions } from "../InitService.js";
 import { JjError } from "../JjWorkspaceManager.js";
+import { validateOrchestrationState } from "../OrchestrateServicePrepare.js";
+import type { OrchestrateFlags } from "../orchestrate/index.js";
 import type { RouteContext } from "./route-types.js";
 
 /**
@@ -32,6 +34,22 @@ export const ensureInitialized = (
       ),
     );
   });
+
+/**
+ * The reason this launch cannot start, or undefined when its workspace is
+ * ready. Runs before the launch is accepted so a dirty working copy or an
+ * unusable config stays in the launch form.
+ */
+export const ensureOrchestrationState = (
+  cwd: string,
+  flags: OrchestrateFlags,
+): Effect.Effect<string | undefined, never, FileSystem.FileSystem> =>
+  validateOrchestrationState({ cwd, flags }).pipe(
+    Effect.match({
+      onFailure: (error) => error.message,
+      onSuccess: () => undefined,
+    }),
+  );
 
 /** Open a workspace through the normal factory so its VCS is detected. */
 export const ensureWorkspace = (
