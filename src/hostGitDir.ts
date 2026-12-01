@@ -33,9 +33,11 @@ const fsCall = <A>(
     });
   });
 
+// `realpath.native` expands Windows 8.3 short names; the JS `realpath` leaves
+// them short, which makes the repository and its worktree look unrelated.
 const realPath = (args: readonly string[], p: string) =>
   fsCall<string>(args, `cannot resolve ${p}`, (done) => {
-    realpath(p, done);
+    realpath.native(p, done);
   });
 
 const readText = (args: readonly string[], p: string) =>

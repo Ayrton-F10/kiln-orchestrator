@@ -7,7 +7,7 @@
 // repeat runs skip straight to the command.
 //
 // Not wired into vitest itself: the windows CI job runs `npx vitest` directly
-// and needs no build.
+// and builds only the dashboard UI assets it needs.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";

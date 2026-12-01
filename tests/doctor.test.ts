@@ -139,7 +139,11 @@ const HOST_ONLY = [
   "no-sandbox",
 ];
 
-describe("kiln doctor --help", () => {
+// Every case starts the CLI through tsx, and Windows CI instruments the
+// subprocess for coverage, so the default 5s is tight there.
+const CLI_TIMEOUT = 20_000;
+
+describe("kiln doctor --help", { timeout: CLI_TIMEOUT }, () => {
   it("documents its flags", async () => {
     const result = await doctor(["--help"], ROOT);
 
@@ -150,7 +154,7 @@ describe("kiln doctor --help", () => {
   });
 });
 
-describe("kiln doctor", () => {
+describe("kiln doctor", { timeout: CLI_TIMEOUT }, () => {
   it("checks the host without starting a sandbox", async () => {
     const dir = project({
       config: JSON.stringify({
