@@ -92,7 +92,7 @@
     "effect/globalConsole": 3,
     "eslint(max-lines-per-function)": 6,
     "eslint(max-lines)": 1,
-    "eslint(max-statements)": 2,
+    "eslint(max-statements)": 1,
     "eslint(no-empty-function)": 1,
     "eslint(no-shadow)": 1,
     "import(max-dependencies)": 1,
@@ -164,7 +164,7 @@
     "eslint(no-template-curly-in-string)": 2,
     "node(callback-return)": 27,
     "vitest(prefer-each)": 2,
-    "vitest(require-to-throw-message)": 5,
+    "vitest(require-to-throw-message)": 4,
     "vitest(valid-expect)": 1
   },
   "src/InitService.ts": {
@@ -390,12 +390,6 @@
     "eslint(no-await-in-loop)": 3,
     "node(no-sync)": 1,
     "unicorn(prefer-number-coercion)": 1
-  },
-  "src/templates/parallel-planner-with-review/main.mts": {
-    "eslint(prefer-destructuring)": 1
-  },
-  "src/templates/parallel-planner/main.mts": {
-    "eslint(prefer-destructuring)": 1
   },
   "src/templates/sequential-reviewer/main.mts": {
     "unicorn(explicit-length-check)": 1
