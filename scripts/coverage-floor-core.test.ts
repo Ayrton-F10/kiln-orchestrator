@@ -69,7 +69,7 @@ describe("floorProblems", () => {
     expect(
       floorProblems({ found: 34.55, floor: 34.66, baseFloor: undefined }),
     ).toStrictEqual([
-      "e2e line coverage fell to 34.55%, more than 0.1 points below the floor of 34.66%. Cover the new or changed code from tests/ (through the public API); never lower the floor.",
+      "test line coverage fell to 34.55%, more than 0.1 points below the floor of 34.66%. Cover the new or changed code from tests/ (through the public API), or from the dashboard-ui tests when it is browser code; never lower the floor.",
     ]);
   });
 

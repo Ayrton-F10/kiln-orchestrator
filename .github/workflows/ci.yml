@@ -55,9 +55,10 @@ jobs:
       # in the PR as a report diff, which CODEOWNERS routes to Matt.
       - run: npm run api:report -- --check
       - run: npm run lint
-      # `npm test`, split so the e2e tests run once: the floor runs them with
-      # coverage, fails on a failing test, and holds their line coverage to
-      # scripts/coverage-baseline.json (see scripts/coverage-floor.ts).
+      # `npm test`, split so the e2e tests run once: the floor runs the e2e
+      # and dashboard-ui tests with coverage, fails on a failing test, and
+      # holds their line coverage to scripts/coverage-baseline.json (see
+      # scripts/coverage-floor.ts).
       - run: npx vitest run --project tooling --project legacy
       - run: npm run coverage:floor
 
