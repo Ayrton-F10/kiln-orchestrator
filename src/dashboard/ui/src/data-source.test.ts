@@ -6,6 +6,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const firstCall = (
+  calls: readonly (readonly [RequestInfo | URL, RequestInit?])[],
+): readonly [RequestInfo | URL, RequestInit?] => {
+  const [call] = calls;
+  if (call === undefined) {
+    throw new Error("missing fetch call");
+  }
+  return call;
+};
+
 test("reads recovered run status when the dashboard event stream reconnects", async () => {
   const events = new EventTarget();
   vi.stubGlobal(
@@ -38,6 +48,39 @@ test("reads recovered run status when the dashboard event stream reconnects", as
     "/api/state?cwd=%2Fproject",
   );
   unsubscribe();
+});
+
+test("reads the issue list for the workspace", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      tracker: "github-issues",
+      issues: [
+        {
+          ref: "o/r#7",
+          title: "Bug",
+          url: "https://github.com/o/r/issues/7",
+          state: "open",
+          labels: ["bug"],
+        },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await new RealDataSource("/project").getIssues(
+    new AbortController().signal,
+  );
+  expect(result.issues).toStrictEqual([
+    {
+      ref: "o/r#7",
+      title: "Bug",
+      url: "https://github.com/o/r/issues/7",
+      state: "open",
+      labels: ["bug"],
+    },
+  ]);
+  const [url, init] = firstCall(fetcher.mock.calls);
+  expect(url).toBe("/api/issues?cwd=%2Fproject");
+  expect(init?.signal).toBeInstanceOf(AbortSignal);
 });
 
 test("reopens the prefixed event stream after Kiln returns a 503", async () => {

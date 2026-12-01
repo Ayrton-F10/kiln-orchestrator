@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { servePickFolder } from "./folder-picker.js";
+import { serveIssues } from "./issue-routes.js";
 import type { Route, RouteContext, RouteEffect } from "./route-types.js";
 import {
   serveAgents,
@@ -79,6 +80,11 @@ export const systemRoutes: readonly Route[] = [
         url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd;
       return serveConfig(context, cwd);
     },
+  },
+  {
+    method: "GET",
+    matches: (url) => path(url) === "/api/issues",
+    handle: (context, url) => serveIssues(context, registryCwd(context, url)),
   },
   {
     method: "GET",

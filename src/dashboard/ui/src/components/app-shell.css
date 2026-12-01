@@ -93,6 +93,13 @@
   color: var(--accent);
 }
 
+.sidebar nav .count {
+  margin-inline-start: auto;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .sidebar nav .new-run-btn:hover {
   background: var(--hover);
 }

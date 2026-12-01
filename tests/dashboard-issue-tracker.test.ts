@@ -30,7 +30,10 @@ describe("issue tracker adapter", () => {
       url: "u",
       state: "open" as const,
     }));
-    const cached = withCache({ fetchIssue });
+    const cached = withCache({
+      fetchIssue,
+      listIssues: async () => [],
+    });
     await cached.fetchIssue("a");
     await cached.fetchIssue("a");
     expect(fetchIssue).toHaveBeenCalledTimes(1);

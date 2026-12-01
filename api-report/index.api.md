@@ -112,6 +112,9 @@ export interface BindMountSandboxProviderConfig {
 // @public
 export type BranchStrategy = BindMountBranchStrategy | IsolatedBranchStrategy | NoSandboxBranchStrategy;
 
+// @public
+export const canonicalIssueRef: (ref: string) => string;
+
 // @public (undocumented)
 export const claudeCode: (model: string, options?: ClaudeCodeOptions) => AgentProvider & {
     readonly sessionStorage: AgentSessionStorage;
@@ -185,7 +188,9 @@ export interface CopilotOptions {
 export const createBindMountSandboxProvider: (config: BindMountSandboxProviderConfig) => BindMountSandboxProvider;
 
 // @public
-export const createGitHubIssueTracker: (token?: string) => IssueTracker;
+export const createGitHubIssueTracker: (token?: string, options?: {
+    readonly cwd?: string;
+}) => IssueTracker;
 
 // @public
 export const createIsolatedSandboxProvider: (config: IsolatedSandboxProviderConfig) => IsolatedSandboxProvider;
@@ -443,6 +448,7 @@ export interface Issue {
 // @public
 export interface IssueTracker {
     readonly fetchIssue: (ref: string) => Promise<Issue>;
+    readonly listIssues: () => Promise<readonly ListedIssue[]>;
 }
 
 // @public
@@ -487,6 +493,16 @@ export interface JjWorkspace {
     readonly baseRev: string;
     readonly name: string;
     readonly path: string;
+}
+
+// @public
+export interface ListedIssue {
+    readonly body?: string;
+    readonly labels: readonly string[];
+    readonly ref: string;
+    readonly state: "open" | "closed";
+    readonly title: string;
+    readonly url: string;
 }
 
 // @public

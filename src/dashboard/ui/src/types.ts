@@ -90,6 +90,23 @@ export interface Issue {
   readonly state: "open" | "closed";
 }
 
+/** One issue as the project's tracker lists it. */
+export interface ListedIssue {
+  readonly ref: string;
+  readonly title: string;
+  readonly body?: string;
+  readonly url: string;
+  readonly state: "open" | "closed";
+  readonly labels: readonly string[];
+}
+
+/** What `GET /api/issues` returns for one workspace. */
+export interface IssuesResult {
+  readonly tracker: string | null;
+  readonly issues: readonly ListedIssue[];
+  readonly error?: string;
+}
+
 export interface Change {
   readonly changeId: string;
   readonly commitId: string;

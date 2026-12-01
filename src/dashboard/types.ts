@@ -21,6 +21,22 @@ export interface Issue {
   readonly state: "open" | "closed";
 }
 
+/** One issue as the project's tracker lists it. */
+export interface ListedIssue {
+  /** Canonical reference the dashboard joins on, such as "owner/repo#123". */
+  readonly ref: string;
+  /** Issue title. */
+  readonly title: string;
+  /** Issue body, when the tracker returns one. */
+  readonly body?: string;
+  /** Canonical URL. */
+  readonly url: string;
+  /** Issue state. */
+  readonly state: "open" | "closed";
+  /** Label names carried by the issue. */
+  readonly labels: readonly string[];
+}
+
 /** The structural stage a run occupies inside an orchestration. */
 export type PhaseKind =
   | "planner"

@@ -1,8 +1,8 @@
 import type { FileSystem } from "@effect/platform";
 import { Cause, Effect, Exit } from "effect";
-import { basename } from "node:path";
 import type { SandcastleDashboard } from "./dashboard/types.js";
 import { Display } from "./Display.js";
+import { canonicalIssueRef } from "./issueRef.js";
 import type { DisplayService } from "./Display.js";
 import {
   openDashboard,
@@ -56,7 +56,8 @@ const orchestrationNameFor = (
   if (options.name !== undefined && options.name.trim() !== "") {
     return options.name;
   }
-  return directTask?.title ?? basename(options.taskFile).replace(/\.md$/u, "");
+  const fileName = options.taskFile.split(/[\\/]/u).at(-1) ?? "";
+  return directTask?.title ?? fileName.replace(/\.md$/u, "");
 };
 
 const resolveBaseRef = (
@@ -205,7 +206,10 @@ const phasesParams = (params: {
     state,
     attachedDashboard: options.dashboard !== undefined,
     retryRun: options.retryRun,
-    issueRef: options.flags.issue,
+    issueRef:
+      options.flags.issue === undefined
+        ? undefined
+        : canonicalIssueRef(options.flags.issue),
     waitForInterrupt: interrupts.waitForInterrupt,
   };
 };

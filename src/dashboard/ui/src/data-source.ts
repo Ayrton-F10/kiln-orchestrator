@@ -1,17 +1,20 @@
 import { dashboardApi } from "./dashboard-url.js";
-import { isRecord, readJson, stringField } from "./dom.js";
+import { isDashboardState, isIssuesResult } from "./data-source-guards.js";
+import { isOptionalString, isRecord, readJson, stringField } from "./dom.js";
 import type {
   ConnectionStatus,
   DashboardRun,
   DashboardState,
+  IssuesResult,
   OrchestrationHistory,
   OrchestrationHistoryEdit,
   StreamEvent,
 } from "./types.js";
 
-import { mockRuns } from "./data-source-mock.js";
+import { mockIssues, mockRuns } from "./data-source-mock.js";
 
-export { mockRuns } from "./data-source-mock.js";
+export { isListedIssue } from "./data-source-guards.js";
+export { mockIssues, mockRuns } from "./data-source-mock.js";
 
 export interface DataSourceHandlers {
   readonly onState: (state: DashboardState) => void;
@@ -30,6 +33,8 @@ export interface ProjectConfig {
 export interface DataSource {
   readonly getState: () => Promise<DashboardState>;
   readonly getProjectConfig: (signal: AbortSignal) => Promise<ProjectConfig>;
+  /** List this workspace's open issues, or why they cannot be listed. */
+  readonly getIssues: (signal: AbortSignal) => Promise<IssuesResult>;
   /** Subscribe to live updates. Returns an unsubscribe function. */
   readonly subscribe: (handlers: DataSourceHandlers) => () => void;
   readonly abort: (runId: string) => Promise<void>;
@@ -48,14 +53,8 @@ const CONFIG_KEYS = [
   "reviewAgent",
 ] as const;
 
-const isOptionalString = (value: unknown): value is string | undefined =>
-  value === undefined || typeof value === "string";
-
 const isProjectConfig = (value: unknown): value is ProjectConfig =>
   isRecord(value) && CONFIG_KEYS.every((key) => isOptionalString(value[key]));
-
-const isDashboardState = (value: unknown): value is DashboardState =>
-  isRecord(value) && Array.isArray(value.runs);
 
 const isOrchestrationHistory = (
   value: unknown,
@@ -131,6 +130,10 @@ export class MockDataSource implements DataSource {
     return {};
   }
 
+  async getIssues(): Promise<IssuesResult> {
+    return { tracker: "github-issues", issues: mockIssues() };
+  }
+
   async editHistory(): Promise<OrchestrationHistory> {
     throw new Error("Editing history requires a live dashboard.");
   }
@@ -187,6 +190,15 @@ export class RealDataSource implements DataSource {
       () => "Could not load project settings.",
     );
     return readJson(response, isProjectConfig);
+  }
+
+  async getIssues(signal: AbortSignal): Promise<IssuesResult> {
+    const response = await this.request(
+      "/api/issues",
+      { signal },
+      () => "Could not load the project's issues.",
+    );
+    return readJson(response, isIssuesResult);
   }
 
   subscribe(handlers: DataSourceHandlers): () => void {

@@ -63,6 +63,8 @@ Flags win over settings written by [init](./glossary.md#init) to the [config dir
 
 `kiln dashboard` serves the same runs in a browser. The **New run** button beside **Runs** opens a form that posts to `/api/orchestrate`; pick the review engine there (PR-Agent by default, or the built-in reviewer) then select **Run orchestration** to see the submitted parameters and launch status. Watch the phase chips update live in **Runs**. PR-Agent must be installed and its model reachable — `kiln` runs `pr-agent doctor` and surfaces the result before starting.
 
+The **Issues** view beside **Runs** lists the open issues from a GitHub Issues project, read through your host's authenticated `gh` CLI. Filter by one label at a time, search by number, title or label, and select **Refresh** to refetch. Each row links to the issue and shows a Running, Completed or Failed chip when an orchestration already references it; selecting the chip opens that orchestration. **Orchestrate** on a row opens **New orchestration** with the issue's reference, a name derived from its title, and its title, URL and body as the prompt — nothing starts until you select **Run orchestration**. Other issue trackers show a short explanation instead of a list; for GitHub, run `gh auth login` if Kiln says it can't read the issues.
+
 Select **Project settings** in the sidebar to view its folder path and saved launch defaults. **Back to runs** restores your previous view.
 
 Set `projectCode` in `.sandcastle/config.json` to prefix display IDs for orchestrations and standalone runs, such as `AR-42`. Use up to eight letters or numbers, starting with a letter. Kiln uses `RUN` by default and keeps display IDs already issued when the prefix changes.

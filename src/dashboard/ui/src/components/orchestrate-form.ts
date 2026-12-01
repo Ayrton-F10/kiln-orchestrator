@@ -1,5 +1,7 @@
 import { reviewCheckFailure } from "../../../../orchestrate/review-check.js";
 import { mustQuery } from "../dom.js";
+import type { ListedIssue } from "../types.js";
+import { issuePrompt, issueSlug } from "./issue-prefill.js";
 import { launchPayload, showLaunchParameters } from "./launch-summary.js";
 import {
   fetchReviewAgent,
@@ -59,18 +61,12 @@ export class OrchestrateForm extends HTMLElement {
     this.render();
   }
 
-  prepare(cwd: string, workspace: string): void {
+  prepare(cwd: string, workspace: string, issue?: ListedIssue): void {
     if (this.submitting) {
       return;
     }
     this.showForm();
-    if (cwd !== this.cwd) {
-      this.root.querySelector(".fields")?.replaceChildren();
-      this.selectedAgent = "";
-      this.selectedModel = "";
-      this.modelIsCustom = false;
-      this.selectedReviewAgent = "pr-agent";
-    }
+    this.resetSelectionsOnWorkspaceChange(cwd);
     this.cwd = cwd;
     this.workspace = workspace;
     this.workspaceLoad?.abort();
@@ -79,9 +75,33 @@ export class OrchestrateForm extends HTMLElement {
     this.reviewAgentAvailable = undefined;
     this.reviewAgentDetail = "";
     this.render();
+    if (issue !== undefined) {
+      this.applyIssue(issue);
+    }
     const query = cwd === "" ? "" : `?cwd=${encodeURIComponent(cwd)}`;
     void this.loadSelections(query, controller.signal);
     void this.checkReviewAgent(query, controller.signal);
+  }
+
+  private resetSelectionsOnWorkspaceChange(cwd: string): void {
+    if (cwd === this.cwd) {
+      return;
+    }
+    this.root.querySelector(".fields")?.replaceChildren();
+    this.selectedAgent = "";
+    this.selectedModel = "";
+    this.modelIsCustom = false;
+    this.selectedReviewAgent = "pr-agent";
+  }
+
+  private applyIssue(issue: ListedIssue): void {
+    mustQuery(this.root, 'input[name="name"]', HTMLInputElement).value =
+      issueSlug(issue);
+    mustQuery(this.root, 'input[name="issue"]', HTMLInputElement).value =
+      issue.ref;
+    mustQuery(this.root, 'textarea[name="prompt"]', HTMLTextAreaElement).value =
+      issuePrompt(issue);
+    this.syncSubmit();
   }
 
   private async loadSelections(

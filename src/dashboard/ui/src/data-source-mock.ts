@@ -1,4 +1,4 @@
-import type { DashboardRun, StreamEvent } from "./types.js";
+import type { DashboardRun, ListedIssue, StreamEvent } from "./types.js";
 
 const event = (
   type: string,
@@ -92,4 +92,31 @@ export const mockRuns = (): DashboardRun[] => [
   addTests(),
   refactorAuth(),
   updateDocs(),
+];
+
+/** Fixtures shaped exactly like the backend's `GET /api/issues` entries. */
+export const mockIssues = (): ListedIssue[] => [
+  {
+    ref: "owner/repo#101",
+    title: "Fix login redirect",
+    body: "The login form sends users to the wrong page.",
+    url: "https://github.com/owner/repo/issues/101",
+    state: "open",
+    labels: ["bug", "ready-for-agent"],
+  },
+  {
+    ref: "owner/repo#102",
+    title: "Add integration tests",
+    body: "Cover the login flow end to end.",
+    url: "https://github.com/owner/repo/issues/102",
+    state: "open",
+    labels: ["tests"],
+  },
+  {
+    ref: "owner/repo#103",
+    title: "Improve dashboard empty states",
+    url: "https://github.com/owner/repo/issues/103",
+    state: "open",
+    labels: ["enhancement", "ready-for-agent"],
+  },
 ];
