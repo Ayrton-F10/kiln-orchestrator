@@ -1,7 +1,7 @@
 import { describe, expect, it, test, vi } from "vitest";
 import type { OrchestrationGroupModel } from "../group-runs.js";
 import { groupRuns } from "../group-runs.js";
-import type { DashboardRun, OrchestrationPlan } from "../types.js";
+import type { DashboardRun, ListedIssue, OrchestrationPlan } from "../types.js";
 import { defineOrchestrateForm, OrchestrateForm } from "./orchestrate-form.js";
 import {
   defineOrchestrationCard,
@@ -467,6 +467,46 @@ test("shows the exact launch values while waiting and restores the form after fa
     expect(root.querySelector<HTMLInputElement>('[name="issue"]')?.value).toBe(
       "o/r#7",
     );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("prefills name, issue and prompt from an issue row", async () => {
+  defineOrchestrateForm();
+  const pending = new Promise<Response>(() => {});
+  const fetcher = orchestrateFetcher(pending);
+  vi.stubGlobal("fetch", fetcher);
+  const issue: ListedIssue = {
+    ref: "owner/repo#42",
+    title: "Fix login redirect",
+    body: "The form sends users to the wrong page.",
+    url: "https://github.com/owner/repo/issues/42",
+    state: "open",
+    labels: ["bug"],
+  };
+  try {
+    const element = new OrchestrateForm();
+    document.body.append(element);
+    element.prepare("/demo", "Demo", issue);
+    const root = shadowRootOf(element);
+    await vi.waitFor(() => {
+      expect(
+        root.querySelector<HTMLInputElement>('[name="customModel"]')?.value,
+      ).toBe("custom/example");
+    });
+    expect(root.querySelector<HTMLInputElement>('[name="name"]')?.value).toBe(
+      "fix-login-redirect",
+    );
+    expect(root.querySelector<HTMLInputElement>('[name="issue"]')?.value).toBe(
+      "owner/repo#42",
+    );
+    expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+      "# Fix login redirect\n\nhttps://github.com/owner/repo/issues/42\n\nThe form sends users to the wrong page.",
+    );
+    expect(
+      root.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled,
+    ).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }

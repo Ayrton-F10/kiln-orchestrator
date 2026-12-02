@@ -16,12 +16,17 @@ import {
 } from "effect";
 import { readScaffoldConfig } from "../InitService.js";
 import { resolveEnv } from "../EnvResolver.js";
-import type { Issue } from "./types.js";
+import { parseIssueRef } from "../issueRef.js";
+import type { ParsedIssueRef } from "../issueRef.js";
+import { listGitHubIssues } from "./githubIssues.js";
+import type { Issue, ListedIssue } from "./types.js";
 
 /** Pluggable issue tracker adapter contract. */
 export interface IssueTracker {
   /** Fetch issue metadata for a reference like "owner/repo#123" or a URL. */
   readonly fetchIssue: (ref: string) => Promise<Issue>;
+  /** List the tracker's open issues, or reject with a message that says why. */
+  readonly listIssues: () => Promise<readonly ListedIssue[]>;
 }
 
 interface CacheEntry {
@@ -41,7 +46,7 @@ class IssueTrackerError extends Data.TaggedError("IssueTrackerError")<{
 
 const now = (): number => DateTime.toDate(DateTime.unsafeNow()).getTime();
 
-/** In-memory TTL cache wrapping an underlying tracker. */
+/** In-memory TTL cache wrapping an underlying tracker's single-issue fetches. */
 export const withCache = (tracker: IssueTracker): IssueTracker => {
   const cache = new Map<string, CacheEntry>();
   return {
@@ -56,8 +61,20 @@ export const withCache = (tracker: IssueTracker): IssueTracker => {
         return issue;
       });
     },
+    // A list is what Refresh refetches, so caching it would make Refresh lie.
+    listIssues: () => tracker.listIssues(),
   };
 };
+
+const mockListedIssue = (number: number): ListedIssue => ({
+  ref: `owner/repo#${String(number)}`,
+  title: `Mock issue ${String(number)}`,
+  body: `Mock body for issue ${String(number)}`,
+  url: `https://example.com/issues/${String(number)}`,
+  state: "open",
+  labels: number === 1 ? ["mock", "ready"] : ["mock"],
+  updatedAt: "2026-12-01T00:00:00.000Z",
+});
 
 /** Mock tracker returning fixture issues for any reference. */
 export const createMockIssueTracker = (): IssueTracker => ({
@@ -73,39 +90,8 @@ export const createMockIssueTracker = (): IssueTracker => ({
       state: "open",
     });
   },
+  listIssues: () => Promise.resolve([mockListedIssue(1), mockListedIssue(2)]),
 });
-
-interface IssueRef {
-  readonly owner: string;
-  readonly repo: string;
-  readonly number: number;
-}
-
-/** Parse "owner/repo#123" or a GitHub URL into components. */
-const parseRef = (ref: string): IssueRef | null => {
-  const hashMatch = /^(?<owner>[^/]+)\/(?<repo>[^#]+)#(?<number>\d+)$/u.exec(
-    ref,
-  );
-  if (hashMatch?.groups !== undefined) {
-    return {
-      owner: hashMatch.groups.owner ?? "",
-      repo: hashMatch.groups.repo ?? "",
-      number: Number(hashMatch.groups.number ?? 0),
-    };
-  }
-  const urlMatch =
-    /github\.com\/(?<owner>[^/]+)\/(?<repo>[^/]+)\/issues\/(?<number>\d+)/u.exec(
-      ref,
-    );
-  if (urlMatch?.groups !== undefined) {
-    return {
-      owner: urlMatch.groups.owner ?? "",
-      repo: urlMatch.groups.repo ?? "",
-      number: Number(urlMatch.groups.number ?? 0),
-    };
-  }
-  return null;
-};
 
 const gitHubIssueSchema = Schema.Struct({
   number: Schema.Number,
@@ -115,7 +101,10 @@ const gitHubIssueSchema = Schema.Struct({
   state: Schema.String,
 });
 
-const fetchGitHubIssue = (parsed: IssueRef, headers: Record<string, string>) =>
+const fetchGitHubIssue = (
+  parsed: ParsedIssueRef,
+  headers: Record<string, string>,
+) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const request = HttpClientRequest.get(
@@ -140,10 +129,13 @@ const fetchGitHubIssue = (parsed: IssueRef, headers: Record<string, string>) =>
     return issue;
   });
 
-/** GitHub tracker using fetch + optional token from env. */
-export const createGitHubIssueTracker = (token?: string): IssueTracker => ({
+/** GitHub tracker using fetch for one issue and the host `gh` CLI for lists. */
+export const createGitHubIssueTracker = (
+  token?: string,
+  options?: { readonly cwd?: string },
+): IssueTracker => ({
   fetchIssue: (ref) => {
-    const parsed = parseRef(ref);
+    const parsed = parseIssueRef(ref);
     if (parsed === null) {
       return Promise.reject(new Error(`Invalid issue reference: ${ref}`));
     }
@@ -156,6 +148,14 @@ export const createGitHubIssueTracker = (token?: string): IssueTracker => ({
     }
     return runtime.runPromise(fetchGitHubIssue(parsed, headers));
   },
+  listIssues: () =>
+    runtime.runPromise(
+      listGitHubIssues(options?.cwd ?? process.cwd()).pipe(
+        Effect.mapError(
+          (error) => new IssueTrackerError({ message: error.message }),
+        ),
+      ),
+    ),
 });
 
 /** The configured tracker, mapped to the runtime adapter that can read it. */
@@ -169,9 +169,15 @@ const firstToken = (
 ): string | undefined =>
   values.find((value) => value !== undefined && value !== "");
 
-const noIssueTracker = (): IssueTracker => ({
+const listUnavailable = (name: string | undefined): string =>
+  name === undefined
+    ? "This project has no issue tracker. Set `issueTracker` in `.sandcastle/config.json`."
+    : `The ${name} issue tracker has no list adapter yet. Kiln can list GitHub Issues.`;
+
+const noIssueTracker = (name: string | undefined): IssueTracker => ({
   fetchIssue: () =>
     Promise.reject(new Error("No issue tracker configured for metadata.")),
+  listIssues: () => Promise.reject(new Error(listUnavailable(name))),
 });
 
 const selectTracker = (repoDir: string) =>
@@ -181,7 +187,7 @@ const selectTracker = (repoDir: string) =>
     );
     const env = yield* resolveEnv(repoDir);
     if (trackerKind(config?.issueTracker) !== "github") {
-      return noIssueTracker();
+      return noIssueTracker(config?.issueTracker);
     }
     const hostGhToken = yield* Config.option(Config.string("GH_TOKEN"));
     const hostGithubToken = yield* Config.option(Config.string("GITHUB_TOKEN"));
@@ -191,7 +197,7 @@ const selectTracker = (repoDir: string) =>
       Option.getOrUndefined(hostGhToken),
       Option.getOrUndefined(hostGithubToken),
     );
-    return withCache(createGitHubIssueTracker(token));
+    return withCache(createGitHubIssueTracker(token, { cwd: repoDir }));
   });
 
 /**
@@ -201,3 +207,46 @@ const selectTracker = (repoDir: string) =>
  */
 export const createIssueTracker = (repoDir: string): Promise<IssueTracker> =>
   runtime.runPromise(selectTracker(repoDir));
+
+/** What `GET /api/issues` reports for one workspace. */
+export interface ProjectIssues {
+  /** The configured tracker name, or null when the project has none. */
+  readonly tracker: string | null;
+  /** The tracker's open issues, empty when it cannot list them. */
+  readonly issues: readonly ListedIssue[];
+  /** Why the list is empty, when it could not be read. */
+  readonly error?: string;
+}
+
+const trackerName = (repoDir: string): Promise<string | null> =>
+  runtime.runPromise(
+    readScaffoldConfig(repoDir).pipe(
+      Effect.orElseSucceed(() => undefined),
+      Effect.map((config) => config?.issueTracker ?? null),
+    ),
+  );
+
+const listErrorMessage = (error: unknown): string =>
+  error instanceof Error
+    ? error.message
+    : "Could not list the project's issues.";
+
+/**
+ * List a workspace's issues, explaining rather than throwing when it cannot.
+ * The route always answers 200 so the dashboard can show the explanation.
+ */
+const listWithTracker = (
+  repoDir: string,
+  tracker: string | null,
+): Promise<ProjectIssues> =>
+  createIssueTracker(repoDir)
+    .then((adapter) => adapter.listIssues())
+    .then((issues) => ({ tracker, issues }))
+    .catch((error: unknown) => ({
+      tracker,
+      issues: [],
+      error: listErrorMessage(error),
+    }));
+
+export const listProjectIssues = (repoDir: string): Promise<ProjectIssues> =>
+  trackerName(repoDir).then((tracker) => listWithTracker(repoDir, tracker));

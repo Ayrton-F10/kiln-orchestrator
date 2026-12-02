@@ -1,5 +1,9 @@
 import { ShellElement } from "./app-shell-base.js";
+import { renderShellBanners } from "./app-shell-banners.js";
+import { defaultSelection } from "./app-shell-selection.js";
 import {
+  focusListReturn,
+  issuesLoadedDetail,
   loadDashboardState,
   renderShell,
   renderShellHeader,
@@ -7,87 +11,17 @@ import {
 } from "./app-shell-view.js";
 import { createDataSource } from "../data-source.js";
 import type { DataSource } from "../data-source.js";
+import type { IssueList } from "./issue-list.js";
+import type { OrchestrateForm } from "./orchestrate-form.js";
 import type {
   AppState,
   DashboardState,
-  OrchestrationHistory,
+  ListedIssue,
   OrchestrationHistoryEdit,
 } from "../types.js";
 import { defineThemeToggle } from "./theme-toggle.js";
 import type { Workspace } from "./workspace-tabs.js";
 
-type DashboardRun = AppState["runs"][number];
-interface DefaultSelection {
-  readonly orchestrationId: string | null;
-  readonly runId: string | null;
-}
-const overviewExists = (
-  state: AppState,
-  orchestrationId: string | null,
-): boolean =>
-  orchestrationId !== null &&
-  (state.plans.some((plan) => plan.orchestrationId === orchestrationId) ||
-    state.runs.some((run) => run.meta?.orchestrationId === orchestrationId));
-const archivedIds = (
-  history: readonly OrchestrationHistory[],
-): ReadonlySet<string> =>
-  new Set(
-    history
-      .filter((entry) => entry.archived)
-      .map((entry) => entry.orchestrationId),
-  );
-const latestRun = (
-  runs: readonly DashboardRun[],
-  archived: ReadonlySet<string>,
-  archiveView: boolean,
-): DashboardRun | null =>
-  runs.reduce<DashboardRun | null>((current, run) => {
-    if (archived.has(run.meta?.orchestrationId ?? "") !== archiveView) {
-      return current;
-    }
-    if (current !== null && run.startedAt <= current.startedAt) {
-      return current;
-    }
-    return run;
-  }, null);
-const latestPlanId = (
-  plans: AppState["plans"],
-  archived: ReadonlySet<string>,
-  archiveView: boolean,
-): string | null => {
-  for (let index = plans.length - 1; index >= 0; index -= 1) {
-    const plan = plans[index];
-    if (
-      plan !== undefined &&
-      archived.has(plan.orchestrationId) === archiveView
-    ) {
-      return plan.orchestrationId;
-    }
-  }
-  return null;
-};
-/** The selection to fall back to when the current one no longer exists. */
-const defaultSelection = (
-  state: AppState,
-  selectedOrchestrationId: string | null,
-  archiveView: boolean,
-): DefaultSelection | undefined => {
-  if (
-    overviewExists(state, selectedOrchestrationId) ||
-    state.runs.some((run) => run.runId === state.selectedRunId)
-  ) {
-    return undefined;
-  }
-  const archived = archivedIds(state.orchestrationHistory);
-  const latest = latestRun(state.runs, archived, archiveView);
-  const orchestrationId =
-    latest?.meta?.orchestrationId ??
-    (latest === null ? latestPlanId(state.plans, archived, archiveView) : null);
-  return {
-    orchestrationId,
-    runId: orchestrationId === null ? (latest?.runId ?? null) : null,
-  };
-};
 const readTheme = (): AppState["theme"] => {
   let stored: string | null = null;
   try {
@@ -171,6 +105,7 @@ export class AppShell extends ShellElement {
   protected switchWorkspace(cwd: string): void {
     this.closeProjectSettings();
     this.unsubscribe?.();
+    this.resetIssues();
     this.activeWorkspace = cwd;
     this.showingDetail = false;
     this.scroller.scrollTop = 0;
@@ -196,6 +131,74 @@ export class AppShell extends ShellElement {
       },
     });
     this.loadState();
+    this.reloadIssues();
+  }
+  private reloadIssues(): void {
+    if (this.issuesView) {
+      this.openIssues();
+    }
+  }
+  private resetIssues(): void {
+    this.root.querySelector<IssueList>("issue-list")?.reset();
+    const badge = this.root.querySelector<HTMLElement>("#issues-count");
+    if (badge !== null) {
+      badge.hidden = true;
+      badge.textContent = "";
+    }
+  }
+  protected openIssues(): void {
+    this.root
+      .querySelector<IssueList>("issue-list")
+      ?.open(this.source, this.state.plans, this.state.runs);
+  }
+  protected backToRuns(): void {
+    this.showingDetail = false;
+    this.render();
+    this.scroller.scrollTop = this.listScroll;
+    focusListReturn(this.root, this.opener);
+  }
+  protected openIssuesView(): void {
+    this.showingDetail = false;
+    this.issuesView = true;
+    this.closeProjectSettings();
+    this.scroller.scrollTop = 0;
+    this.openIssues();
+    this.render();
+  }
+  protected openOrchestrateForm(
+    modal: HTMLDialogElement | null,
+    issue?: ListedIssue,
+  ): void {
+    this.root
+      .querySelector<OrchestrateForm>("orchestrate-form")
+      ?.prepare(this.activeWorkspace, this.tabs.workspace?.label ?? "", issue);
+    modal?.showModal();
+  }
+  protected showSuccess(
+    message: string,
+    modal: HTMLDialogElement | null,
+  ): void {
+    if (modal?.open === true) {
+      return;
+    }
+    this.successBanner = message;
+    clearTimeout(this.successTimer);
+    this.successTimer = setTimeout(() => {
+      this.successBanner = "";
+      this.renderBanners();
+    }, 5000);
+    this.renderBanners();
+  }
+  protected onIssuesLoaded(event: Event): void {
+    const count = issuesLoadedDetail(event);
+    if (count === undefined) {
+      return;
+    }
+    const badge = this.root.querySelector<HTMLElement>("#issues-count");
+    if (badge !== null) {
+      badge.textContent = String(count);
+      badge.hidden = false;
+    }
   }
   private onStatus(
     status: AppState["connectionStatus"],
@@ -261,11 +264,17 @@ export class AppShell extends ShellElement {
       state: this.state,
       selectedOrchestrationId: this.selectedOrchestrationId,
       showingDetail: this.showingDetail,
+      issuesView: this.issuesView,
       activeWorkspace: this.activeWorkspace,
       successBanner: this.successBanner,
       settingsOpen: this.settings.hidden === false,
       workspaceLabel: this.tabs.workspace?.label,
     });
+    this.renderBanners();
+  }
+
+  protected renderBanners(): void {
+    renderShellBanners(this.root, this.state.error, this.successBanner);
   }
 
   protected renderNavigation(): void {
@@ -273,6 +282,7 @@ export class AppShell extends ShellElement {
       root: this.root,
       settingsOpen: this.settings.hidden === false,
       archived: this.archivedView(),
+      issues: this.issuesView,
       showingDetail: this.showingDetail,
       workspaceLabel: this.tabs.workspace?.label,
     });

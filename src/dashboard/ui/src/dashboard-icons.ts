@@ -4,10 +4,13 @@ const shapes = {
   history:
     '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8h8M6 12h5"/>',
   archived: '<path d="M4 8v8h12V8M3 4h14v4H3zM8 11h4"/>',
+  issues:
+    '<path d="M7 6.5h9M7 10h9M7 13.5h6"/><path d="M3.5 6.5h.01M3.5 10h.01M3.5 13.5h.01"/>',
   settings:
     '<path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="9" cy="15" r="2"/>',
   search: '<circle cx="9" cy="9" r="4.5"/><path d="m12.5 12.5 3.5 3.5"/>',
   plus: '<path d="M10 4v12M4 10h12"/>',
+  play: '<path d="M7.5 5.5v9l7-4.5z"/>',
   queued: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 1.5"/>',
   running: '<circle cx="10" cy="10" r="7"/><path d="M8.5 7v6l4.5-3z"/>',
   completed: '<circle cx="10" cy="10" r="7"/><path d="m7 10 2 2 4-4"/>',

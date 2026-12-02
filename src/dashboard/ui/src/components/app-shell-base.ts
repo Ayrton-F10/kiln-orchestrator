@@ -1,5 +1,5 @@
+import { defineIssueList } from "./issue-list.js";
 import { defineOrchestrateForm } from "./orchestrate-form.js";
-import type { OrchestrateForm } from "./orchestrate-form.js";
 import { defineOrchestrationOverview } from "./orchestration-overview.js";
 import type { OrchestrationOverview } from "./orchestration-overview.js";
 import { defineProjectSettings, ProjectSettings } from "./project-settings.js";
@@ -9,16 +9,18 @@ import { defineRunList, RunList } from "./run-list.js";
 import { defineWorkspaceTabs, WorkspaceTabs } from "./workspace-tabs.js";
 import type { Workspace } from "./workspace-tabs.js";
 import { mustQuery } from "../dom.js";
-import type { AppState, OrchestrationHistoryEdit } from "../types.js";
+import type {
+  AppState,
+  ListedIssue,
+  OrchestrationHistoryEdit,
+} from "../types.js";
 import {
   APP_SHELL_TEMPLATE,
-  focusListReturn,
-  hasRetryTarget,
   historyViewDetail,
   listOpener,
   orchestrationSelectDetail,
-  renderShellBanners,
   runSelectDetail,
+  wireModal as wireShellModal,
   workspaceChangeDetail,
 } from "./app-shell-view.js";
 /** Register every custom element the shell composes. */
@@ -27,6 +29,7 @@ const defineShellElements = (): void => {
   defineRunDetail();
   defineOrchestrationOverview();
   defineOrchestrateForm();
+  defineIssueList();
   defineWorkspaceTabs();
   defineProjectSettings();
 };
@@ -50,13 +53,14 @@ export abstract class ShellElement extends HTMLElement {
     error: null,
   };
   protected successBanner = "";
-  private successTimer: ReturnType<typeof setTimeout> | undefined;
+  protected successTimer: ReturnType<typeof setTimeout> | undefined;
   protected activeWorkspace = "";
   protected selectedOrchestrationId: string | null = null;
   protected unsubscribe: (() => void) | null = null;
   protected listScroll = 0;
   protected settingsScroll = 0;
   protected showingDetail = false;
+  protected issuesView = false;
   protected opener: HTMLElement | null = null;
   constructor() {
     super();
@@ -87,16 +91,29 @@ export abstract class ShellElement extends HTMLElement {
     this.unsubscribe = null;
   }
   protected abstract abortRun(runId: string): void;
+  protected abstract backToRuns(): void;
   protected abstract closeProjectSettings(): void;
   protected abstract initTheme(): void;
   protected abstract loadState(): void;
+  protected abstract onIssuesLoaded(event: Event): void;
+  protected abstract openIssues(): void;
+  protected abstract openIssuesView(): void;
+  protected abstract openOrchestrateForm(
+    modal: HTMLDialogElement | null,
+    issue?: ListedIssue,
+  ): void;
   protected abstract openProjectSettings(workspace: Workspace): void;
   protected abstract render(): void;
+  protected abstract renderBanners(): void;
   protected abstract revealPane(selector: string): void;
   protected abstract saveOrchestrationHistory(
     id: string,
     edit: OrchestrationHistoryEdit,
   ): Promise<void>;
+  protected abstract showSuccess(
+    message: string,
+    modal: HTMLDialogElement | null,
+  ): void;
   protected abstract switchWorkspace(cwd: string): void;
   protected abstract toggleTheme(): void;
   protected abstract wirePanels(): void;
@@ -149,8 +166,12 @@ export abstract class ShellElement extends HTMLElement {
         .querySelector<HTMLElement>("#settings-nav")
         ?.focus({ preventScroll: true });
     });
+    this.wireListNavigation(list);
+  }
+  private wireListNavigation(list: RunList): void {
     const navigate = (archived: boolean): void => {
       this.showingDetail = false;
+      this.issuesView = false;
       this.closeProjectSettings();
       list.setArchived(archived);
       this.scroller.scrollTop = 0;
@@ -166,6 +187,12 @@ export abstract class ShellElement extends HTMLElement {
     };
     onNav("#runs-nav", false);
     onNav("#archived-nav", true);
+    mustQuery(this.root, "#issues-nav", HTMLButtonElement).addEventListener(
+      "click",
+      () => {
+        this.openIssuesView();
+      },
+    );
     mustQuery(this.root, "#back-to-runs", HTMLButtonElement).addEventListener(
       "click",
       () => {
@@ -192,44 +219,22 @@ export abstract class ShellElement extends HTMLElement {
     this.root.addEventListener("theme-toggle", () => {
       this.toggleTheme();
     });
+    this.root.addEventListener("issues-loaded", (event) => {
+      this.onIssuesLoaded(event);
+    });
   }
   private wireModal(): void {
-    const modal = this.root.querySelector<HTMLDialogElement>("#modal");
-    this.root.addEventListener("orchestrate-submitted", () => {
-      this.showSuccess("Orchestration started.", modal);
-    });
-    this.root.querySelector("#new-run-btn")?.addEventListener("click", () => {
-      this.openOrchestrateForm(modal);
-    });
-    this.root.addEventListener("orchestrate-close", () => {
-      modal?.close();
-    });
-    this.root.querySelector("#modal-close")?.addEventListener("click", () => {
-      modal?.close();
-    });
-    this.root.querySelector(".banners")?.addEventListener("click", (event) => {
-      if (hasRetryTarget(event)) {
+    wireShellModal(this.root, {
+      openForm: (modal, issue) => {
+        this.openOrchestrateForm(modal, issue);
+      },
+      showSuccess: (message, modal) => {
+        this.showSuccess(message, modal);
+      },
+      reload: () => {
         this.loadState();
-      }
+      },
     });
-  }
-  private openOrchestrateForm(modal: HTMLDialogElement | null): void {
-    this.root
-      .querySelector<OrchestrateForm>("orchestrate-form")
-      ?.prepare(this.activeWorkspace, this.tabs.workspace?.label ?? "");
-    modal?.showModal();
-  }
-  private showSuccess(message: string, modal: HTMLDialogElement | null): void {
-    if (modal?.open === true) {
-      return;
-    }
-    this.successBanner = message;
-    clearTimeout(this.successTimer);
-    this.successTimer = setTimeout(() => {
-      this.successBanner = "";
-      this.renderBanners();
-    }, 5000);
-    this.renderBanners();
   }
   private onWorkspaceChange(event: Event): void {
     const detail = workspaceChangeDetail(event);
@@ -247,6 +252,7 @@ export abstract class ShellElement extends HTMLElement {
     if (detail === undefined) {
       return;
     }
+    this.issuesView = false;
     this.selectedOrchestrationId = null;
     this.state.selectedRunId = detail.runId;
     this.render();
@@ -258,6 +264,7 @@ export abstract class ShellElement extends HTMLElement {
     if (detail === undefined) {
       return;
     }
+    this.issuesView = false;
     this.selectedOrchestrationId = detail.orchestrationId;
     this.state.selectedRunId = null;
     this.render();
@@ -285,14 +292,5 @@ export abstract class ShellElement extends HTMLElement {
     this.listScroll = this.scroller.scrollTop;
     this.opener = listOpener(event);
     this.showingDetail = true;
-  }
-  private backToRuns(): void {
-    this.showingDetail = false;
-    this.render();
-    this.scroller.scrollTop = this.listScroll;
-    focusListReturn(this.root, this.opener);
-  }
-  protected renderBanners(): void {
-    renderShellBanners(this.root, this.state.error, this.successBanner);
   }
 }

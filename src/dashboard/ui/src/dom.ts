@@ -27,6 +27,10 @@ export const customEventDetail = <T>(
   return isDetail(detail) ? detail : undefined;
 };
 
+/** A string field that may be absent. */
+export const isOptionalString = (value: unknown): value is string | undefined =>
+  value === undefined || typeof value === "string";
+
 /** A string property on a record, checked without an assertion. */
 export const stringField = (
   value: Record<string, unknown>,

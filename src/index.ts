@@ -89,7 +89,9 @@ export type {
   DashboardEvent,
   DashboardRun,
   Issue,
+  ListedIssue,
 } from "./dashboard/types.js";
+export { canonicalIssueRef } from "./issueRef.js";
 export {
   createIssueTracker,
   createGitHubIssueTracker,

@@ -1,44 +1,16 @@
-import { icon } from "../dashboard-icons.js";
-import styles from "./app-shell.css?inline";
 import { customEventDetail, isRecord, mustQuery, stringField } from "../dom.js";
 import { orchestrationTitle } from "../orchestration-presentation.js";
+import { isListedIssue } from "../data-source.js";
 import type { DataSource } from "../data-source.js";
-import type { AppState, DashboardState } from "../types.js";
+import type { AppState, DashboardState, ListedIssue } from "../types.js";
+import type { IssueList } from "./issue-list.js";
 import type { OrchestrationOverview } from "./orchestration-overview.js";
 import type { RunDetail } from "./run-detail.js";
 import type { RunList } from "./run-list.js";
 
+export { APP_SHELL_TEMPLATE, wireModal } from "./app-shell-template.js";
+
 type OrchestrationGroup = NonNullable<ReturnType<RunList["getOrchestration"]>>;
-export const APP_SHELL_TEMPLATE = `<style>${styles}</style>
-  <aside class="sidebar">
-    <workspace-tabs></workspace-tabs>
-    <nav aria-label="Workspace">
-      <div class="runs-nav"><button type="button" id="runs-nav">${icon("history")} Runs</button><button class="new-run-btn" id="new-run-btn" type="button" aria-label="New run" title="New run" aria-haspopup="dialog">${icon("plus")}</button></div>
-      <button type="button" id="archived-nav">${icon("archived")} Archived</button>
-      <button type="button" id="settings-nav">${icon("settings")} Project settings</button>
-    </nav>
-    <div class="sidebar-foot"><span id="connection" class="connection" role="status">Connecting…</span><theme-toggle></theme-toggle></div>
-  </aside>
-  <section class="main-panel" aria-label="Workspace content">
-    <header class="topbar">
-      <div class="path" aria-label="Current view"><span id="workspace-name">Kiln</span><span aria-hidden="true">›</span><span id="view-name" aria-current="page">Runs</span></div>
-      <label class="search">${icon("search")}<input type="search" aria-label="Search runs" placeholder="Search runs…"></label>
-    </header>
-    <div class="shell">
-      <div class="banners" aria-live="polite"></div>
-      <div class="history">
-        <button class="back" id="back-to-runs" type="button" hidden>← Back to runs</button>
-        <div class="run-library"><run-list pane></run-list></div>
-        <run-detail tabindex="-1" hidden></run-detail>
-        <orchestration-overview tabindex="-1" hidden></orchestration-overview>
-      </div>
-      <project-settings hidden></project-settings>
-    </div>
-  </section>
-  <dialog id="modal" aria-labelledby="modal-title">
-    <div class="modal-header"><h2 id="modal-title">New orchestration</h2><button class="modal-close" id="modal-close" type="button" aria-label="Close">&times;</button></div>
-    <orchestrate-form></orchestrate-form>
-  </dialog>`;
 interface WorkspaceChangeDetail {
   readonly cwd: string;
 }
@@ -86,6 +58,14 @@ export const historyViewDetail = (
   event: Event,
 ): HistoryViewDetail | undefined =>
   customEventDetail(event, isHistoryViewDetail);
+export const orchestrateIssueDetail = (event: Event): ListedIssue | undefined =>
+  customEventDetail(event, isListedIssue);
+const isIssuesLoadedDetail = (
+  value: unknown,
+): value is { readonly count: number } =>
+  isRecord(value) && typeof value.count === "number";
+export const issuesLoadedDetail = (event: Event): number | undefined =>
+  customEventDetail(event, isIssuesLoadedDetail)?.count;
 export const hasRetryTarget = (event: Event): boolean =>
   event.target instanceof HTMLElement &&
   Object.hasOwn(event.target.dataset, "retry");
@@ -127,11 +107,6 @@ export const loadDashboardState = (load: DashboardLoad): void => {
       }
     });
 };
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 const CONNECTION_LABELS: Record<AppState["connectionStatus"], string> = {
   connecting: "Connecting…",
   live: "Live",
@@ -153,6 +128,7 @@ export interface ShellNavigationInput {
   readonly root: ShadowRoot;
   readonly settingsOpen: boolean;
   readonly archived: boolean;
+  readonly issues: boolean;
   readonly showingDetail: boolean;
   readonly workspaceLabel: string | undefined;
 }
@@ -160,11 +136,17 @@ const navigationTarget = (input: ShellNavigationInput): string => {
   if (input.settingsOpen) {
     return "settings-nav";
   }
+  if (input.issues) {
+    return "issues-nav";
+  }
   return input.archived ? "archived-nav" : "runs-nav";
 };
 const viewLabel = (input: ShellNavigationInput): string => {
   if (input.settingsOpen) {
     return "Project settings";
+  }
+  if (input.issues) {
+    return "Issues";
   }
   return input.archived ? "Archived" : "Runs";
 };
@@ -175,7 +157,7 @@ export const renderShellNavigation = (input: ShellNavigationInput): void => {
     input.workspaceLabel ?? "Kiln";
   mustQuery(root, "#view-name", HTMLElement).textContent = viewLabel(input);
   mustQuery(root, ".search", HTMLElement).hidden =
-    input.settingsOpen || input.showingDetail;
+    input.settingsOpen || input.issues || input.showingDetail;
   mustQuery(root, "#back-to-runs", HTMLElement).textContent = input.archived
     ? "← Back to archived"
     : "← Back to runs";
@@ -187,36 +169,12 @@ export const renderShellNavigation = (input: ShellNavigationInput): void => {
     }
   }
 };
-const bannerParts = (error: string | null, successBanner: string): string[] => {
-  const parts: string[] = [];
-  if (error !== null) {
-    parts.push(
-      `<div class="banner error">Failed to load runs. ${escapeHtml(error)} <button type="button" data-retry>Retry</button></div>`,
-    );
-  }
-  if (successBanner !== "") {
-    parts.push(
-      `<div class="banner success">${escapeHtml(successBanner)}</div>`,
-    );
-  }
-  return parts;
-};
-export const renderShellBanners = (
-  root: ShadowRoot,
-  error: string | null,
-  successBanner: string,
-): void => {
-  const banners = root.querySelector<HTMLElement>(".banners");
-  if (banners === null) {
-    return;
-  }
-  banners.innerHTML = bannerParts(error, successBanner).join("");
-};
 export interface ShellRenderInput {
   readonly root: ShadowRoot;
   readonly state: AppState;
   readonly selectedOrchestrationId: string | null;
   readonly showingDetail: boolean;
+  readonly issuesView: boolean;
   readonly activeWorkspace: string;
   readonly successBanner: string;
   readonly settingsOpen: boolean;
@@ -277,15 +235,21 @@ export const renderShell = (input: ShellRenderInput): void => {
   );
   renderOverview(input, list);
   renderDetail(input, list);
-  mustQuery(root, ".run-library", HTMLElement).hidden = input.showingDetail;
+  const issues = root.querySelector<IssueList>("issue-list");
+  issues?.update(state.plans, state.runs);
+  if (issues !== null) {
+    issues.hidden = !input.issuesView;
+  }
+  mustQuery(root, ".run-library", HTMLElement).hidden =
+    input.showingDetail || input.issuesView;
   mustQuery(root, "#back-to-runs", HTMLElement).hidden = !input.showingDetail;
   renderShellNavigation({
     root,
     settingsOpen: input.settingsOpen,
     archived: list?.archivedView === true,
+    issues: input.issuesView,
     showingDetail: input.showingDetail,
     workspaceLabel: input.workspaceLabel,
   });
   renderShellHeader(root, state.connectionStatus);
-  renderShellBanners(root, state.error, input.successBanner);
 };
