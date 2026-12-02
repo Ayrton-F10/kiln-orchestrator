@@ -1,6 +1,7 @@
 import { Service } from "@deepseek-ai/cordis";
 import type { Context } from "@deepseek-ai/cordis";
 import { Effect } from "effect";
+import { validateOrchestrationState } from "../OrchestrateServicePrepare.js";
 import { beginLaunch, isOrchestrationRunning } from "./launch.js";
 import { abortOrchestration } from "./orchestration-recovery.js";
 import type { DashboardLaunch } from "./registry-types.js";
@@ -20,6 +21,35 @@ const failure = (status: number, error: string): ActionResult => ({
   status,
   body: { error },
 });
+
+/** Validate a resumable step's workspace and review engine before rerunning it. */
+const launchPreflight = (
+  cwd: string,
+  launch: DashboardLaunch,
+  run: DashboardRun,
+) =>
+  Effect.gen(function* () {
+    const stateError = yield* validateOrchestrationState({
+      cwd,
+      flags: launch.flags,
+      retryRun: run,
+    }).pipe(
+      Effect.match({
+        onFailure: (error) => error.message,
+        onSuccess: () => undefined,
+      }),
+    );
+    if (stateError !== undefined) {
+      return failure(400, stateError);
+    }
+    const reviewStatus = yield* checkReviewEngine(
+      cwd,
+      launch.flags.reviewAgent,
+    );
+    return reviewStatus === undefined
+      ? undefined
+      : { status: 400, body: reviewStatus };
+  });
 
 declare module "@deepseek-ai/cordis" {
   interface Context {
@@ -110,12 +140,9 @@ export class DashboardOrchestration extends Service {
       if (launch === undefined) {
         return failure(409, "This step has no resumable failure.");
       }
-      const reviewStatus = yield* checkReviewEngine(
-        cwd,
-        launch.flags.reviewAgent,
-      );
-      if (reviewStatus !== undefined) {
-        return { status: 400, body: reviewStatus };
+      const preflightError = yield* launchPreflight(cwd, launch, run);
+      if (preflightError !== undefined) {
+        return preflightError;
       }
       if (registry.runs.get(run.runId) !== run || !canRerun(registry, run)) {
         return failure(409, "This step has already changed.");

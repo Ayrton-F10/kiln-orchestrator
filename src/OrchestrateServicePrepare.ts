@@ -38,6 +38,13 @@ export interface PreparedOrchestration {
   readonly bookmark: string | undefined;
 }
 
+export interface OrchestrationStateOptions {
+  readonly cwd: string;
+  readonly flags: OrchestrateFlags;
+  /** A retry resumes an orchestration that already passed the clean-tree check. */
+  readonly retryRun?: DashboardRun;
+}
+
 const readTaskDocument = (
   fs: FileSystem.FileSystem,
   taskPath: string,
@@ -85,6 +92,36 @@ const parseDirectTask = (
   });
 };
 
+/**
+ * Validate the state an orchestration needs before it starts and return the
+ * resolved config. The dashboard calls this before it reports a launch, so a
+ * rejected launch is answered to the caller instead of becoming a failed
+ * planner run with no plan to show.
+ */
+export const validateOrchestrationState = (
+  options: OrchestrationStateOptions,
+): Effect.Effect<OrchestrateConfig, OrchestrateError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const { cwd, flags, retryRun } = options;
+    const fileConfig = yield* readOrchestrateConfigFile(cwd);
+    if (fileConfig === undefined) {
+      return yield* new OrchestrateError({
+        message: `No .sandcastle/config.json found in ${cwd}. Run \`kiln init\` first.`,
+      });
+    }
+    const detectedVcs = yield* detectVcs(cwd);
+    const config = resolveOrchestrateConfig({
+      flags,
+      file: fileConfig,
+      detectedVcs,
+    });
+    if (retryRun === undefined) {
+      yield* assertCleanWorkingTree(cwd, config.vcs);
+    }
+    yield* validateBookmark(config, flags.bookmark);
+    return config;
+  });
+
 export const prepareOrchestration = (
   options: OrchestrateRepoOptions,
 ): Effect.Effect<
@@ -95,25 +132,13 @@ export const prepareOrchestration = (
   Effect.gen(function* () {
     const { cwd, flags, taskFile, retryRun } = options;
     const fs = yield* FileSystem.FileSystem;
-    const fileConfig = yield* readOrchestrateConfigFile(cwd);
-    if (fileConfig === undefined) {
-      return yield* new OrchestrateError({
-        message: `No .sandcastle/config.json found in ${cwd}. Run \`kiln init\` first.`,
-      });
-    }
+    const config = yield* validateOrchestrationState({
+      cwd,
+      flags,
+      ...(retryRun === undefined ? {} : { retryRun }),
+    });
     const taskPath = resolve(cwd, taskFile);
     const taskDocument = yield* readTaskDocument(fs, taskPath);
-    const detectedVcs = yield* detectVcs(cwd);
-    const config = resolveOrchestrateConfig({
-      flags,
-      file: fileConfig,
-      detectedVcs,
-    });
-    if (retryRun === undefined) {
-      yield* assertCleanWorkingTree(cwd, config.vcs);
-    }
-    const { bookmark } = flags;
-    yield* validateBookmark(config, bookmark);
     const directTask = yield* parseDirectTask(flags, taskDocument);
-    return { config, taskDocument, directTask, bookmark };
+    return { config, taskDocument, directTask, bookmark: flags.bookmark };
   });

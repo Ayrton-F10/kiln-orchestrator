@@ -71,7 +71,7 @@ Set `projectCode` in `.sandcastle/config.json` to prefix display IDs for orchest
 
 Adding or launching a workspace with no [config directory](./glossary.md#config-directory) runs [init](./glossary.md#init) for you before the run starts, and a folder with no repository becomes a colocated Jujutsu repo. The terminal command is stricter: `kiln orchestrate` refuses to start until the project is initialized.
 
-A launch that fails before its phases start, for example because the project has no commit yet, marks the planner chip red and shows the error in run detail. The planner retries twice when its [structured output](./glossary.md#structured-output) is unusable, each attempt in a fresh session.
+A launch is rejected before it starts when the project has uncommitted changes, an invalid [config directory](./glossary.md#config-directory), or an invalid integration bookmark; the form stays open with the reason. A launch that passes those checks but fails after it starts, for example because the planner cannot read the project, marks the planner chip red and shows the error in run detail. The planner retries twice when its [structured output](./glossary.md#structured-output) is unusable, each attempt in a fresh session.
 
 ## Opening the dashboard in DeepSeek Harness
 
