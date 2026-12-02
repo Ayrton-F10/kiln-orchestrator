@@ -218,7 +218,8 @@ export const resolveOrchestrateConfig = (params: {
 export const detectVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
   detectRepoVcs(cwd);
 
-const isKilnOutput = (path: string): boolean =>
+/** Generated dashboard and orchestration files that do not make a tree dirty. */
+export const isKilnOutputPath = (path: string): boolean =>
   /^\.sandcastle\/(?:dashboard-state\.json$|(?:dashboard-ids|logs|reviews|workspaces|worktrees)\/|orchestrate-[^/]+\.(?:md|json)$)/u.test(
     path,
   );
@@ -247,7 +248,8 @@ export const assertCleanWorkingTree = (
           const path = entry.slice(jj ? 2 : 3);
           const added = entry.startsWith(jj ? "A " : "?? ");
           return (
-            !isKilnOutput(path) && !(added && path.startsWith(".sandcastle/"))
+            !isKilnOutputPath(path) &&
+            !(added && path.startsWith(".sandcastle/"))
           );
         });
       return hasChanges

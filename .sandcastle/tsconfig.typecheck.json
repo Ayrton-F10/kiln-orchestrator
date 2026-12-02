@@ -27,5 +27,5 @@
     }
   },
   "include": ["**/*.ts", "../src/vercel-sandbox.d.ts"],
-  "exclude": ["worktrees", "logs"]
+  "exclude": ["worktrees", "workspaces", "logs"]
 }

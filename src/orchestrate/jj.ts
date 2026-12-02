@@ -1,6 +1,10 @@
 import { Effect } from "effect";
 import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
-import { assertCleanWorkingTree, OrchestrateError } from "./config.js";
+import {
+  assertCleanWorkingTree,
+  isKilnOutputPath,
+  OrchestrateError,
+} from "./config.js";
 
 const runJj = (cwd: string, args: readonly string[]) =>
   jjCommandRunnerService()
@@ -16,7 +20,14 @@ export const readJjRevision = (cwd: string, revision = "@") =>
   runJj(cwd, ["log", "--no-graph", "-r", revision, "-T", "commit_id"]);
 
 const changesBetween = (cwd: string, from: string, to: string) =>
-  runJj(cwd, ["diff", "--name-only", "--from", from, "--to", to]);
+  runJj(cwd, ["diff", "--name-only", "--from", from, "--to", to]).pipe(
+    Effect.map((output) =>
+      output
+        .split("\n")
+        .filter((path) => path !== "" && !isKilnOutputPath(path))
+        .join("\n"),
+    ),
+  );
 
 /** Apply the reviewed tree directly when it was built on the current tree. */
 export const integrateReviewedJjTask = (options: {

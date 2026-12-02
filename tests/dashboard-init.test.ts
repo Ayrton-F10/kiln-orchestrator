@@ -811,6 +811,193 @@ printf '%s\n' '{"review":{"key_issues_to_review":[],"security_concerns":"No"}}' 
     15_000,
   );
 
+  it.skipIf(process.platform === "win32")(
+    "starts a dependent deliverable from its dependency's code",
+    async () => {
+      const root = gitRepo();
+      const bin = mkdtempSync(join(tmpdir(), "dashboard-dependency-bin-"));
+      dirs.push(root, bin);
+      mkdirSync(join(root, ".sandcastle"));
+      writeFileSync(
+        join(root, ".sandcastle", "config.json"),
+        JSON.stringify({
+          agent: "opencode",
+          sandboxProvider: "no-sandbox",
+          reviewAgent: "builtin",
+        }),
+      );
+      const event = (text: string): string =>
+        JSON.stringify({ type: "text", part: { type: "text", text } });
+      const plan = {
+        tasks: [
+          {
+            key: "first",
+            title: "Create shared.txt",
+            body: "Create shared.txt with the line hello.",
+            acceptance: ["shared.txt contains hello"],
+            dependsOn: [],
+            branch: "sandcastle/task-first",
+          },
+          {
+            key: "second",
+            title: "Create second.txt",
+            body: "Create second.txt. Fail if shared.txt is missing.",
+            acceptance: ["second.txt exists", "shared.txt exists"],
+            dependsOn: ["first"],
+            branch: "sandcastle/task-second",
+          },
+        ],
+      };
+      writeFileSync(
+        join(bin, "opencode"),
+        `#!/bin/sh
+for arg do prompt="$arg"; done
+case "$prompt" in
+  *'# TASK DOCUMENT'*)
+    printf '%s\\n' '${event(`<plan>${JSON.stringify(plan)}</plan>`)}' ;;
+  *'Key: first'*)
+    printf 'hello\\n' > shared.txt
+    git add shared.txt
+    git commit -m 'Add shared.txt' || exit 44
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+  *'Key: second'*)
+    [ -f shared.txt ] || exit 42
+    printf 'second\\n' > second.txt
+    git add second.txt
+    git commit -m 'Add second.txt' || exit 44
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+  *'# REVIEW'*)
+    printf '%s\\n' '${event('<review>{"approved":true,"comments":""}</review>')}' ;;
+  *'# INTEGRATION'*)
+    for branch in $(printf '%s\\n' "$prompt" | grep -o 'sandcastle/task-[a-z0-9-]*' | sort -u); do
+      git merge --no-ff --no-edit "$branch" || exit 43
+    done
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+  *)
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
+      const dashboard = await startDashboard({ cwd: root, vcs: "git" });
+      try {
+        const launch = await postJson(
+          new URL("/api/orchestrate", dashboard.url),
+          {
+            prompt: "Create the two files.",
+            agent: "opencode",
+            sandbox: "no-sandbox",
+            reviewAgent: "builtin",
+            maxIterations: 1,
+          },
+        );
+        expect(launch.status).toBe(202);
+        await expect
+          .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
+            timeout: 15_000,
+          })
+          .toBe("completed");
+        expect(readFileSync(join(root, "shared.txt"), "utf8")).toBe("hello\n");
+        expect(readFileSync(join(root, "second.txt"), "utf8")).toBe("second\n");
+      } finally {
+        await dashboard.close();
+        vi.unstubAllEnvs();
+      }
+    },
+    20_000,
+  );
+
+  it.skipIf(skipDirectJj)(
+    "starts a dependent Jujutsu deliverable from its dependency's code",
+    async () => {
+      const root = orchestrationRepo("jj");
+      const bin = mkdtempSync(join(tmpdir(), "dashboard-jj-dependency-bin-"));
+      dirs.push(root, bin);
+      mkdirSync(join(root, ".sandcastle"));
+      writeFileSync(
+        join(root, ".sandcastle", "config.json"),
+        JSON.stringify({
+          vcs: "jj",
+          agent: "opencode",
+          sandboxProvider: "no-sandbox",
+          reviewAgent: "builtin",
+        }),
+      );
+      const event = (text: string): string =>
+        JSON.stringify({ type: "text", part: { type: "text", text } });
+      const plan = {
+        tasks: [
+          {
+            key: "first",
+            title: "Create shared.txt",
+            body: "Create shared.txt with the line hello.",
+            acceptance: ["shared.txt contains hello"],
+            dependsOn: [],
+            branch: "sandcastle/task-first",
+          },
+          {
+            key: "second",
+            title: "Create second.txt",
+            body: "Create second.txt. Fail if shared.txt is missing.",
+            acceptance: ["second.txt exists", "shared.txt exists"],
+            dependsOn: ["first"],
+            branch: "sandcastle/task-second",
+          },
+        ],
+      };
+      writeFileSync(
+        join(bin, "opencode"),
+        `#!/bin/sh
+for arg do prompt="$arg"; done
+case "$prompt" in
+  *'# TASK DOCUMENT'*)
+    printf '%s\\n' '${event(`<plan>${JSON.stringify(plan)}</plan>`)}' ;;
+  *'Key: first'*)
+    printf 'hello\\n' > shared.txt
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+  *'Key: second'*)
+    [ -f shared.txt ] || exit 42
+    printf 'second\\n' > second.txt
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+  *'# REVIEW'*)
+    printf '%s\\n' '${event('<review>{"approved":true,"comments":""}</review>')}' ;;
+  *)
+    printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
+      const dashboard = await startDashboard({ cwd: root, vcs: "jj" });
+      try {
+        const launch = await postJson(
+          new URL("/api/orchestrate", dashboard.url),
+          {
+            prompt: "Create the two files.",
+            agent: "opencode",
+            sandbox: "no-sandbox",
+            vcs: "jj",
+            reviewAgent: "builtin",
+            maxIterations: 1,
+          },
+        );
+        expect(launch.status).toBe(202);
+        await expect
+          .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
+            timeout: 15_000,
+          })
+          .toBe("completed");
+        expect(readFileSync(join(root, "shared.txt"), "utf8")).toBe("hello\n");
+        expect(readFileSync(join(root, "second.txt"), "utf8")).toBe("second\n");
+      } finally {
+        await dashboard.close();
+        vi.unstubAllEnvs();
+      }
+    },
+    20_000,
+  );
+
   it.each(retryVcs)(
     "rejects source changes at dashboard launch with %s",
     async (vcs) => {
