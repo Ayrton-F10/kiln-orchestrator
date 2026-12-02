@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Effect } from "effect";
+import { isDashboardOrigin } from "./origin-guard.js";
+import type { OriginGuardOptions } from "./origin-guard.js";
 
 /** Write a JSON response with the dashboard's no-store headers. */
 export const json = (
@@ -12,6 +14,29 @@ export const json = (
     "cache-control": "no-store",
   });
   response.end(JSON.stringify(data));
+};
+
+/**
+ * Reject a request whose `Origin` is not the dashboard. When the request is
+ * cross-origin, writes a 403 JSON response and returns `true`; otherwise leaves
+ * the response untouched and returns `false`. Does not read the request body or
+ * mutate any state, so a handler can call it before doing any work.
+ */
+export const rejectForeignOrigin = (
+  context: {
+    readonly request: IncomingMessage;
+    readonly response: ServerResponse;
+  },
+  message?: string,
+  options: OriginGuardOptions = {},
+): boolean => {
+  if (isDashboardOrigin(context.request, options)) {
+    return false;
+  }
+  json(context.response, 403, {
+    error: message ?? "Request must come from the dashboard.",
+  });
+  return true;
 };
 
 /** Read a request body as UTF-8. */

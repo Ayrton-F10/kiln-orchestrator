@@ -6,7 +6,7 @@ import {
   directTaskSchema,
   encodeDirectTask,
 } from "../orchestrate/scheduler.js";
-import { json, parseJson, readBody } from "./http.js";
+import { json, parseJson, readBody, rejectForeignOrigin } from "./http.js";
 import {
   ensureInitialized,
   ensureOrchestrationState,
@@ -146,6 +146,11 @@ const prepareLaunch = (input: {
 
 export const serveOrchestrate = (context: RouteContext, url: URL) =>
   Effect.gen(function* () {
+    if (
+      rejectForeignOrigin(context, "Orchestrate must come from the dashboard.")
+    ) {
+      return;
+    }
     const body = yield* readBody(context.request).pipe(
       Effect.orElseSucceed(() => ""),
     );
