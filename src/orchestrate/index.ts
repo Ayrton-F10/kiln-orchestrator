@@ -15,7 +15,9 @@ export type {
   ReviewAgent,
 } from "./config.js";
 export { hostGit } from "../hostGit.js";
-export { parsePlan, planOrchestrationWaves, planSchema } from "./scheduler.js";
+export { planOrchestrationWaves } from "./scheduler.js";
+export { expandPlan, parsePlan, planSchema } from "./plan-tree.js";
+export type { PlanNode } from "./plan-tree.js";
 export { loadAndRenderPrompt, parseReview } from "./prompts.js";
 export { makeAgentProvider, makeSandboxProvider } from "./providers.js";
 export {

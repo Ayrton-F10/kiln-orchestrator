@@ -13,6 +13,7 @@ import {
 import type { DisplayService } from "./Display.js";
 import {
   describeError,
+  expandPlan,
   loadAndRenderPrompt,
   OrchestrateError,
   parsePlan,
@@ -22,6 +23,7 @@ import {
 import type {
   OrchestrateConfig,
   OrchestrateTask,
+  PlanNode,
 } from "./orchestrate/index.js";
 import {
   attempt,
@@ -73,6 +75,12 @@ export interface ResolvedPlan {
   readonly waveByKey: ReadonlyMap<string, number>;
 }
 
+/** The deliverables to run and, for a fresh plan, the tree they came from. */
+export interface PlannedTasks {
+  readonly tasks: readonly OrchestrateTask[];
+  readonly tree: readonly PlanNode[] | undefined;
+}
+
 const plannerRun = (params: {
   readonly phases: PhasesParams;
   readonly tracking: Tracking;
@@ -102,7 +110,7 @@ const runPlanner = (params: {
   readonly sandbox: SandboxProviderFactory;
   readonly prompt: string;
 }): Effect.Effect<
-  readonly OrchestrateTask[],
+  readonly PlanNode[],
   OrchestrateError,
   FileSystem.FileSystem
 > => {
@@ -141,7 +149,7 @@ const runPlanner = (params: {
 const planWithAgent = (
   params: PhasesParams,
 ): Effect.Effect<
-  readonly OrchestrateTask[] | undefined,
+  readonly PlanNode[] | undefined,
   OrchestrateError,
   FileSystem.FileSystem
 > =>
@@ -169,7 +177,7 @@ export const resolveTasks = (
   params: PhasesParams,
   resumePlan: OrchestrationPlan | undefined,
 ): Effect.Effect<
-  readonly OrchestrateTask[] | undefined,
+  PlannedTasks | undefined,
   OrchestrateError,
   FileSystem.FileSystem
 > =>
@@ -183,16 +191,17 @@ export const resolveTasks = (
       return undefined;
     }
     if (resumePlan !== undefined) {
-      return resumePlan.tasks;
+      return { tasks: resumePlan.tasks, tree: undefined };
     }
     if (params.directTask !== undefined) {
-      return [params.directTask];
+      return { tasks: [params.directTask], tree: undefined };
     }
     yield* display.status("Planning the task document...", "info");
     if (signal.aborted) {
       return undefined;
     }
-    return yield* planWithAgent(params);
+    const tree = yield* planWithAgent(params);
+    return tree === undefined ? undefined : { tasks: expandPlan(tree), tree };
   });
 
 /** Declare the orchestration in the dashboard and return its indexed plan. */
