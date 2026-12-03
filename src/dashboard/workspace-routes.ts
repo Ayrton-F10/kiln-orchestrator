@@ -2,7 +2,7 @@ import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { z } from "zod";
 import { JjError } from "../JjWorkspaceManager.js";
-import { json, parseJson, readBody } from "./http.js";
+import { json, parseJson, readBody, rejectForeignOrigin } from "./http.js";
 import { ensureInitialized } from "./initialize.js";
 import type { RouteContext } from "./route-types.js";
 
@@ -94,6 +94,9 @@ export const serveWorkspaces = (
     return Effect.sync(() => {
       json(context.response, 200, [...context.state.listWorkspaces().values()]);
     });
+  }
+  if (rejectForeignOrigin(context)) {
+    return Effect.void;
   }
   if (context.request.method === "POST") {
     return addWorkspace(context);

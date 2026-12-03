@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { z } from "zod";
-import { json, parseJson, readBody } from "./http.js";
+import { json, parseJson, readBody, rejectForeignOrigin } from "./http.js";
 import type { RouteContext } from "./route-types.js";
 
 const orchestrationHistoryEdit = z.discriminatedUnion("action", [
@@ -19,6 +19,14 @@ export const editOrchestrationHistory = (
   url: URL,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
+    if (
+      rejectForeignOrigin(
+        context,
+        "History edits must come from the dashboard.",
+      )
+    ) {
+      return;
+    }
     const body = yield* readBody(context.request).pipe(
       Effect.orElseSucceed(() => ""),
     );
@@ -73,11 +81,7 @@ export const serveEvents = (
 
 export const serveRerun = (context: RouteContext, url: URL) =>
   Effect.gen(function* () {
-    const { origin, host } = context.request.headers;
-    if (origin !== undefined && origin !== `http://${host ?? ""}`) {
-      json(context.response, 403, {
-        error: "Rerun must come from the dashboard.",
-      });
+    if (rejectForeignOrigin(context, "Rerun must come from the dashboard.")) {
       return;
     }
     const workspace =
@@ -97,6 +101,9 @@ export const serveAbort = (
   url: URL,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
+    if (rejectForeignOrigin(context, "Abort must come from the dashboard.")) {
+      return;
+    }
     const workspace =
       context.state.getWorkspace(
         url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
