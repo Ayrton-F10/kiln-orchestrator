@@ -65,6 +65,12 @@ export const parseJson = (text: string): unknown => {
   }
 };
 
+/** Whether a state-changing request came from this dashboard's own origin. */
+export const isSameOrigin = (request: IncomingMessage): boolean => {
+  const { origin, host } = request.headers;
+  return origin === undefined || origin === `http://${host ?? ""}`;
+};
+
 export const hasCode = (error: unknown, code: string): boolean => {
   if (error instanceof Error && "code" in error && error.code === code) {
     return true;

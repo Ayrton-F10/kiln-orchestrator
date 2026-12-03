@@ -1,5 +1,6 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
+import { upsertPlanWorkGraph } from "./dashboard/work-graph-plan.js";
 import type { OrchestrateError } from "./orchestrate/index.js";
 import { runIntegration } from "./OrchestrateServiceIntegration.js";
 import { declarePlan, resolveTasks } from "./OrchestrateServicePlan.js";
@@ -40,6 +41,19 @@ const runMerger = (params: {
     });
   });
 
+const recordPlanGraph = (
+  params: PhasesParams,
+  plan: ResolvedPlan["plan"],
+): Effect.Effect<void, never, FileSystem.FileSystem> =>
+  upsertPlanWorkGraph(params.cwd, plan).pipe(
+    Effect.catchAll((error) =>
+      params.display.status(
+        `Could not record the work graph: ${error.message}`,
+        "warn",
+      ),
+    ),
+  );
+
 /**
  * Plan the orchestration, run its waves, integrate the results and hand the
  * dashboard back to the caller until it is closed.
@@ -58,6 +72,9 @@ export const runOrchestrationPhases = (
       return;
     }
     const resolved = yield* declarePlan(params, tasks, resumePlan);
+    if (resumePlan === undefined) {
+      yield* recordPlanGraph(params, resolved.plan);
+    }
     const integratedTasks = new Set(resolved.plan.integratedTasks);
     yield* runWaves({
       phases: params,

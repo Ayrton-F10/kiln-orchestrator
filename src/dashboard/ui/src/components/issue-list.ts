@@ -1,17 +1,14 @@
 import { mustQuery } from "../dom.js";
 import type { DataSource } from "../data-source.js";
-import type { DashboardRun, ListedIssue, OrchestrationPlan } from "../types.js";
+import type {
+  DashboardRun,
+  ListedIssue,
+  OrchestrationPlan,
+  WorkGraph,
+} from "../types.js";
 import { wireIssueList } from "./issue-list-events.js";
-import {
-  errorMessage,
-  filterIssues,
-  ISSUE_LIST_MARKUP,
-  labelChipsMarkup,
-  linkedOrchestrations,
-  renderIssueGroups,
-  summaryText,
-  uniqueLabels,
-} from "./issue-list-view.js";
+import { renderIssueList } from "./issue-list-render.js";
+import { errorMessage, ISSUE_LIST_MARKUP } from "./issue-list-view.js";
 
 const POLL_MS = 60_000;
 
@@ -21,8 +18,9 @@ const POLL_MS = 60_000;
  */
 export class IssueList extends HTMLElement {
   private readonly root: ShadowRoot;
-  private source: Pick<DataSource, "getIssues"> | undefined;
+  private source: Pick<DataSource, "getIssues" | "getWorkGraph"> | undefined;
   private issues: readonly ListedIssue[] = [];
+  private graph: WorkGraph | undefined;
   private plans: readonly OrchestrationPlan[] = [];
   private runs: readonly DashboardRun[] = [];
   private query = "";
@@ -56,7 +54,7 @@ export class IssueList extends HTMLElement {
 
   /** Load a workspace's issues and start polling while the view is open. */
   open(
-    source: Pick<DataSource, "getIssues">,
+    source: Pick<DataSource, "getIssues" | "getWorkGraph">,
     plans: readonly OrchestrationPlan[],
     runs: readonly DashboardRun[],
   ): void {
@@ -87,6 +85,7 @@ export class IssueList extends HTMLElement {
     this.close();
     this.source = undefined;
     this.issues = [];
+    this.graph = undefined;
     this.error = "";
     this.label = "";
     this.query = "";
@@ -167,9 +166,15 @@ export class IssueList extends HTMLElement {
       this.render();
     }
     try {
-      const result = await source.getIssues(controller.signal);
+      const [result, graph] = await Promise.all([
+        source.getIssues(controller.signal),
+        source
+          .getWorkGraph(controller.signal)
+          .then((entry) => entry.graph)
+          .catch(() => undefined),
+      ]);
       if (!controller.signal.aborted) {
-        this.applyResult(result, background);
+        this.applyResult(result, graph, background);
       }
     } catch (error) {
       if (!controller.signal.aborted && !background) {
@@ -189,12 +194,14 @@ export class IssueList extends HTMLElement {
       readonly issues: readonly ListedIssue[];
       readonly error?: string;
     },
+    graph: WorkGraph | undefined,
     background: boolean,
   ): void {
     if (background && result.error !== undefined) {
       return;
     }
     this.issues = result.issues;
+    this.graph = graph;
     this.error = result.error ?? "";
     this.loading = false;
     this.render();
@@ -208,43 +215,17 @@ export class IssueList extends HTMLElement {
   }
 
   private render(): void {
-    const labels = uniqueLabels(this.issues);
-    if (this.label !== "" && !labels.includes(this.label)) {
-      this.label = "";
-    }
-    const visible = filterIssues(this.issues, this.query, this.label);
-    this.renderLabels(labels);
-    this.renderSummary(visible);
-    this.renderRows(visible);
-  }
-
-  private renderLabels(labels: readonly string[]): void {
-    mustQuery(this.root, ".label-filter", HTMLElement).innerHTML =
-      labelChipsMarkup(labels, this.label);
-  }
-
-  private renderSummary(visible: readonly ListedIssue[]): void {
-    mustQuery(this.root, ".summary", HTMLElement).textContent = summaryText(
-      this.issues.length,
-      visible.length,
-      this.loading,
-    );
-    mustQuery(this.root, ".status", HTMLElement).hidden = !this.loading;
-    mustQuery(this.root, ".failure", HTMLElement).hidden =
-      this.loading || this.error === "";
-    mustQuery(this.root, ".error", HTMLElement).textContent = this.error;
-  }
-
-  private renderRows(visible: readonly ListedIssue[]): void {
-    renderIssueGroups(
-      this.root,
-      visible,
-      linkedOrchestrations(this.plans, this.runs),
-    );
-    const empty = mustQuery(this.root, ".empty", HTMLElement);
-    empty.textContent =
-      this.issues.length === 0 ? "No open issues." : "No issues match.";
-    empty.hidden = this.loading || this.error !== "" || visible.length > 0;
+    this.label = renderIssueList({
+      root: this.root,
+      issues: this.issues,
+      graph: this.graph,
+      plans: this.plans,
+      runs: this.runs,
+      query: this.query,
+      label: this.label,
+      error: this.error,
+      loading: this.loading,
+    });
   }
 
   private wire(): void {

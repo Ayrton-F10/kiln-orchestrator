@@ -20,6 +20,29 @@ HTMLDialogElement.prototype.close = function close(
 
 const workspaces = [{ cwd: "/projects/first", label: "First project" }];
 
+const mockWorkGraph = {
+  version: 1,
+  revision: 1,
+  nodes: [
+    {
+      id: "issue:owner/repo#101",
+      issueRef: "owner/repo#101",
+      contentSource: "tracker",
+      title: "Fix login redirect",
+      acceptance: [],
+      dependsOn: [],
+    },
+    {
+      id: "issue:owner/repo#101/child",
+      parentId: "issue:owner/repo#101",
+      contentSource: "local",
+      title: "Child",
+      acceptance: [],
+      dependsOn: [],
+    },
+  ],
+};
+
 const requestUrl = (input: RequestInfo | URL): string => {
   if (typeof input === "string") {
     return input;
@@ -73,6 +96,9 @@ const mount = async (): Promise<{
           tracker: "github-issues",
           issues: mockIssues(),
         });
+      }
+      case "/api/work-graph": {
+        return Response.json({ graph: mockWorkGraph });
       }
       case "/api/agents": {
         return Response.json([{ name: "opencode", defaultModel: "default" }]);
@@ -134,6 +160,18 @@ test("opens the Issues view, hides the run list and search, and shows the count"
   const badge = query(shell, "#issues-count", HTMLElement);
   expect(badge.hidden).toBe(false);
   expect(badge.textContent).toBe(String(mockIssues().length));
+});
+
+test("shows the work graph's sub-issue count on an issue row", async () => {
+  const { shell, issueList } = await mount();
+  const issues = shadowRoot(issueList);
+  fireEvent.click(query(shell, "#issues-nav", HTMLButtonElement));
+  await waitFor(() => {
+    expect(issues.querySelectorAll(".issue").length).toBeGreaterThan(0);
+  });
+  const row = issues.querySelector('li[data-ref="owner/repo#101"]');
+  expect(row).not.toBeNull();
+  expect(row?.querySelector(".sub-issues")?.textContent).toBe("1 sub-issue");
 });
 
 test("prefills New orchestration from an issue and does not launch it", async () => {

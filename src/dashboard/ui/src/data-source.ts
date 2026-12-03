@@ -1,6 +1,11 @@
 import { dashboardApi } from "./dashboard-url.js";
-import { isDashboardState, isIssuesResult } from "./data-source-guards.js";
-import { isOptionalString, isRecord, readJson, stringField } from "./dom.js";
+import {
+  isDashboardState,
+  isIssuesResult,
+  isProjectConfig,
+  isWorkGraphResult,
+} from "./data-source-guards.js";
+import { isRecord, readJson, stringField } from "./dom.js";
 import type {
   ConnectionStatus,
   DashboardRun,
@@ -8,7 +13,9 @@ import type {
   IssuesResult,
   OrchestrationHistory,
   OrchestrationHistoryEdit,
+  ProjectConfig,
   StreamEvent,
+  WorkGraphResult,
 } from "./types.js";
 
 import { mockIssues, mockRuns } from "./data-source-mock.js";
@@ -16,17 +23,11 @@ import { mockIssues, mockRuns } from "./data-source-mock.js";
 export { isListedIssue } from "./data-source-guards.js";
 export { mockIssues, mockRuns } from "./data-source-mock.js";
 
+export type { ProjectConfig } from "./types.js";
+
 export interface DataSourceHandlers {
   readonly onState: (state: DashboardState) => void;
   readonly onStatus: (status: ConnectionStatus) => void;
-}
-
-export interface ProjectConfig {
-  readonly projectCode?: string;
-  readonly agent?: string;
-  readonly model?: string;
-  readonly sandboxProvider?: string;
-  readonly reviewAgent?: string;
 }
 
 /** The single seam between the UI and its data, mock or real. */
@@ -35,6 +36,8 @@ export interface DataSource {
   readonly getProjectConfig: (signal: AbortSignal) => Promise<ProjectConfig>;
   /** List this workspace's open issues, or why they cannot be listed. */
   readonly getIssues: (signal: AbortSignal) => Promise<IssuesResult>;
+  /** Read this workspace's durable issue/sub-issue graph. */
+  readonly getWorkGraph: (signal: AbortSignal) => Promise<WorkGraphResult>;
   /** Subscribe to live updates. Returns an unsubscribe function. */
   readonly subscribe: (handlers: DataSourceHandlers) => () => void;
   readonly abort: (runId: string) => Promise<void>;
@@ -44,17 +47,6 @@ export interface DataSource {
     edit: OrchestrationHistoryEdit,
   ) => Promise<OrchestrationHistory>;
 }
-
-const CONFIG_KEYS = [
-  "projectCode",
-  "agent",
-  "model",
-  "sandboxProvider",
-  "reviewAgent",
-] as const;
-
-const isProjectConfig = (value: unknown): value is ProjectConfig =>
-  isRecord(value) && CONFIG_KEYS.every((key) => isOptionalString(value[key]));
 
 const isOrchestrationHistory = (
   value: unknown,
@@ -134,6 +126,10 @@ export class MockDataSource implements DataSource {
     return { tracker: "github-issues", issues: mockIssues() };
   }
 
+  async getWorkGraph(): Promise<WorkGraphResult> {
+    return { graph: { version: 1, revision: 0, nodes: [] } };
+  }
+
   async editHistory(): Promise<OrchestrationHistory> {
     throw new Error("Editing history requires a live dashboard.");
   }
@@ -199,6 +195,15 @@ export class RealDataSource implements DataSource {
       () => "Could not load the project's issues.",
     );
     return readJson(response, isIssuesResult);
+  }
+
+  async getWorkGraph(signal: AbortSignal): Promise<WorkGraphResult> {
+    const response = await this.request(
+      "/api/work-graph",
+      { signal },
+      () => "Could not load the work graph.",
+    );
+    return readJson(response, isWorkGraphResult);
   }
 
   subscribe(handlers: DataSourceHandlers): () => void {
