@@ -267,7 +267,7 @@ export type DashboardEvent = {
     readonly event: AgentStreamEvent;
     readonly timestamp: Date;
 } | {
-    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "run_aborted" | "run_diff_updated" | "jj_updated" | "plan_declared" | "task_blocked" | "task_finished" | "orchestration_started" | "orchestration_finished" | "orchestration_history_updated";
+    readonly type: "run_started" | "iteration_started" | "iteration_completed" | "run_completed" | "run_failed" | "run_aborted" | "run_diff_updated" | "jj_updated" | "plan_declared" | "task_blocked" | "task_finished" | "work_graph_updated" | "orchestration_started" | "orchestration_finished" | "orchestration_history_updated";
     readonly runId: string;
     readonly workspaceName?: string;
     readonly iteration?: number;
