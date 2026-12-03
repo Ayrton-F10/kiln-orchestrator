@@ -8,6 +8,7 @@ import {
 import { serveDiff, serveReport } from "./diff-routes.js";
 import { serveOrchestrate } from "./orchestrate-route.js";
 import type { Route, RouteContext } from "./route-types.js";
+import { serveReplaceWorkGraph, serveWorkGraph } from "./work-graph-routes.js";
 
 const workspaceRegistry = (context: RouteContext, url: URL) => {
   const workspace =
@@ -42,6 +43,16 @@ export const workRoutes: readonly Route[] = [
     method: "GET",
     matches: (url) => url.pathname === "/api/state",
     handle: (context, url) => serveState(context, url),
+  },
+  {
+    method: "GET",
+    matches: (url) => url.pathname === "/api/work-graph",
+    handle: (context, url) => serveWorkGraph(context, url),
+  },
+  {
+    method: "PUT",
+    matches: (url) => url.pathname === "/api/work-graph",
+    handle: (context, url) => serveReplaceWorkGraph(context, url),
   },
   {
     method: "GET",

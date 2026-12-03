@@ -170,6 +170,7 @@ export type DashboardEvent =
         | "plan_declared"
         | "task_blocked"
         | "task_finished"
+        | "work_graph_updated"
         | "orchestration_started"
         | "orchestration_finished"
         | "orchestration_history_updated";
