@@ -1,7 +1,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { upsertPlanWorkGraph } from "./dashboard/work-graph-plan.js";
-import type { OrchestrateError } from "./orchestrate/index.js";
+import type { OrchestrateError, PlanNode } from "./orchestrate/index.js";
 import { runIntegration } from "./OrchestrateServiceIntegration.js";
 import { declarePlan, resolveTasks } from "./OrchestrateServicePlan.js";
 import type { PhasesParams, ResolvedPlan } from "./OrchestrateServicePlan.js";
@@ -44,8 +44,9 @@ const runMerger = (params: {
 const recordPlanGraph = (
   params: PhasesParams,
   plan: ResolvedPlan["plan"],
+  tree: readonly PlanNode[] | undefined,
 ): Effect.Effect<void, never, FileSystem.FileSystem> =>
-  upsertPlanWorkGraph(params.cwd, plan).pipe(
+  upsertPlanWorkGraph(params.cwd, plan, tree).pipe(
     Effect.catchAll((error) =>
       params.display.status(
         `Could not record the work graph: ${error.message}`,
@@ -67,13 +68,13 @@ export const runOrchestrationPhases = (
       params.retryRun !== undefined && params.retryRun.meta?.phase !== "planner"
         ? dashboard.plans.get(params.orchestrationId)
         : undefined;
-    const tasks = yield* resolveTasks(params, resumePlan);
-    if (tasks === undefined || signal.aborted) {
+    const planned = yield* resolveTasks(params, resumePlan);
+    if (planned === undefined || signal.aborted) {
       return;
     }
-    const resolved = yield* declarePlan(params, tasks, resumePlan);
+    const resolved = yield* declarePlan(params, planned.tasks, resumePlan);
     if (resumePlan === undefined) {
-      yield* recordPlanGraph(params, resolved.plan);
+      yield* recordPlanGraph(params, resolved.plan, planned.tree);
     }
     const integratedTasks = new Set(resolved.plan.integratedTasks);
     yield* runWaves({

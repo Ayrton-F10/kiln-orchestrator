@@ -10,7 +10,7 @@ Pass `--issue owner/repo#123` (or fill the Issue field in the dashboard launch f
 
 ## Planning
 
-A planner [agent](./glossary.md#agent) reads the document inside a [sandbox](./glossary.md#sandbox) and emits a set of [tasks](./glossary.md#task), each with a branch, acceptance criteria and dependencies. Sandcastle places them in waves: every task in a wave can run at once. When a wave finishes, its completed tasks are integrated before the next wave starts, so a task that depends on another begins from code that contains its dependency's changes. A dependency that fails blocks the tasks that need it.
+A planner [agent](./glossary.md#agent) reads the document inside a [sandbox](./glossary.md#sandbox) and emits a tree of [tasks](./glossary.md#task). A task is either a deliverable, with a branch, acceptance criteria and dependencies, or a group of smaller tasks. Kiln expands the tree into a flat dependency graph: a dependency on a group waits for every deliverable inside it, and a group's dependencies apply to its contents. It then places the deliverables in waves: every task in a wave can run at once. When a wave finishes, its completed tasks are integrated before the next wave starts, so a task that depends on another begins from code that contains its dependency's changes. A dependency that fails blocks the tasks that need it.
 
 The planner never enumerates phases. Phases are structural — planner, implementer, reviewer, fixer, re-reviewer and merger — so a deliverable that never started still appears in the dashboard, marked as queued.
 

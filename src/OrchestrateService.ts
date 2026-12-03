@@ -1,4 +1,6 @@
 export {
+  expandPlan,
+  parsePlan,
   planOrchestrationWaves,
   resolveOrchestrateConfig,
 } from "./orchestrate/index.js";
@@ -7,6 +9,7 @@ export type {
   OrchestrateFileConfig,
   OrchestrateFlags,
   OrchestrateTask,
+  PlanNode,
   ReviewAgent,
 } from "./orchestrate/index.js";
 export { orchestrateRepo } from "./OrchestrateServiceRun.js";

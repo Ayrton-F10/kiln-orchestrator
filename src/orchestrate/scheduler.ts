@@ -1,20 +1,6 @@
 import { z } from "zod";
 import type { OrchestrateTask } from "./config.js";
 
-/** The Standard Schema for the planner's `<plan>` payload. */
-export const planSchema = z.object({
-  tasks: z.array(
-    z.object({
-      key: z.string().min(1),
-      title: z.string().min(1),
-      body: z.string().min(1),
-      acceptance: z.array(z.string()).default([]),
-      dependsOn: z.array(z.string()).default([]),
-      branch: z.string().min(1),
-    }),
-  ),
-});
-
 /** A complete, single deliverable supplied directly by the caller. */
 export const directTaskSchema = z.strictObject({
   key: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
@@ -58,50 +44,6 @@ const indexTaskGraph = (
     }
   }
   return byKey;
-};
-
-/** Depth-first walk that rejects a cycle anywhere in the graph. */
-const assertAcyclic = (
-  byKey: ReadonlyMap<string, OrchestrateTask>,
-  tasks: readonly OrchestrateTask[],
-): void => {
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const visit = (key: string): void => {
-    if (visiting.has(key)) {
-      throw new Error(`The plan has a dependency cycle at ${key}.`);
-    }
-    if (visited.has(key)) {
-      return;
-    }
-    visiting.add(key);
-    for (const dependency of byKey.get(key)?.dependsOn ?? []) {
-      visit(dependency);
-    }
-    visiting.delete(key);
-    visited.add(key);
-  };
-  for (const task of tasks) {
-    visit(task.key);
-  }
-};
-
-/**
- * Validate the planner's output and its dependency graph: unique keys, known
- * dependencies and no cycles.
- */
-export const parsePlan = (input: unknown): readonly OrchestrateTask[] => {
-  const parsed = planSchema.parse(input);
-  const byKey = indexTaskGraph(parsed.tasks);
-  assertAcyclic(byKey, parsed.tasks);
-  return parsed.tasks.map((task) => ({
-    key: task.key,
-    title: task.title,
-    body: task.body,
-    acceptance: task.acceptance,
-    dependsOn: task.dependsOn,
-    branch: task.branch,
-  }));
 };
 
 const readyTasks = (

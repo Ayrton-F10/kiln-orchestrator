@@ -19,6 +19,8 @@ export type {
   ResolvedPackageCache,
 } from "./packageCaches.js";
 export {
+  expandPlan,
+  parsePlan,
   planOrchestrationWaves,
   resolveOrchestrateConfig,
 } from "./OrchestrateService.js";
@@ -27,6 +29,7 @@ export type {
   OrchestrateFileConfig,
   OrchestrateFlags,
   OrchestrateTask,
+  PlanNode,
   ReviewAgent,
 } from "./OrchestrateService.js";
 export {

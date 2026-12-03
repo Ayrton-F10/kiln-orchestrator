@@ -27,7 +27,7 @@ export interface IssueListRenderState {
   readonly loading: boolean;
 }
 
-/** Count the direct sub-issues each tracker issue owns in the work graph. */
+/** Count every node below each tracker issue, groups included. */
 export const subIssueCounts = (
   graph: WorkGraph | undefined,
 ): ReadonlyMap<string, number> => {
@@ -35,14 +35,23 @@ export const subIssueCounts = (
   if (graph === undefined) {
     return counts;
   }
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+  const children = new Map<string, string[]>();
   for (const node of graph.nodes) {
     if (node.parentId === undefined) {
       continue;
     }
-    const parent = byId.get(node.parentId);
-    if (parent?.issueRef !== undefined) {
-      counts.set(parent.issueRef, (counts.get(parent.issueRef) ?? 0) + 1);
+    const siblings = children.get(node.parentId) ?? [];
+    siblings.push(node.id);
+    children.set(node.parentId, siblings);
+  }
+  const countBelow = (id: string): number =>
+    (children.get(id) ?? []).reduce(
+      (total, child) => total + 1 + countBelow(child),
+      0,
+    );
+  for (const node of graph.nodes) {
+    if (node.issueRef !== undefined) {
+      counts.set(node.issueRef, countBelow(node.id));
     }
   }
   return counts;

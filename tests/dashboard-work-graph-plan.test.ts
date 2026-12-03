@@ -47,6 +47,42 @@ const plan = {
   ],
 };
 
+const nestedPlan = {
+  tasks: [
+    {
+      key: "foundation",
+      title: "Foundation",
+      body: "Lay the foundation.",
+      acceptance: ["The foundation exists."],
+      dependsOn: [],
+      branch: "sandcastle/foundation",
+    },
+    {
+      key: "feature",
+      title: "Feature",
+      dependsOn: ["foundation"],
+      children: [
+        {
+          key: "api",
+          title: "API",
+          body: "Build the API.",
+          acceptance: ["The API works."],
+          dependsOn: [],
+          branch: "sandcastle/api",
+        },
+        {
+          key: "ui",
+          title: "UI",
+          body: "Build the UI.",
+          acceptance: ["The UI works."],
+          dependsOn: ["api"],
+          branch: "sandcastle/ui",
+        },
+      ],
+    },
+  ],
+};
+
 const event = (text: string): string =>
   JSON.stringify({ type: "text", part: { type: "text", text } });
 
@@ -148,6 +184,79 @@ esac
         expect(byId.get("issue:owner/repo#7/second")).toMatchObject({
           parentId: "issue:owner/repo#7",
           dependsOn: ["issue:owner/repo#7/first"],
+        });
+      } finally {
+        await dashboard.close();
+      }
+    },
+    30_000,
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "projects a hierarchical plan into group and deliverable nodes",
+    async () => {
+      const root = tempRepo();
+      const bin = mkdtempSync(join(tmpdir(), "work-graph-plan-bin-"));
+      dirs.push(root, bin);
+      mkdirSync(join(root, ".sandcastle"));
+      writeFileSync(
+        join(root, ".sandcastle", "config.json"),
+        JSON.stringify({
+          agent: "opencode",
+          sandboxProvider: "no-sandbox",
+          reviewAgent: "builtin",
+        }),
+      );
+      writeFileSync(
+        join(bin, "opencode"),
+        `#!/bin/sh
+for arg do prompt="$arg"; done
+case "$prompt" in
+  *'# TASK DOCUMENT'*) printf '%s\\n' '${event(`<plan>${JSON.stringify(nestedPlan)}</plan>`)}' ;;
+  *) printf '%s\\n' '${event("<promise>COMPLETE</promise>")}' ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
+      const dashboard = await startDashboard({ cwd: root, vcs: "git" });
+      try {
+        const response = await launch(dashboard.url, {
+          prompt: "Build the fixture.",
+          issue: "owner/repo#7",
+        });
+        expect(response.status).toBe(202);
+        const readGraph = async () => {
+          const graphResponse = await fetch(graphUrl(dashboard.url, root));
+          return graphSchema.parse(await graphResponse.json());
+        };
+        await expect
+          .poll(
+            async () => {
+              const payload = await readGraph();
+              return payload.graph.nodes.length;
+            },
+            { timeout: 15_000 },
+          )
+          .toBe(5);
+        const payload = await readGraph();
+        const { nodes } = payload.graph;
+        const byId = new Map(nodes.map((node) => [node.id, node]));
+        const group = byId.get("issue:owner/repo#7/feature");
+        expect(group).toMatchObject({
+          parentId: "issue:owner/repo#7",
+          title: "Feature",
+          acceptance: [],
+          dependsOn: ["issue:owner/repo#7/foundation"],
+        });
+        expect(group?.body).toBeUndefined();
+        expect(byId.get("issue:owner/repo#7/api")).toMatchObject({
+          parentId: "issue:owner/repo#7/feature",
+          dependsOn: [],
+        });
+        expect(byId.get("issue:owner/repo#7/ui")).toMatchObject({
+          parentId: "issue:owner/repo#7/feature",
+          dependsOn: ["issue:owner/repo#7/api"],
         });
       } finally {
         await dashboard.close();

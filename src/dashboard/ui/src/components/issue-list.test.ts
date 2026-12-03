@@ -284,9 +284,17 @@ describe("issue-list", () => {
         },
         {
           id: "issue:o/r#7/b",
-          parentId: "issue:o/r#7",
+          parentId: "issue:o/r#7/a",
           contentSource: "local",
           title: "B",
+          acceptance: [],
+          dependsOn: [],
+        },
+        {
+          id: "issue:o/r#7/c",
+          parentId: "issue:o/r#7/a",
+          contentSource: "local",
+          title: "C",
           acceptance: [],
           dependsOn: [],
         },
@@ -296,7 +304,7 @@ describe("issue-list", () => {
     const root = rootOf(list);
     await waitFor(() => {
       expect(query(root, ".sub-issues", HTMLElement).textContent).toBe(
-        "2 sub-issues",
+        "3 sub-issues",
       );
     });
   });

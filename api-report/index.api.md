@@ -323,6 +323,9 @@ export interface ExecResult {
 }
 
 // @public
+export const expandPlan: (nodes: readonly PlanNode[]) => readonly OrchestrateTask[];
+
+// @public
 export const findClaudeSessionOnHost: (id: string, projectsDir?: string) => Promise<HostSessionLookup>;
 
 // @public
@@ -760,6 +763,9 @@ export const packageManagerFor: (args: {
     readonly lockfiles?: readonly string[] | undefined;
 }) => ProjectPackageManager;
 
+// @public
+export const parsePlan: (input: unknown) => readonly PlanNode[];
+
 // @public (undocumented)
 export const pi: (model: string, options?: PiOptions) => AgentProvider & {
     readonly sessionStorage: AgentSessionStorage;
@@ -774,6 +780,24 @@ export interface PiOptions {
         readonly sandboxSessionsDir?: string;
     };
     readonly thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+}
+
+// @public
+export interface PlanNode {
+    // (undocumented)
+    readonly acceptance: readonly string[];
+    // (undocumented)
+    readonly body?: string;
+    // (undocumented)
+    readonly branch?: string;
+    // (undocumented)
+    readonly children?: readonly PlanNode[];
+    // (undocumented)
+    readonly dependsOn: readonly string[];
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly title: string;
 }
 
 // @public
