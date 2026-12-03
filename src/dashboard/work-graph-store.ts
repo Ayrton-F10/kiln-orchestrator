@@ -145,26 +145,32 @@ const pinnedIssueRefConflict = (
   return undefined;
 };
 
+const mergeNodes = (
+  current: WorkGraph,
+  incoming: readonly WorkGraphNode[],
+): readonly WorkGraphNode[] => {
+  const byId = new Map(current.nodes.map((node) => [node.id, node]));
+  for (const node of incoming) {
+    byId.set(node.id, node);
+  }
+  return [...byId.values()];
+};
+
 /**
- * Replace the graph's nodes when the caller is on the current revision.
- *
- * The write is serialized by a lock file and lands atomically through a
- * temporary file, so a crash leaves the previous graph intact.
+ * Mutate the graph under the lock, so a read-modify-write cannot interleave
+ * with another writer. A crash leaves the previous graph intact.
  */
-export const replaceWorkGraph = (
+const commitWorkGraph = (
   cwd: string,
-  nodes: readonly WorkGraphNode[],
-  expectedRevision: number,
+  build: (
+    current: WorkGraph,
+  ) => Effect.Effect<readonly WorkGraphNode[], WorkGraphError>,
 ): Effect.Effect<WorkGraph, WorkGraphError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     yield* acquireLock(cwd);
     return yield* Effect.gen(function* () {
       const current = yield* readWorkGraph(cwd);
-      if (current.revision !== expectedRevision) {
-        return yield* new WorkGraphConflictError({
-          message: `The work graph is at revision ${String(current.revision)}, not ${String(expectedRevision)}. Refresh and try again.`,
-        });
-      }
+      const nodes = yield* build(current);
       const graph = yield* parseWorkGraph({
         version: 1,
         revision: current.revision + 1,
@@ -178,3 +184,28 @@ export const replaceWorkGraph = (
       return graph;
     }).pipe(Effect.ensuring(releaseLock(cwd)));
   });
+
+/** Replace every node when the caller is on the current revision. */
+export const replaceWorkGraph = (
+  cwd: string,
+  nodes: readonly WorkGraphNode[],
+  expectedRevision: number,
+): Effect.Effect<WorkGraph, WorkGraphError, FileSystem.FileSystem> =>
+  commitWorkGraph(cwd, (current) =>
+    current.revision === expectedRevision
+      ? Effect.succeed(nodes)
+      : Effect.fail(
+          new WorkGraphConflictError({
+            message: `The work graph is at revision ${String(current.revision)}, not ${String(expectedRevision)}. Refresh and try again.`,
+          }),
+        ),
+  );
+
+/** Merge nodes by id, preserving everything the caller did not name. */
+export const upsertWorkGraphNodes = (
+  cwd: string,
+  incoming: readonly WorkGraphNode[],
+): Effect.Effect<WorkGraph, WorkGraphError, FileSystem.FileSystem> =>
+  commitWorkGraph(cwd, (current) =>
+    Effect.succeed(mergeNodes(current, incoming)),
+  );

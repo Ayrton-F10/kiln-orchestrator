@@ -83,6 +83,20 @@ test("reads the issue list for the workspace", async () => {
   expect(init?.signal).toBeInstanceOf(AbortSignal);
 });
 
+test("reads the work graph for the workspace", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () =>
+    Response.json({ graph: { version: 1, revision: 2, nodes: [] } }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await new RealDataSource("/project").getWorkGraph(
+    new AbortController().signal,
+  );
+  expect(result.graph.revision).toBe(2);
+  const [url, init] = firstCall(fetcher.mock.calls);
+  expect(url).toBe("/api/work-graph?cwd=%2Fproject");
+  expect(init?.signal).toBeInstanceOf(AbortSignal);
+});
+
 test("reopens the prefixed event stream after Kiln returns a 503", async () => {
   vi.useFakeTimers();
   const originalUrl = location.href;

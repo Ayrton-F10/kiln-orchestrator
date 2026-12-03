@@ -108,6 +108,41 @@ export interface IssuesResult {
   readonly error?: string;
 }
 
+/** One issue or sub-issue in the local work graph. */
+export interface WorkGraphNode {
+  readonly id: string;
+  readonly issueRef?: string;
+  readonly parentId?: string;
+  readonly contentSource: "tracker" | "local";
+  readonly title: string;
+  readonly body?: string;
+  readonly acceptance: readonly string[];
+  readonly dependsOn: readonly string[];
+  readonly branch?: string;
+}
+
+/** The durable decomposition of issues into sub-issues and their edges. */
+export interface WorkGraph {
+  readonly version: 1;
+  readonly revision: number;
+  readonly nodes: readonly WorkGraphNode[];
+}
+
+/** What `GET /api/work-graph` returns for one workspace. */
+export interface WorkGraphResult {
+  readonly graph: WorkGraph;
+  readonly error?: string;
+}
+
+/** Project settings the dashboard can show. */
+export interface ProjectConfig {
+  readonly projectCode?: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly sandboxProvider?: string;
+  readonly reviewAgent?: string;
+}
+
 export interface Change {
   readonly changeId: string;
   readonly commitId: string;

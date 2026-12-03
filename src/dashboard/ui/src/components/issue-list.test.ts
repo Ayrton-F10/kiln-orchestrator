@@ -2,7 +2,12 @@ import { fireEvent, waitFor } from "@testing-library/dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isListedIssue } from "../data-source.js";
 import type { DataSource } from "../data-source.js";
-import type { DashboardRun, ListedIssue, OrchestrationPlan } from "../types.js";
+import type {
+  DashboardRun,
+  ListedIssue,
+  OrchestrationPlan,
+  WorkGraph,
+} from "../types.js";
 import { defineIssueList, IssueList } from "./issue-list.js";
 
 defineIssueList();
@@ -48,11 +53,15 @@ const plannedRun = (status: DashboardRun["status"]): DashboardRun => ({
 const issueSource = (
   issues: readonly ListedIssue[],
   error?: string,
-): Pick<DataSource, "getIssues"> => ({
+  graph?: WorkGraph,
+): Pick<DataSource, "getIssues" | "getWorkGraph"> => ({
   getIssues: vi.fn<DataSource["getIssues"]>(async () => ({
     tracker: "github-issues",
     issues,
     ...(error === undefined ? {} : { error }),
+  })),
+  getWorkGraph: vi.fn<DataSource["getWorkGraph"]>(async () => ({
+    graph: graph ?? { version: 1, revision: 0, nodes: [] },
   })),
 });
 
@@ -60,6 +69,7 @@ interface MountOptions {
   readonly issues: readonly ListedIssue[];
   readonly plans?: readonly OrchestrationPlan[];
   readonly runs?: readonly DashboardRun[];
+  readonly graph?: WorkGraph;
   readonly error?: string;
 }
 
@@ -67,12 +77,13 @@ const mount = ({
   issues,
   plans = [],
   runs = [],
+  graph,
   error,
 }: MountOptions): {
   list: IssueList;
-  source: Pick<DataSource, "getIssues">;
+  source: Pick<DataSource, "getIssues" | "getWorkGraph">;
 } => {
-  const source = issueSource(issues, error);
+  const source = issueSource(issues, error, graph);
   const list = new IssueList();
   document.body.append(list);
   list.open(source, plans, runs);
@@ -248,6 +259,46 @@ describe("issue-list", () => {
     query(root, '[data-action="orchestrate"]', HTMLButtonElement).click();
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]?.ref).toBe("o/r#7");
+  });
+
+  it("shows an issue's sub-issue count from the work graph", async () => {
+    const graph: WorkGraph = {
+      version: 1,
+      revision: 1,
+      nodes: [
+        {
+          id: "issue:o/r#7",
+          issueRef: "o/r#7",
+          contentSource: "tracker",
+          title: "Fix login",
+          acceptance: [],
+          dependsOn: [],
+        },
+        {
+          id: "issue:o/r#7/a",
+          parentId: "issue:o/r#7",
+          contentSource: "local",
+          title: "A",
+          acceptance: [],
+          dependsOn: [],
+        },
+        {
+          id: "issue:o/r#7/b",
+          parentId: "issue:o/r#7",
+          contentSource: "local",
+          title: "B",
+          acceptance: [],
+          dependsOn: [],
+        },
+      ],
+    };
+    const { list } = mount({ issues: [issue()], graph });
+    const root = rootOf(list);
+    await waitFor(() => {
+      expect(query(root, ".sub-issues", HTMLElement).textContent).toBe(
+        "2 sub-issues",
+      );
+    });
   });
 
   it("joins a linked orchestration and updates its status", async () => {
