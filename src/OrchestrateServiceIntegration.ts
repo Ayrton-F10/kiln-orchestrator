@@ -56,13 +56,13 @@ export interface IntegrationParams {
   readonly integratedTasks: Set<string>;
 }
 
-/** Publish the reviewed jj revision when review already settled the change. */
+/** Publish a wave's single reviewed jj revision without invoking the merger. */
 const tryJjIntegration = (
   params: IntegrationParams,
 ): Effect.Effect<boolean, OrchestrateError> =>
   Effect.gen(function* () {
-    const { config, cwd, tasks, completed, bookmark } = params;
-    const single = tasks.length === 1 ? completed[0] : undefined;
+    const { config, cwd, completed, bookmark } = params;
+    const single = completed.length === 1 ? completed[0] : undefined;
     if (config.vcs !== "jj" || single?.reviewedRevision === undefined) {
       return false;
     }

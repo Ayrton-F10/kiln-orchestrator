@@ -67,11 +67,13 @@ export const runOrchestrationPhases = (
         taskKey: params.retryRun?.meta?.taskKey,
         phase: params.retryRun?.meta?.phase,
       },
+      // Integrate each wave before the next one starts, so a dependent
+      // deliverable forks from code that contains its dependencies.
+      afterWave: () => runMerger({ phases: params, resolved, integratedTasks }),
     });
     if (signal.aborted) {
       return;
     }
-    yield* runMerger({ phases: params, resolved, integratedTasks });
     yield* finishOrchestration({
       dashboard,
       state,
