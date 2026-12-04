@@ -2,10 +2,8 @@ import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { createSandbox } from "./createSandbox.js";
 import { loadAndRenderPrompt } from "./orchestrate/index.js";
-import type {
-  OrchestrateError,
-  OrchestrateTaskResult,
-} from "./orchestrate/index.js";
+import type { OrchestrateTaskResult } from "./orchestrate/index.js";
+import { OrchestrateError } from "./orchestrate/config.js";
 import { attempt, finishPhase } from "./OrchestrateServiceShared.js";
 import {
   closeSandbox,
@@ -73,17 +71,32 @@ const executeTask = (
   OrchestrateError,
   FileSystem.FileSystem
 > =>
-  Effect.flatMap(context.makeSandbox(), (provider) =>
-    attempt(`Could not create workspace for ${context.task.key}`, () =>
-      createSandbox({
-        branch: context.task.branch,
-        cwd: context.cwd,
-        vcs: context.vcs,
-        sandbox: provider,
-        _orchestrationWorkspace: context.retryRun?.checkpoint?.workspace,
-      }),
-    ).pipe(Effect.flatMap((sandbox) => runTaskInSandbox(context, sandbox))),
-  );
+  Effect.gen(function* () {
+    const provider = yield* context.makeSandbox();
+    const sandbox = yield* attempt(
+      `Could not create workspace for ${context.task.key}`,
+      () =>
+        createSandbox({
+          branch: context.task.branch,
+          cwd: context.cwd,
+          vcs: context.vcs,
+          sandbox: provider,
+          _orchestrationWorkspace: context.retryRun?.checkpoint?.workspace,
+        }),
+    );
+    // Where the agent's work is, so a failure can point at it. A failed
+    // deliverable keeps its workspace: the work is recoverable, and the
+    // operator needs to know where to look.
+    const workspacePath = sandbox.worktreePath;
+    return yield* runTaskInSandbox(context, sandbox).pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestrateError({
+            message: `${error.message}\n\nThe agent's work was kept in ${workspacePath}.`,
+          }),
+      ),
+    );
+  });
 
 export const executeTaskSafely = (
   context: TaskContext,

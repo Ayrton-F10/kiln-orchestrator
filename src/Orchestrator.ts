@@ -1,6 +1,6 @@
 import { Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
-import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
+import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
 import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { Display } from "./Display.js";
 import type {
@@ -38,6 +38,62 @@ export type { ParsedStreamEvent, IterationUsage } from "./AgentProvider.js";
 
 const IDLE_WARNING_INTERVAL_MS = 60_000;
 
+/**
+ * The message a failed agent invocation reports. The detail is the agent's
+ * stderr, then the error it reported in its own stream, then its output, then
+ * the tail of its stdout.
+ */
+const agentFailureMessage = (params: {
+  readonly providerName: string;
+  readonly exitCode: number;
+  readonly stderr: string;
+  readonly streamError: string | undefined;
+  readonly resultText: string;
+  readonly stdout: string;
+}): string => {
+  let detail = params.stderr;
+  if (!detail.trim()) {
+    detail = params.streamError ?? "";
+  }
+  if (!detail.trim()) {
+    detail = params.resultText;
+  }
+  if (!detail.trim()) {
+    const lines = params.stdout.split("\n").filter((l) => l.trim());
+    detail = lines.slice(-20).join("\n");
+  }
+  return `${params.providerName} exited with code ${params.exitCode}:\n${detail}`;
+};
+
+/**
+ * What a non-zero exit means.
+ *
+ * An agent that signalled completion has finished its work: a CLI that
+ * prints the signal and then exits non-zero — a failed tool command at the
+ * end of its turn, say — has still done the work. The exit code is reported
+ * and the iteration completes, so the work is kept. Without the signal, the
+ * exit code fails the iteration, as it always has.
+ */
+const handleNonZeroExit = (params: {
+  readonly providerName: string;
+  readonly exitCode: number;
+  readonly stderr: string;
+  readonly streamError: string | undefined;
+  readonly resultText: string;
+  readonly stdout: string;
+  readonly completionDetected: boolean;
+  readonly onExitAfterCompletion: (exitCode: number) => void;
+}): Effect.Effect<void, SandboxError> =>
+  params.completionDetected
+    ? Effect.sync(() => {
+        params.onExitAfterCompletion(params.exitCode);
+      })
+    : Effect.fail(
+        new AgentError({
+          message: agentFailureMessage(params),
+        }),
+      );
+
 const invokeAgent = (
   sandbox: SandboxService,
   sandboxRepoDir: string,
@@ -51,6 +107,7 @@ const invokeAgent = (
   onRawLine: (line: string) => void,
   onIdleWarning: (minutes: number) => void,
   onCompletionTimeout: (timeoutMs: number) => void,
+  onExitAfterCompletion: (exitCode: number) => void,
   onContextWindow: (contextWindow: ContextWindow) => void,
   idleWarningIntervalMs: number = IDLE_WARNING_INTERVAL_MS,
   resumeSession?: string,
@@ -244,22 +301,15 @@ const invokeAgent = (
       });
 
       if (execResult.exitCode !== 0) {
-        // Prefer stderr; fall back to the stream's own error, then resultText
-        // (from parsed stream events), then to the tail of raw stdout (last
-        // 20 non-empty lines).
-        let errorDetail = execResult.stderr;
-        if (!errorDetail.trim()) {
-          errorDetail = streamError ?? "";
-        }
-        if (!errorDetail.trim()) {
-          errorDetail = resultText;
-        }
-        if (!errorDetail.trim()) {
-          const lines = execResult.stdout.split("\n").filter((l) => l.trim());
-          errorDetail = lines.slice(-20).join("\n");
-        }
-        return yield* new AgentError({
-          message: `${provider.name} exited with code ${execResult.exitCode}:\n${errorDetail}`,
+        yield* handleNonZeroExit({
+          providerName: provider.name,
+          exitCode: execResult.exitCode,
+          stderr: execResult.stderr,
+          streamError,
+          resultText,
+          stdout: execResult.stdout,
+          completionDetected,
+          onExitAfterCompletion,
         });
       }
 
@@ -809,6 +859,16 @@ export const orchestrate = (
                     onRawLine,
                     onIdleWarning,
                     onCompletionTimeout,
+                    (exitCode: number) => {
+                      runFork(
+                        display.status(
+                          label(
+                            `Agent signalled completion and then exited with code ${exitCode} — keeping its work.`,
+                          ),
+                          "warn",
+                        ),
+                      );
+                    },
                     onContextWindow,
                     options._idleWarningIntervalMs,
                     iterationResumeSession,

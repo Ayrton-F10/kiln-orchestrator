@@ -32,8 +32,8 @@ import type {
   DoctorOptions,
   DoctorReport,
 } from "./doctorReport.js";
-import { readPiCatalog } from "./piConfig.js";
-import type { PiCatalog } from "./piConfig.js";
+import { readPiCatalog } from "./kiln/provision/pi/piConfig.js";
+import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
 
 export {
   doctorSeverity,
