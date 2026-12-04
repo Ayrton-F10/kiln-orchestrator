@@ -819,6 +819,9 @@ export interface PiOptions {
 }
 
 // @public
+export const piProvisioner: SandboxProvisioner;
+
+// @public
 export interface PlanNode {
     // (undocumented)
     readonly acceptance: readonly string[];

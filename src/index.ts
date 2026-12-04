@@ -125,6 +125,7 @@ export type {
   SandboxProvisionerInput,
   SandboxProvisionerSandbox,
 } from "./extensions/SandboxProvisioner.js";
+export { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 export type {
   SandcastleExtensions,
   VcsChange,
