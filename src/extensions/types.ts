@@ -1,4 +1,5 @@
 import type { RunObserver } from "./RunObserver.js";
+import type { SandboxProvisioner } from "./SandboxProvisioner.js";
 
 /**
  * One change reported by a run's version control.
@@ -55,4 +56,6 @@ export interface WorkspaceRunResult {
 export interface SandcastleExtensions {
   /** Observers notified of a run's lifecycle and diff events. */
   readonly observers?: readonly RunObserver[];
+  /** Provisioners that prepare a sandbox before the agent runs in it. */
+  readonly provisioners?: readonly SandboxProvisioner[];
 }

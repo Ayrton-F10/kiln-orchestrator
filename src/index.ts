@@ -121,6 +121,11 @@ export type {
   RunObserver,
 } from "./extensions/RunObserver.js";
 export type {
+  SandboxProvisioner,
+  SandboxProvisionerInput,
+  SandboxProvisionerSandbox,
+} from "./extensions/SandboxProvisioner.js";
+export type {
   SandcastleExtensions,
   VcsChange,
   WorkspaceInfo,

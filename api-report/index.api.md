@@ -1245,6 +1245,28 @@ export interface SandboxInteractiveResult {
 // @public
 export type SandboxProvider = BindMountSandboxProvider | IsolatedSandboxProvider | NoSandboxProvider;
 
+// @public
+export interface SandboxProvisioner {
+    readonly beforeAgentRun?: (input: SandboxProvisionerInput) => void | Promise<void>;
+    readonly id: string;
+}
+
+// @public
+export interface SandboxProvisionerInput {
+    readonly agent: AgentProvider;
+    readonly repoDir: string;
+    readonly sandbox: SandboxProvisionerSandbox;
+    readonly sandboxHomedir?: string;
+}
+
+// @public
+export interface SandboxProvisionerSandbox {
+    readonly copyIn: (hostPath: string, sandboxPath: string) => Promise<void>;
+    readonly exec: (command: string) => Promise<{
+        readonly stdout: string;
+    }>;
+}
+
 // @public (undocumented)
 export interface SandboxRunOptions extends ResumeSandboxRunResultOptions {
     readonly agent: AgentProvider;
@@ -1296,6 +1318,7 @@ export interface SandcastleDashboard {
 // @public
 export interface SandcastleExtensions {
     readonly observers?: readonly RunObserver[];
+    readonly provisioners?: readonly SandboxProvisioner[];
 }
 
 // Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts
