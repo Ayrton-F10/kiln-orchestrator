@@ -1,13 +1,11 @@
 import type { Effect } from "effect";
 import type { SyncError, SyncOutPathError } from "./errors.js";
-import type {
-  JjChangeInfo,
-  JjCommandRunnerOption,
-} from "./JjWorkspaceManager.js";
+import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
 import type { BranchStrategy } from "./SandboxProvider.js";
 import type { SandboxService } from "./SandboxFactory.js";
 import type { Timeouts } from "./run.js";
-import type { RunDiffSource } from "./runDiff.js";
+import type { RunDiffSource } from "./extensions/RunObserver.js";
+import type { VcsChange } from "./extensions/types.js";
 
 export interface SandboxHooks {
   readonly host?: {
@@ -70,7 +68,7 @@ export interface SandboxLifecycleResult<A> {
   readonly result: A;
   readonly branch: string;
   readonly commits: { sha: string }[];
-  readonly changes?: JjChangeInfo[];
+  readonly changes?: VcsChange[];
   readonly bookmark?: string;
   readonly workspaceName?: string;
   readonly hasConflicts?: boolean;
