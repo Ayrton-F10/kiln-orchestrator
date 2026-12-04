@@ -4,6 +4,9 @@ import type {
   IssuesResult,
   ListedIssue,
   ProjectConfig,
+  PublishNodeResult,
+  PublishNodeStatus,
+  PublishWorkGraphResult,
   WorkGraph,
   WorkGraphNode,
   WorkGraphResult,
@@ -41,6 +44,7 @@ export const isIssuesResult = (value: unknown): value is IssuesResult =>
   (value.tracker === null || typeof value.tracker === "string") &&
   Array.isArray(value.issues) &&
   value.issues.every((issue: unknown) => isListedIssue(issue)) &&
+  (value.canPublish === undefined || typeof value.canPublish === "boolean") &&
   isOptionalString(value.error);
 
 const isStringArray = (value: unknown): value is readonly string[] =>
@@ -68,3 +72,26 @@ const isWorkGraph = (value: unknown): value is WorkGraph =>
 
 export const isWorkGraphResult = (value: unknown): value is WorkGraphResult =>
   isRecord(value) && isWorkGraph(value.graph) && isOptionalString(value.error);
+
+const isPublishStatus = (value: unknown): value is PublishNodeStatus =>
+  value === "published" ||
+  value === "already-linked" ||
+  value === "skipped" ||
+  value === "failed";
+
+const isPublishNodeResult = (value: unknown): value is PublishNodeResult =>
+  isRecord(value) &&
+  stringField(value, "id") !== undefined &&
+  stringField(value, "title") !== undefined &&
+  isPublishStatus(value.status) &&
+  isOptionalString(value.issueRef) &&
+  isOptionalString(value.url) &&
+  isOptionalString(value.error);
+
+export const isPublishWorkGraphResult = (
+  value: unknown,
+): value is PublishWorkGraphResult =>
+  isRecord(value) &&
+  isWorkGraph(value.graph) &&
+  Array.isArray(value.results) &&
+  value.results.every((entry: unknown) => isPublishNodeResult(entry));

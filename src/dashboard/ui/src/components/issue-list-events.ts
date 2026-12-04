@@ -4,6 +4,7 @@ export interface IssueListCallbacks {
   readonly search: (query: string) => void;
   readonly refresh: () => void;
   readonly label: (label: string) => void;
+  readonly publish: (rootId: string) => void;
   readonly orchestrate: (ref: string) => void;
   readonly selectOrchestration: (orchestrationId: string) => void;
 }
@@ -36,6 +37,16 @@ const issueRefOf = (target: EventTarget | null): string | undefined => {
   }
   const row = button.closest("li[data-ref]");
   return row instanceof HTMLElement ? row.dataset.ref : undefined;
+};
+
+const publishRootOf = (target: EventTarget | null): string | undefined => {
+  if (!(target instanceof Element)) {
+    return undefined;
+  }
+  const button = target.closest("button[data-action='publish']");
+  return button instanceof HTMLButtonElement
+    ? button.dataset.rootId
+    : undefined;
 };
 
 /** Attach the Issues view's DOM listeners after its markup is rendered. */
@@ -71,6 +82,11 @@ export const wireIssueList = (
     const orchestrationId = orchestrationOf(event.target);
     if (orchestrationId !== undefined) {
       callbacks.selectOrchestration(orchestrationId);
+      return;
+    }
+    const rootId = publishRootOf(event.target);
+    if (rootId !== undefined) {
+      callbacks.publish(rootId);
       return;
     }
     const ref = issueRefOf(event.target);

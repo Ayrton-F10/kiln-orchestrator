@@ -101,7 +101,11 @@ export {
   createMockIssueTracker,
   withCache,
 } from "./dashboard/issue-tracker.js";
-export type { IssueTracker } from "./dashboard/issue-tracker.js";
+export type {
+  CreatedIssue,
+  IssueDraft,
+  IssueTracker,
+} from "./dashboard/issue-tracker.js";
 export type {
   JjWorkspace,
   JjChangeInfo,

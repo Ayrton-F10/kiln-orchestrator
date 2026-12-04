@@ -77,4 +77,44 @@ export const ISSUE_LIST_STYLES = `
   }
   .orchestrate:hover { background: var(--hover); }
   .orchestrate .hp-icon { width: 16px; height: 16px; }
+  .publish-drafts {
+    flex: 0 0 auto; font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg)); color: var(--accent);
+  }
+  .publish-drafts:hover { background: color-mix(in srgb, var(--accent) 26%, var(--bg)); }
+  .publish-dialog {
+    border: 0; border-radius: var(--radius); padding: 0;
+    background: var(--bg-elev); color: var(--fg);
+    width: min(560px, calc(100vw - 32px));
+    box-shadow: 0 24px 64px rgb(0 0 0 / 35%);
+  }
+  .publish-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+  .publish-panel { display: grid; gap: 12px; padding: 18px; }
+  .publish-panel h2 { margin: 0; font-size: 16px; }
+  .publish-intro { margin: 0; color: var(--fg-muted); font-size: 13px; }
+  .publish-list, .publish-results ul {
+    list-style: none; margin: 0; padding: 0; display: grid; gap: 4px;
+    max-height: 40vh; overflow: auto;
+  }
+  .publish-draft, .publish-result {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
+    padding: 6px 8px; border-radius: 7px; background: var(--bg); font-size: 13px;
+  }
+  .publish-kind, .publish-status {
+    flex: 0 0 auto; font-size: 11px; text-transform: uppercase;
+    letter-spacing: .04em; color: var(--fg-muted);
+  }
+  .publish-result.published .publish-status { color: var(--success); }
+  .publish-result.failed .publish-status { color: var(--danger); }
+  .publish-draft-title, .publish-result-title { flex: 1 1 auto; min-width: 0; }
+  .publish-result a { color: var(--accent); }
+  .publish-failure {
+    flex: 1 1 100%; margin: 0; color: var(--danger); font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .publish-error { margin: 0; color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
+  .publish-panel menu { display: flex; justify-content: end; gap: 8px; margin: 0; padding: 0; }
+  .publish-close { background: var(--bg); color: var(--fg-muted); }
+  .publish-confirm { background: var(--accent); color: var(--accent-fg); }
+  .publish-confirm:disabled { opacity: .6; cursor: default; }
 `;

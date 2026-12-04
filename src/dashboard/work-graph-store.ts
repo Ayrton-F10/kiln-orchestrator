@@ -145,13 +145,42 @@ const pinnedIssueRefConflict = (
   return undefined;
 };
 
+/**
+ * Once an issue is published, the tracker owns its content. A replan projects
+ * the same deterministic node ids again, so keep the pinned reference and the
+ * published title/acceptance and update only the graph-owned structure.
+ */
+const preserveTrackerContent = (
+  existing: WorkGraphNode,
+  incoming: WorkGraphNode,
+): WorkGraphNode => {
+  if (existing.issueRef === undefined) {
+    return incoming;
+  }
+  return {
+    id: incoming.id,
+    issueRef: existing.issueRef,
+    contentSource: "tracker",
+    title: existing.title,
+    acceptance: existing.acceptance,
+    dependsOn: incoming.dependsOn,
+    ...(incoming.parentId === undefined ? {} : { parentId: incoming.parentId }),
+    ...(existing.body === undefined ? {} : { body: existing.body }),
+    ...(incoming.branch === undefined ? {} : { branch: incoming.branch }),
+  };
+};
+
 const mergeNodes = (
   current: WorkGraph,
   incoming: readonly WorkGraphNode[],
 ): readonly WorkGraphNode[] => {
   const byId = new Map(current.nodes.map((node) => [node.id, node]));
   for (const node of incoming) {
-    byId.set(node.id, node);
+    const existing = byId.get(node.id);
+    byId.set(
+      node.id,
+      existing === undefined ? node : preserveTrackerContent(existing, node),
+    );
   }
   return [...byId.values()];
 };
