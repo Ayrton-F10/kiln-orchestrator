@@ -6,7 +6,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Data, Effect } from "effect";
 
-import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
+import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
 import { shellEscape } from "./AgentProvider.js";
 import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";

@@ -1,6 +1,6 @@
 import { Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
-import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
+import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
 import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { Display } from "./Display.js";
 import type {
