@@ -7,10 +7,19 @@ import type {
   WorkGraph,
 } from "../types.js";
 import { wireIssueList } from "./issue-list-events.js";
+import type { PublishPlan } from "./issue-list-publish.js";
+import { publishPlans, topLevelIssues } from "./issue-list-publish.js";
+import { PublishDialog } from "./issue-list-publish-dialog.js";
 import { renderIssueList } from "./issue-list-render.js";
 import { errorMessage, ISSUE_LIST_MARKUP } from "./issue-list-view.js";
 
 const POLL_MS = 60_000;
+
+const emit = (element: HTMLElement, type: string, detail: unknown): void => {
+  element.dispatchEvent(
+    new CustomEvent(type, { bubbles: true, composed: true, detail }),
+  );
+};
 
 /**
  * The Issues view: lists the project's open issues, filters them locally, and
@@ -18,9 +27,14 @@ const POLL_MS = 60_000;
  */
 export class IssueList extends HTMLElement {
   private readonly root: ShadowRoot;
-  private source: Pick<DataSource, "getIssues" | "getWorkGraph"> | undefined;
+  private source:
+    | Pick<DataSource, "getIssues" | "getWorkGraph" | "publishWorkGraph">
+    | undefined;
   private issues: readonly ListedIssue[] = [];
   private graph: WorkGraph | undefined;
+  private publishable: ReadonlyMap<string, PublishPlan> = new Map();
+  private canPublish = false;
+  private readonly publishDialog: PublishDialog;
   private plans: readonly OrchestrationPlan[] = [];
   private runs: readonly DashboardRun[] = [];
   private query = "";
@@ -37,6 +51,18 @@ export class IssueList extends HTMLElement {
     super();
     this.root = this.attachShadow({ mode: "open" });
     this.root.innerHTML = ISSUE_LIST_MARKUP;
+    this.publishDialog = new PublishDialog(this.root, {
+      publish: (rootId, expectedRevision, signal) => {
+        if (this.source === undefined) {
+          throw new Error("The issues view is not loaded.");
+        }
+        return this.source.publishWorkGraph(rootId, expectedRevision, signal);
+      },
+      published: (result) => {
+        this.graph = result.graph;
+        this.render();
+      },
+    });
     this.wire();
   }
 
@@ -54,7 +80,7 @@ export class IssueList extends HTMLElement {
 
   /** Load a workspace's issues and start polling while the view is open. */
   open(
-    source: Pick<DataSource, "getIssues" | "getWorkGraph">,
+    source: Pick<DataSource, "getIssues" | "getWorkGraph" | "publishWorkGraph">,
     plans: readonly OrchestrationPlan[],
     runs: readonly DashboardRun[],
   ): void {
@@ -78,6 +104,7 @@ export class IssueList extends HTMLElement {
     this.visible = false;
     this.stopTimer();
     this.request?.abort();
+    this.publishDialog.close();
   }
 
   /** Drop the workspace's data when the active workspace changes. */
@@ -86,6 +113,8 @@ export class IssueList extends HTMLElement {
     this.source = undefined;
     this.issues = [];
     this.graph = undefined;
+    this.publishable = new Map();
+    this.canPublish = false;
     this.error = "";
     this.label = "";
     this.query = "";
@@ -192,6 +221,7 @@ export class IssueList extends HTMLElement {
   private applyResult(
     result: {
       readonly issues: readonly ListedIssue[];
+      readonly canPublish?: boolean;
       readonly error?: string;
     },
     graph: WorkGraph | undefined,
@@ -202,19 +232,17 @@ export class IssueList extends HTMLElement {
     }
     this.issues = result.issues;
     this.graph = graph;
+    this.canPublish = result.canPublish === true;
     this.error = result.error ?? "";
     this.loading = false;
     this.render();
-    this.dispatchEvent(
-      new CustomEvent("issues-loaded", {
-        bubbles: true,
-        composed: true,
-        detail: { count: this.issues.length },
-      }),
-    );
+    emit(this, "issues-loaded", {
+      count: topLevelIssues(this.issues, this.graph).length,
+    });
   }
 
   private render(): void {
+    this.publishable = publishPlans(this.graph);
     this.label = renderIssueList({
       root: this.root,
       issues: this.issues,
@@ -225,6 +253,8 @@ export class IssueList extends HTMLElement {
       label: this.label,
       error: this.error,
       loading: this.loading,
+      canPublish: this.canPublish,
+      publish: this.publishable,
     });
   }
 
@@ -241,26 +271,21 @@ export class IssueList extends HTMLElement {
         this.label = this.label === label ? "" : label;
         this.render();
       },
+      publish: (rootId) => {
+        this.publishDialog.openFor(
+          this.publishable,
+          rootId,
+          this.graph?.revision,
+        );
+      },
       orchestrate: (ref) => {
         const issue = this.issues.find((candidate) => candidate.ref === ref);
         if (issue !== undefined) {
-          this.dispatchEvent(
-            new CustomEvent("orchestrate-issue", {
-              bubbles: true,
-              composed: true,
-              detail: issue,
-            }),
-          );
+          emit(this, "orchestrate-issue", issue);
         }
       },
       selectOrchestration: (orchestrationId) => {
-        this.dispatchEvent(
-          new CustomEvent("select-orchestration", {
-            bubbles: true,
-            composed: true,
-            detail: { orchestrationId },
-          }),
-        );
+        emit(this, "select-orchestration", { orchestrationId });
       },
     });
   }

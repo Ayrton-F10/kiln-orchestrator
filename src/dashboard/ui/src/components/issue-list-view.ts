@@ -8,6 +8,7 @@ import type {
   OrchestrationPlan,
   RunStatus,
 } from "../types.js";
+import type { PublishPlan } from "./issue-list-publish.js";
 import { issueNumber } from "./issue-prefill.js";
 
 import { ISSUE_LIST_STYLES } from "./issue-list-styles.js";
@@ -62,7 +63,20 @@ export const ISSUE_LIST_MARKUP = `<style>${styles}</style>
     <p class="error" role="alert"></p>
   </div>
   <p class="empty" hidden>No open issues.</p>
-  <div class="issues">${ISSUE_GROUP_ORDER.map((status) => groupMarkup(status)).join("")}</div>`;
+  <div class="issues">${ISSUE_GROUP_ORDER.map((status) => groupMarkup(status)).join("")}</div>
+  <dialog class="publish-dialog" aria-labelledby="publish-heading">
+    <form method="dialog" class="publish-panel">
+      <h2 id="publish-heading">Publish sub-issues</h2>
+      <p class="publish-intro"></p>
+      <ul class="publish-list"></ul>
+      <div class="publish-results" hidden></div>
+      <p class="publish-error" role="alert" hidden></p>
+      <menu>
+        <button type="button" class="publish-close">Close</button>
+        <button type="button" class="publish-confirm">Publish</button>
+      </menu>
+    </form>
+  </dialog>`;
 
 const runStatus = (status: RunStatus): IssueRunStatus => {
   if (status === "failed" || status === "aborted") {
@@ -113,11 +127,19 @@ export const groupIssues = (
   return groups;
 };
 
-const issueRowMarkup = (
-  issue: ListedIssue,
-  linked: LinkedOrchestration | undefined,
-  subIssues: number,
-): string => {
+interface IssueRowInput {
+  readonly issue: ListedIssue;
+  readonly linked: LinkedOrchestration | undefined;
+  readonly subIssues: number;
+  readonly publish: PublishPlan | undefined;
+}
+
+const issueRowMarkup = ({
+  issue,
+  linked,
+  subIssues,
+  publish,
+}: IssueRowInput): string => {
   const labels = issue.labels
     .map((label) => `<span class="label">${esc(label)}</span>`)
     .join("");
@@ -125,6 +147,10 @@ const issueRowMarkup = (
     subIssues === 0
       ? ""
       : `<span class="sub-issues">${String(subIssues)} ${subIssues === 1 ? "sub-issue" : "sub-issues"}</span>`;
+  const publishChip =
+    publish === undefined
+      ? ""
+      : `<button type="button" class="publish-drafts" data-action="publish" data-root-id="${esc(publish.rootId)}" title="Publish ${String(publish.drafts.length)} draft ${publish.drafts.length === 1 ? "sub-issue" : "sub-issues"} to the tracker" aria-label="Publish ${String(publish.drafts.length)} draft ${publish.drafts.length === 1 ? "sub-issue" : "sub-issues"}">Publish ${String(publish.drafts.length)}</button>`;
   const chip =
     linked === undefined
       ? ""
@@ -140,6 +166,7 @@ const issueRowMarkup = (
       <a class="title" href="${esc(issue.url)}" target="_blank" rel="noopener noreferrer">${esc(issue.title)}</a>
       <span class="labels">${labels}</span>
       ${subIssueChip}
+      ${publishChip}
       ${chip}
       ${date}
       <button type="button" class="orchestrate" data-action="orchestrate" aria-label="Orchestrate #${esc(issueNumber(issue.ref))} ${esc(issue.title)}" title="Orchestrate">${icon("play")}</button>
@@ -147,26 +174,24 @@ const issueRowMarkup = (
   </li>`;
 };
 
-export const issueRowsMarkup = (
-  issues: readonly ListedIssue[],
-  linked: ReadonlyMap<string, LinkedOrchestration>,
-  subIssues: ReadonlyMap<string, number>,
-): string =>
-  issues
-    .map((issue) =>
-      issueRowMarkup(
-        issue,
-        linked.get(issue.ref),
-        subIssues.get(issue.ref) ?? 0,
-      ),
-    )
-    .join("");
-
 export interface IssueGroupRenderInput {
   readonly issues: readonly ListedIssue[];
   readonly linked: ReadonlyMap<string, LinkedOrchestration>;
   readonly subIssues: ReadonlyMap<string, number>;
+  readonly publish: ReadonlyMap<string, PublishPlan>;
 }
+
+export const issueRowsMarkup = (input: IssueGroupRenderInput): string =>
+  input.issues
+    .map((issue) =>
+      issueRowMarkup({
+        issue,
+        linked: input.linked.get(issue.ref),
+        subIssues: input.subIssues.get(issue.ref) ?? 0,
+        publish: input.publish.get(issue.ref),
+      }),
+    )
+    .join("");
 
 export const renderIssueGroups = (
   root: ParentNode,
@@ -184,11 +209,10 @@ export const renderIssueGroups = (
     mustQuery(section, ".count", HTMLElement).textContent = String(
       grouped.length,
     );
-    mustQuery(section, ".list", HTMLUListElement).innerHTML = issueRowsMarkup(
-      grouped,
-      input.linked,
-      input.subIssues,
-    );
+    mustQuery(section, ".list", HTMLUListElement).innerHTML = issueRowsMarkup({
+      ...input,
+      issues: grouped,
+    });
   }
 };
 

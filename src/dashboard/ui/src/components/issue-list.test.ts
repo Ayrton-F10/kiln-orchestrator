@@ -6,11 +6,24 @@ import type {
   DashboardRun,
   ListedIssue,
   OrchestrationPlan,
+  PublishWorkGraphResult,
   WorkGraph,
 } from "../types.js";
 import { defineIssueList, IssueList } from "./issue-list.js";
 
 defineIssueList();
+
+// jsdom has the element but not the modal methods.
+HTMLDialogElement.prototype.showModal = function showModal(
+  this: HTMLDialogElement,
+): void {
+  this.setAttribute("open", "");
+};
+HTMLDialogElement.prototype.close = function close(
+  this: HTMLDialogElement,
+): void {
+  this.removeAttribute("open");
+};
 
 const issue = (overrides: Partial<ListedIssue> = {}): ListedIssue => ({
   ref: "o/r#7",
@@ -54,15 +67,22 @@ const issueSource = (
   issues: readonly ListedIssue[],
   error?: string,
   graph?: WorkGraph,
-): Pick<DataSource, "getIssues" | "getWorkGraph"> => ({
+): Pick<DataSource, "getIssues" | "getWorkGraph" | "publishWorkGraph"> => ({
   getIssues: vi.fn<DataSource["getIssues"]>(async () => ({
     tracker: "github-issues",
     issues,
+    canPublish: true,
     ...(error === undefined ? {} : { error }),
   })),
   getWorkGraph: vi.fn<DataSource["getWorkGraph"]>(async () => ({
     graph: graph ?? { version: 1, revision: 0, nodes: [] },
   })),
+  publishWorkGraph: vi.fn<DataSource["publishWorkGraph"]>(
+    async (_rootId, _revision, _signal) => ({
+      graph: graph ?? { version: 1, revision: 0, nodes: [] },
+      results: [],
+    }),
+  ),
 });
 
 interface MountOptions {
@@ -81,7 +101,7 @@ const mount = ({
   error,
 }: MountOptions): {
   list: IssueList;
-  source: Pick<DataSource, "getIssues" | "getWorkGraph">;
+  source: Pick<DataSource, "getIssues" | "getWorkGraph" | "publishWorkGraph">;
 } => {
   const source = issueSource(issues, error, graph);
   const list = new IssueList();
@@ -381,6 +401,166 @@ describe("issue-list", () => {
     globalThis.dispatchEvent(new Event("focus"));
     await vi.advanceTimersByTimeAsync(0);
     expect(getIssues).toHaveBeenCalledTimes(3);
+  });
+
+  it("publishes drafts and shows the resulting links", async () => {
+    const graph: WorkGraph = {
+      version: 1,
+      revision: 3,
+      nodes: [
+        {
+          id: "issue:o/r#7",
+          issueRef: "o/r#7",
+          contentSource: "tracker",
+          title: "Fix login",
+          acceptance: [],
+          dependsOn: [],
+        },
+        {
+          id: "issue:o/r#7/a",
+          parentId: "issue:o/r#7",
+          contentSource: "local",
+          title: "API",
+          acceptance: [],
+          dependsOn: [],
+        },
+        {
+          id: "issue:o/r#7/b",
+          parentId: "issue:o/r#7",
+          contentSource: "local",
+          title: "UI",
+          acceptance: [],
+          dependsOn: ["issue:o/r#7/a"],
+        },
+      ],
+    };
+    const { list, source } = mount({ issues: [issue()], graph });
+    const root = rootOf(list);
+    await waitFor(() => {
+      expect(root.querySelector(".publish-drafts")).not.toBeNull();
+    });
+    const button = query(root, ".publish-drafts", HTMLButtonElement);
+    expect(button.textContent).toBe("Publish 2");
+    fireEvent.click(button);
+
+    const dialog = query(root, ".publish-dialog", HTMLDialogElement);
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelectorAll(".publish-draft")).toHaveLength(2);
+
+    const published: PublishWorkGraphResult = {
+      graph: {
+        version: 1,
+        revision: 4,
+        nodes: [
+          {
+            id: "issue:o/r#7",
+            issueRef: "o/r#7",
+            contentSource: "tracker",
+            title: "Fix login",
+            acceptance: [],
+            dependsOn: [],
+          },
+          {
+            id: "issue:o/r#7/a",
+            parentId: "issue:o/r#7",
+            issueRef: "o/r#8",
+            contentSource: "tracker",
+            title: "API",
+            acceptance: [],
+            dependsOn: [],
+          },
+          {
+            id: "issue:o/r#7/b",
+            parentId: "issue:o/r#7",
+            issueRef: "o/r#9",
+            contentSource: "tracker",
+            title: "UI",
+            acceptance: [],
+            dependsOn: ["issue:o/r#7/a"],
+          },
+        ],
+      },
+      results: [
+        {
+          id: "issue:o/r#7/a",
+          title: "API",
+          status: "published",
+          issueRef: "o/r#8",
+          url: "https://github.com/o/r/issues/8",
+        },
+        {
+          id: "issue:o/r#7/b",
+          title: "UI",
+          status: "published",
+          issueRef: "o/r#9",
+          url: "https://github.com/o/r/issues/9",
+        },
+      ],
+    };
+    vi.mocked(source.publishWorkGraph).mockResolvedValue(published);
+
+    fireEvent.click(query(dialog, ".publish-confirm", HTMLButtonElement));
+    await waitFor(() => {
+      expect(dialog.querySelectorAll(".publish-result")).toHaveLength(2);
+    });
+    expect(vi.mocked(source.publishWorkGraph)).toHaveBeenCalledWith(
+      "issue:o/r#7",
+      3,
+      expect.any(AbortSignal),
+    );
+    expect(
+      query(dialog, ".publish-result a", HTMLAnchorElement).getAttribute(
+        "href",
+      ),
+    ).toBe("https://github.com/o/r/issues/8");
+    await waitFor(() => {
+      expect(root.querySelector(".publish-drafts")).toBeNull();
+    });
+  });
+
+  it("hides published sub-issues and counts top-level issues", async () => {
+    const graph: WorkGraph = {
+      version: 1,
+      revision: 1,
+      nodes: [
+        {
+          id: "issue:o/r#7",
+          issueRef: "o/r#7",
+          contentSource: "tracker",
+          title: "Fix login",
+          acceptance: [],
+          dependsOn: [],
+        },
+        {
+          id: "issue:o/r#7/a",
+          parentId: "issue:o/r#7",
+          issueRef: "o/r#8",
+          contentSource: "tracker",
+          title: "Child",
+          acceptance: [],
+          dependsOn: [],
+        },
+      ],
+    };
+    const { list } = mount({
+      issues: [
+        issue(),
+        issue({
+          ref: "o/r#8",
+          title: "Child",
+          url: "https://github.com/o/r/issues/8",
+        }),
+      ],
+      graph,
+    });
+    const root = rootOf(list);
+    await waitFor(() => {
+      expect(root.querySelectorAll(".issue")).toHaveLength(1);
+    });
+    expect(root.querySelector('li[data-ref="o/r#8"]')).toBeNull();
+    expect(query(root, ".summary", HTMLElement).textContent).toBe(
+      "1 open issue",
+    );
   });
 
   it("refreshes once when an orchestration finishes", async () => {

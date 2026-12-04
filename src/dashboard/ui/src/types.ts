@@ -105,6 +105,8 @@ export interface ListedIssue {
 export interface IssuesResult {
   readonly tracker: string | null;
   readonly issues: readonly ListedIssue[];
+  /** Whether the tracker can publish draft sub-issues. */
+  readonly canPublish?: boolean;
   readonly error?: string;
 }
 
@@ -132,6 +134,28 @@ export interface WorkGraph {
 export interface WorkGraphResult {
   readonly graph: WorkGraph;
   readonly error?: string;
+}
+
+export type PublishNodeStatus =
+  | "published"
+  | "already-linked"
+  | "skipped"
+  | "failed";
+
+/** What happened to one node while publishing its drafts. */
+export interface PublishNodeResult {
+  readonly id: string;
+  readonly title: string;
+  readonly status: PublishNodeStatus;
+  readonly issueRef?: string;
+  readonly url?: string;
+  readonly error?: string;
+}
+
+/** What `POST /api/work-graph/publish` returns. */
+export interface PublishWorkGraphResult {
+  readonly graph: WorkGraph;
+  readonly results: readonly PublishNodeResult[];
 }
 
 /** Project settings the dashboard can show. */

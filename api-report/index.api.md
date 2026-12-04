@@ -188,6 +188,12 @@ export interface CopilotOptions {
 export const createBindMountSandboxProvider: (config: BindMountSandboxProviderConfig) => BindMountSandboxProvider;
 
 // @public
+export interface CreatedIssue {
+    readonly issue: Issue;
+    readonly ref: string;
+}
+
+// @public
 export const createGitHubIssueTracker: (token?: string, options?: {
     readonly cwd?: string;
 }) => IssueTracker;
@@ -449,7 +455,16 @@ export interface Issue {
 }
 
 // @public
+export interface IssueDraft {
+    readonly body: string;
+    readonly labels?: readonly string[];
+    readonly parentRef?: string;
+    readonly title: string;
+}
+
+// @public
 export interface IssueTracker {
+    readonly createIssue?: (draft: IssueDraft) => Promise<CreatedIssue>;
     readonly fetchIssue: (ref: string) => Promise<Issue>;
     readonly listIssues: () => Promise<readonly ListedIssue[]>;
 }

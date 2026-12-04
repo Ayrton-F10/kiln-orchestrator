@@ -62,6 +62,11 @@ export const replaceWorkGraphRequestSchema = Schema.Struct({
   nodes: Schema.Array(workGraphNodeSchema),
 });
 
+export const publishWorkGraphRequestSchema = Schema.Struct({
+  expectedRevision: revisionSchema,
+  rootId: Schema.NonEmptyString,
+});
+
 /** A work graph that has not been written yet. */
 export const emptyWorkGraph = (): WorkGraph => ({
   version: WORK_GRAPH_VERSION,

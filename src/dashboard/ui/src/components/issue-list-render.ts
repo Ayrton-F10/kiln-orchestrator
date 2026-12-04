@@ -5,6 +5,8 @@ import type {
   OrchestrationPlan,
   WorkGraph,
 } from "../types.js";
+import type { PublishPlan } from "./issue-list-publish.js";
+import { topLevelIssues } from "./issue-list-publish.js";
 import {
   filterIssues,
   labelChipsMarkup,
@@ -25,6 +27,8 @@ export interface IssueListRenderState {
   readonly label: string;
   readonly error: string;
   readonly loading: boolean;
+  readonly canPublish: boolean;
+  readonly publish: ReadonlyMap<string, PublishPlan>;
 }
 
 /** Count every node below each tracker issue, groups included. */
@@ -59,14 +63,15 @@ export const subIssueCounts = (
 
 /** Paint the Issues view and return the label after any staleness reset. */
 export const renderIssueList = (state: IssueListRenderState): string => {
-  const labels = uniqueLabels(state.issues);
+  const topLevel = topLevelIssues(state.issues, state.graph);
+  const labels = uniqueLabels(topLevel);
   const label =
     state.label !== "" && !labels.includes(state.label) ? "" : state.label;
-  const visible = filterIssues(state.issues, state.query, label);
+  const visible = filterIssues(topLevel, state.query, label);
   mustQuery(state.root, ".label-filter", HTMLElement).innerHTML =
     labelChipsMarkup(labels, label);
   mustQuery(state.root, ".summary", HTMLElement).textContent = summaryText(
-    state.issues.length,
+    topLevel.length,
     visible.length,
     state.loading,
   );
@@ -78,10 +83,11 @@ export const renderIssueList = (state: IssueListRenderState): string => {
     issues: visible,
     linked: linkedOrchestrations(state.plans, state.runs),
     subIssues: subIssueCounts(state.graph),
+    publish: state.canPublish ? state.publish : new Map(),
   });
   const empty = mustQuery(state.root, ".empty", HTMLElement);
   empty.textContent =
-    state.issues.length === 0 ? "No open issues." : "No issues match.";
+    topLevel.length === 0 ? "No open issues." : "No issues match.";
   empty.hidden = state.loading || state.error !== "" || visible.length > 0;
   return label;
 };

@@ -14,12 +14,33 @@ import {
   Option,
   Schema,
 } from "effect";
+import type { ScaffoldConfig } from "../InitService.js";
 import { readScaffoldConfig } from "../InitService.js";
 import { resolveEnv } from "../EnvResolver.js";
 import { parseIssueRef } from "../issueRef.js";
 import type { ParsedIssueRef } from "../issueRef.js";
-import { listGitHubIssues } from "./githubIssues.js";
+import { createGitHubIssue, listGitHubIssues } from "./githubIssues.js";
 import type { Issue, ListedIssue } from "./types.js";
+
+/** The tracker-neutral shape of a draft sub-issue to publish. */
+export interface IssueDraft {
+  /** The new issue's title. */
+  readonly title: string;
+  /** The new issue's body, already rendered for humans. */
+  readonly body: string;
+  /** The tracker reference of the parent, when the issue has one. */
+  readonly parentRef?: string;
+  /** Labels to apply, when the tracker supports them. */
+  readonly labels?: readonly string[];
+}
+
+/** A tracker issue that was just created. */
+export interface CreatedIssue {
+  /** The canonical reference the work graph stores, such as "owner/repo#123". */
+  readonly ref: string;
+  /** The tracker's metadata for the new issue. */
+  readonly issue: Issue;
+}
 
 /** Pluggable issue tracker adapter contract. */
 export interface IssueTracker {
@@ -27,6 +48,12 @@ export interface IssueTracker {
   readonly fetchIssue: (ref: string) => Promise<Issue>;
   /** List the tracker's open issues, or reject with a message that says why. */
   readonly listIssues: () => Promise<readonly ListedIssue[]>;
+  /**
+   * Publish one draft. Every writable tracker plugs in here: GitHub uses `gh`,
+   * Linear uses its API. A read-only tracker omits it, and publishing explains
+   * why instead of failing silently.
+   */
+  readonly createIssue?: (draft: IssueDraft) => Promise<CreatedIssue>;
 }
 
 interface CacheEntry {
@@ -43,12 +70,12 @@ const runtime = ManagedRuntime.make(
 class IssueTrackerError extends Data.TaggedError("IssueTrackerError")<{
   readonly message: string;
 }> {}
-
 const now = (): number => DateTime.toDate(DateTime.unsafeNow()).getTime();
 
 /** In-memory TTL cache wrapping an underlying tracker's single-issue fetches. */
 export const withCache = (tracker: IssueTracker): IssueTracker => {
   const cache = new Map<string, CacheEntry>();
+  const { createIssue } = tracker;
   return {
     fetchIssue: (ref) => {
       const current = now();
@@ -63,6 +90,9 @@ export const withCache = (tracker: IssueTracker): IssueTracker => {
     },
     // A list is what Refresh refetches, so caching it would make Refresh lie.
     listIssues: () => tracker.listIssues(),
+    ...(createIssue === undefined
+      ? {}
+      : { createIssue: (draft: IssueDraft) => createIssue(draft) }),
   };
 };
 
@@ -77,21 +107,37 @@ const mockListedIssue = (number: number): ListedIssue => ({
 });
 
 /** Mock tracker returning fixture issues for any reference. */
-export const createMockIssueTracker = (): IssueTracker => ({
-  fetchIssue: (ref) => {
-    const match = /#(?<number>\d+)/u.exec(ref);
-    const number =
-      match?.groups?.number === undefined ? 1 : Number(match.groups.number);
-    return Promise.resolve<Issue>({
-      number,
-      title: `Mock issue ${String(number)}`,
-      body: `Mock body for ${ref}`,
-      url: `https://example.com/issues/${String(number)}`,
-      state: "open",
-    });
-  },
-  listIssues: () => Promise.resolve([mockListedIssue(1), mockListedIssue(2)]),
-});
+export const createMockIssueTracker = (): IssueTracker => {
+  let lastCreated = 100;
+  return {
+    fetchIssue: (ref) => {
+      const match = /#(?<number>\d+)/u.exec(ref);
+      const number =
+        match?.groups?.number === undefined ? 1 : Number(match.groups.number);
+      return Promise.resolve<Issue>({
+        number,
+        title: `Mock issue ${String(number)}`,
+        body: `Mock body for ${ref}`,
+        url: `https://example.com/issues/${String(number)}`,
+        state: "open",
+      });
+    },
+    listIssues: () => Promise.resolve([mockListedIssue(1), mockListedIssue(2)]),
+    createIssue: (draft) => {
+      lastCreated += 1;
+      return Promise.resolve({
+        ref: `owner/repo#${String(lastCreated)}`,
+        issue: {
+          number: lastCreated,
+          title: draft.title,
+          body: draft.body,
+          url: `https://example.com/issues/${String(lastCreated)}`,
+          state: "open",
+        },
+      });
+    },
+  };
+};
 
 const gitHubIssueSchema = Schema.Struct({
   number: Schema.Number,
@@ -156,13 +202,9 @@ export const createGitHubIssueTracker = (
         ),
       ),
     ),
+  createIssue: (draft) =>
+    runtime.runPromise(createGitHubIssue(options?.cwd ?? process.cwd(), draft)),
 });
-
-/** The configured tracker, mapped to the runtime adapter that can read it. */
-const trackerKind = (name: string | undefined): "github" | "none" =>
-  // Linear, Beads and custom trackers have no read adapter yet: the dashboard
-  // shows their raw reference instead of fetched metadata.
-  name === "github-issues" ? "github" : "none";
 
 const firstToken = (
   ...values: readonly (string | undefined)[]
@@ -180,24 +222,56 @@ const noIssueTracker = (name: string | undefined): IssueTracker => ({
   listIssues: () => Promise.reject(new Error(listUnavailable(name))),
 });
 
+/** Everything an adapter factory may read from the project. */
+export interface TrackerContext {
+  readonly cwd: string;
+  readonly config: ScaffoldConfig | undefined;
+  readonly env: Record<string, string>;
+}
+
+/**
+ * One entry per tracker Kiln can drive. Adding Linear is a new factory here
+ * plus its adapter; the dashboard, publish route and work graph stay the same.
+ */
+export type TrackerFactory = (
+  context: TrackerContext,
+) => Effect.Effect<IssueTracker>;
+
+const gitHubTracker: TrackerFactory = (context) =>
+  Effect.gen(function* () {
+    const hostGhToken = yield* Config.option(Config.string("GH_TOKEN")).pipe(
+      Effect.orDie,
+    );
+    const hostGithubToken = yield* Config.option(
+      Config.string("GITHUB_TOKEN"),
+    ).pipe(Effect.orDie);
+    const token = firstToken(
+      context.env.GH_TOKEN,
+      context.env.GITHUB_TOKEN,
+      Option.getOrUndefined(hostGhToken),
+      Option.getOrUndefined(hostGithubToken),
+    );
+    return withCache(createGitHubIssueTracker(token, { cwd: context.cwd }));
+  });
+
+const trackerFactories: Readonly<Record<string, TrackerFactory>> = {
+  "github-issues": gitHubTracker,
+};
+
 const selectTracker = (repoDir: string) =>
   Effect.gen(function* () {
     const config = yield* readScaffoldConfig(repoDir).pipe(
       Effect.orElseSucceed(() => undefined),
     );
     const env = yield* resolveEnv(repoDir);
-    if (trackerKind(config?.issueTracker) !== "github") {
-      return noIssueTracker(config?.issueTracker);
+    const name = config?.issueTracker;
+    const factory = name === undefined ? undefined : trackerFactories[name];
+    if (factory === undefined) {
+      // Linear, Beads and custom trackers have no adapter yet: the dashboard
+      // shows their raw reference instead of fetched metadata.
+      return noIssueTracker(name);
     }
-    const hostGhToken = yield* Config.option(Config.string("GH_TOKEN"));
-    const hostGithubToken = yield* Config.option(Config.string("GITHUB_TOKEN"));
-    const token = firstToken(
-      env.GH_TOKEN,
-      env.GITHUB_TOKEN,
-      Option.getOrUndefined(hostGhToken),
-      Option.getOrUndefined(hostGithubToken),
-    );
-    return withCache(createGitHubIssueTracker(token, { cwd: repoDir }));
+    return yield* factory({ cwd: repoDir, config, env });
   });
 
 /**
@@ -208,45 +282,13 @@ const selectTracker = (repoDir: string) =>
 export const createIssueTracker = (repoDir: string): Promise<IssueTracker> =>
   runtime.runPromise(selectTracker(repoDir));
 
-/** What `GET /api/issues` reports for one workspace. */
-export interface ProjectIssues {
-  /** The configured tracker name, or null when the project has none. */
-  readonly tracker: string | null;
-  /** The tracker's open issues, empty when it cannot list them. */
-  readonly issues: readonly ListedIssue[];
-  /** Why the list is empty, when it could not be read. */
-  readonly error?: string;
-}
-
-const trackerName = (repoDir: string): Promise<string | null> =>
+/** The tracker named in the project's config, or null when it has none. */
+export const configuredTrackerName = (
+  repoDir: string,
+): Promise<string | null> =>
   runtime.runPromise(
     readScaffoldConfig(repoDir).pipe(
       Effect.orElseSucceed(() => undefined),
       Effect.map((config) => config?.issueTracker ?? null),
     ),
   );
-
-const listErrorMessage = (error: unknown): string =>
-  error instanceof Error
-    ? error.message
-    : "Could not list the project's issues.";
-
-/**
- * List a workspace's issues, explaining rather than throwing when it cannot.
- * The route always answers 200 so the dashboard can show the explanation.
- */
-const listWithTracker = (
-  repoDir: string,
-  tracker: string | null,
-): Promise<ProjectIssues> =>
-  createIssueTracker(repoDir)
-    .then((adapter) => adapter.listIssues())
-    .then((issues) => ({ tracker, issues }))
-    .catch((error: unknown) => ({
-      tracker,
-      issues: [],
-      error: listErrorMessage(error),
-    }));
-
-export const listProjectIssues = (repoDir: string): Promise<ProjectIssues> =>
-  trackerName(repoDir).then((tracker) => listWithTracker(repoDir, tracker));

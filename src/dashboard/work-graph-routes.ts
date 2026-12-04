@@ -5,12 +5,14 @@ import type { RouteContext } from "./route-types.js";
 import { now } from "./run-factory.js";
 import {
   emptyWorkGraph,
+  publishWorkGraphRequestSchema,
   WorkGraphConflictError,
   WorkGraphInvalidError,
   WorkGraphLockedError,
   replaceWorkGraphRequestSchema,
 } from "./work-graph.js";
 import type { WorkGraphError } from "./work-graph.js";
+import { publishWorkGraph } from "./work-graph-publish.js";
 import { readWorkGraph, replaceWorkGraph } from "./work-graph-store.js";
 
 const registryFor = (context: RouteContext, url: URL) => {
@@ -36,10 +38,22 @@ const statusFor = (error: WorkGraphError): number => {
 
 type ReplaceRequest = Schema.Schema.Type<typeof replaceWorkGraphRequestSchema>;
 
+type PublishRequest = Schema.Schema.Type<typeof publishWorkGraphRequestSchema>;
+
 const decodeRequest = (
   body: string,
 ): Effect.Effect<Option.Option<ReplaceRequest>> =>
   Schema.decodeUnknown(Schema.parseJson(replaceWorkGraphRequestSchema))(
+    body,
+  ).pipe(
+    Effect.map(Option.some),
+    Effect.catchAll(() => Effect.succeed(Option.none())),
+  );
+
+const decodePublishRequest = (
+  body: string,
+): Effect.Effect<Option.Option<PublishRequest>> =>
+  Schema.decodeUnknown(Schema.parseJson(publishWorkGraphRequestSchema))(
     body,
   ).pipe(
     Effect.map(Option.some),
@@ -111,6 +125,56 @@ export const serveReplaceWorkGraph = (
           body: { error: error.message },
         }),
         onSuccess: (graph) => ({ status: 200, body: { graph } }),
+      }),
+    );
+    json(context.response, result.status, result.body);
+  });
+
+/**
+ * `POST /api/work-graph/publish`: publish the draft sub-issues below one
+ * tracker-owned root. The tracker is selected per project, so the route never
+ * knows whether it is talking to GitHub, Linear or another adapter.
+ */
+export const servePublishWorkGraph = (
+  context: RouteContext,
+  url: URL,
+): Effect.Effect<void, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const registry = registryFor(context, url);
+    if (!isSameOrigin(context.request)) {
+      json(context.response, 403, {
+        error: "Sub-issues must be published from the dashboard.",
+      });
+      return;
+    }
+    const body = yield* readBody(context.request).pipe(
+      Effect.orElseSucceed(() => ""),
+    );
+    const request = yield* decodePublishRequest(body);
+    if (Option.isNone(request)) {
+      json(context.response, 400, {
+        error: "Could not read the publish request.",
+      });
+      return;
+    }
+    const result = yield* publishWorkGraph(registry.cwd, request.value).pipe(
+      Effect.tap((published) =>
+        Effect.sync(() => {
+          if (published.results.some((item) => item.status === "published")) {
+            registry.publish({
+              type: "work_graph_updated",
+              runId: "work-graph",
+              timestamp: now(),
+            });
+          }
+        }),
+      ),
+      Effect.match({
+        onFailure: (error) => ({
+          status: statusFor(error),
+          body: { error: error.message },
+        }),
+        onSuccess: (published) => ({ status: 200, body: published }),
       }),
     );
     json(context.response, result.status, result.body);

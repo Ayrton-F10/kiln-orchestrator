@@ -95,6 +95,7 @@ const mount = async (): Promise<{
         return Response.json({
           tracker: "github-issues",
           issues: mockIssues(),
+          canPublish: true,
         });
       }
       case "/api/work-graph": {

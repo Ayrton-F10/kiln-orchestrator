@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { json } from "./http.js";
-import { listProjectIssues } from "./issue-tracker.js";
+import { listProjectIssues } from "./project-issues.js";
 import type { RouteContext } from "./route-types.js";
 
 /**

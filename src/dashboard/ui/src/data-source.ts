@@ -3,50 +3,32 @@ import {
   isDashboardState,
   isIssuesResult,
   isProjectConfig,
+  isPublishWorkGraphResult,
   isWorkGraphResult,
 } from "./data-source-guards.js";
 import { isRecord, readJson, stringField } from "./dom.js";
+import type { DataSource, DataSourceHandlers } from "./data-source-contract.js";
+import { mockIssues, mockRuns } from "./data-source-mock.js";
 import type {
-  ConnectionStatus,
   DashboardRun,
   DashboardState,
   IssuesResult,
   OrchestrationHistory,
   OrchestrationHistoryEdit,
   ProjectConfig,
+  PublishWorkGraphResult,
   StreamEvent,
   WorkGraphResult,
 } from "./types.js";
 
-import { mockIssues, mockRuns } from "./data-source-mock.js";
-
 export { isListedIssue } from "./data-source-guards.js";
 export { mockIssues, mockRuns } from "./data-source-mock.js";
+export type {
+  DataSource,
+  DataSourceHandlers,
+} from "./data-source-contract.js";
 
 export type { ProjectConfig } from "./types.js";
-
-export interface DataSourceHandlers {
-  readonly onState: (state: DashboardState) => void;
-  readonly onStatus: (status: ConnectionStatus) => void;
-}
-
-/** The single seam between the UI and its data, mock or real. */
-export interface DataSource {
-  readonly getState: () => Promise<DashboardState>;
-  readonly getProjectConfig: (signal: AbortSignal) => Promise<ProjectConfig>;
-  /** List this workspace's open issues, or why they cannot be listed. */
-  readonly getIssues: (signal: AbortSignal) => Promise<IssuesResult>;
-  /** Read this workspace's durable issue/sub-issue graph. */
-  readonly getWorkGraph: (signal: AbortSignal) => Promise<WorkGraphResult>;
-  /** Subscribe to live updates. Returns an unsubscribe function. */
-  readonly subscribe: (handlers: DataSourceHandlers) => () => void;
-  readonly abort: (runId: string) => Promise<void>;
-  readonly rerun: (runId: string) => Promise<void>;
-  readonly editHistory: (
-    id: string,
-    edit: OrchestrationHistoryEdit,
-  ) => Promise<OrchestrationHistory>;
-}
 
 const isOrchestrationHistory = (
   value: unknown,
@@ -123,11 +105,19 @@ export class MockDataSource implements DataSource {
   }
 
   async getIssues(): Promise<IssuesResult> {
-    return { tracker: "github-issues", issues: mockIssues() };
+    return {
+      tracker: "github-issues",
+      issues: mockIssues(),
+      canPublish: false,
+    };
   }
 
   async getWorkGraph(): Promise<WorkGraphResult> {
     return { graph: { version: 1, revision: 0, nodes: [] } };
+  }
+
+  async publishWorkGraph(): Promise<PublishWorkGraphResult> {
+    throw new Error("Publishing sub-issues requires a live dashboard.");
   }
 
   async editHistory(): Promise<OrchestrationHistory> {
@@ -204,6 +194,24 @@ export class RealDataSource implements DataSource {
       () => "Could not load the work graph.",
     );
     return readJson(response, isWorkGraphResult);
+  }
+
+  async publishWorkGraph(
+    rootId: string,
+    expectedRevision: number,
+    signal: AbortSignal,
+  ): Promise<PublishWorkGraphResult> {
+    const response = await this.request(
+      "/api/work-graph/publish",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rootId, expectedRevision }),
+        signal,
+      },
+      () => "Could not publish the sub-issues.",
+    );
+    return readJson(response, isPublishWorkGraphResult);
   }
 
   subscribe(handlers: DataSourceHandlers): () => void {
