@@ -1,6 +1,7 @@
 import { Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
 import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
+import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { Display } from "./Display.js";
 import type {
   CapturedRunDiff,
@@ -595,6 +596,10 @@ export const orchestrate = (
     // host-side configuration is copied into each of them once.
     const preparedSandboxes = new WeakSet();
 
+    // The sandboxes that have been given the host's opencode provider
+    // definitions, so each is given them once.
+    const providerConfiguredSandboxes = new WeakSet();
+
     // The diff captured by the lifecycle in the current iteration.
     const iterationDiff: { current: CapturedRunDiff | undefined } = {
       current: undefined,
@@ -671,6 +676,18 @@ export const orchestrate = (
                       handle: bindMountHandle,
                     });
                     preparedSandboxes.add(sandbox);
+                  }
+                  // OpenCode resolves a `provider/model` id against the
+                  // providers in its config file, which a sandbox's private
+                  // home does not have either. Carry the provider
+                  // definitions, so a model the host reaches through a
+                  // configured provider is reachable in the sandbox too.
+                  if (!providerConfiguredSandboxes.has(sandbox)) {
+                    yield* carryOpencodeProviderConfig({
+                      sandbox,
+                      handle: bindMountHandle,
+                    }).pipe(Effect.orElseSucceed(() => undefined));
+                    providerConfiguredSandboxes.add(sandbox);
                   }
                   // Resume session: transfer JSONL from host to sandbox before iteration 1
                   const iterationResumeSession =
