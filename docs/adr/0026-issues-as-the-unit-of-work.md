@@ -41,8 +41,9 @@ scheduler.
 **Vocabulary.** Issue → Sub-issue (draft until published) → **Implementation**
 (one execution) → phases: Planner, **Author**, Reviewer, Fixer, Re-reviewer,
 Merger. `attempt` is only the retry ordinal. "Implementation" replaces
-"orchestration"; the implementer phase is renamed to "Author" to keep the two
-unambiguous. The rename itself is a later stage.
+"orchestration" in user-facing vocabulary; the implementer phase is called
+"Author" in prose. The code keeps upstream names so upstream merges stay
+tractable (ADR 0027).
 
 **Tracker writes are one-way and explicit.** A later stage publishes draft
 sub-issues to the tracker, keyed by `node.id` for idempotency. The graph stays
@@ -55,7 +56,10 @@ authoritative; there is no two-way sync.
    issue is all stage 1 creates.
 2. Hierarchical plans. The planner emits a tree; the scheduler expands it.
 3. Optional publish to the tracker.
-4. Rename orchestration → implementation.
+4. Rename orchestration → implementation. **Rejected** in
+   [ADR 0027](./0027-keep-upstream-names-in-the-fork.md): a repo-wide rename
+   makes upstream changes expensive to absorb. Keep upstream names and map the
+   vocabulary at the docs and UI edge.
 
 ## Considered options
 
@@ -79,4 +83,6 @@ authoritative; there is no two-way sync.
 - Stage 1 can create one node per issue and still use the final schema, so
   stage 2 turns on expansion without migrating.
 - A corrupt graph is surfaced as an error, not silently replaced.
-- "Orchestration" stays in the CLI, types and docs until stage 4.
+- "Orchestration" stays in the code, CLI and public API to keep upstream merges
+  tractable. User-facing docs may say "implementation" where it is clearer
+  (ADR 0027).
