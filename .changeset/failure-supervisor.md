@@ -12,8 +12,9 @@ onto the failed run's checkpoint, so a retry receives "What happened on the last
 attempt" — the section a retried implementer used to get empty.
 
 A high-confidence deliverable failure is retried once automatically, in the same
-workspace. A harness or environment failure stands the orchestration down with
-the case named, instead of retrying work that cannot succeed. The supervisor runs inside
+workspace. A harness or environment failure — or any verdict that recommends standing
+down — stops the orchestration with the case named, instead of retrying work
+that cannot succeed. The supervisor runs inside
 the task's own sandbox with a five-minute bound and never edits the repository.
 Pass `--no-supervisor` to turn it off, or `--supervisor-model` to pick the model;
 the default is a different family from the worker on the same provider.

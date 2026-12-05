@@ -1,7 +1,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { createSandbox } from "./createSandbox.js";
-import { isMachinery, shouldResume } from "./kiln/supervision/policy.js";
+import { shouldResume, shouldStandDown } from "./kiln/supervision/policy.js";
 import { loadAndRenderPrompt } from "./orchestrate/index.js";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
 import { OrchestrateError } from "./orchestrate/config.js";
@@ -154,7 +154,7 @@ const superviseResult = (
       return withoutRetry(result);
     }
     const { outcome, run } = supervised;
-    if (isMachinery(outcome.verdict)) {
+    if (shouldStandDown(outcome.verdict)) {
       context.state.supervisionHalt = `${outcome.verdict.class}: ${outcome.verdict.diagnosis} (case ${outcome.incidentPath})`;
     }
     const resume = shouldResume(outcome.verdict)
