@@ -7,7 +7,7 @@
  * every claim has to point at a line in the bundle.
  */
 
-import type { Evidence } from "./evidence.js";
+import type { Evidence } from "./types.js";
 
 /** The whole prompt is capped, so a long log can never crowd out the contract. */
 export const MAX_PROMPT_CHARS = 48_000;
@@ -174,6 +174,9 @@ export const buildPrompt = (evidence: Evidence): string => {
     `## Rules\n\n${bullets(evidence.rules, "_None._")}`,
   ].join("\n\n");
   const after = [CLASSES, CONTRACT].join("\n\n");
-  const budget = Math.max(6000, MAX_PROMPT_CHARS - before.length - after.length);
+  const budget = Math.max(
+    6000,
+    MAX_PROMPT_CHARS - before.length - after.length,
+  );
   return [before, truncate(renderLog(evidence), budget), after].join("\n\n");
 };

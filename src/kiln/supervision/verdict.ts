@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { SupervisionVerdictError } from "./errors.js";
 
 export const supervisionClassSchema = z.enum([
   "deliverable",
@@ -32,10 +33,6 @@ export const supervisionVerdictSchema = z.object({
 });
 
 export type SupervisionVerdict = z.infer<typeof supervisionVerdictSchema>;
-
-export class SupervisionVerdictError extends Error {
-  override readonly name = "SupervisionVerdictError";
-}
 
 const BLOCK = /<supervision>(?<body>[\s\S]*?)<\/supervision>/gu;
 const FENCED = /```(?:json)?\s*(?<body>[\s\S]*?)```/gu;
@@ -64,9 +61,9 @@ export const extractVerdictJson = (raw: string): string => {
   if (trimmed.startsWith("{")) {
     return trimmed;
   }
-  throw new SupervisionVerdictError(
-    `The supervisor replied without a <supervision> block. Last 800 characters:\n${raw.slice(-800)}`,
-  );
+  throw new SupervisionVerdictError({
+    message: `The supervisor replied without a <supervision> block. Last 800 characters:\n${raw.slice(-800)}`,
+  });
 };
 
 /** Parse and validate a supervisor reply. */
@@ -76,19 +73,22 @@ export const parseVerdict = (raw: string): SupervisionVerdict => {
   try {
     value = JSON.parse(json);
   } catch (error) {
-    throw new SupervisionVerdictError(
-      `The supervisor's block is not valid JSON: ${
+    throw new SupervisionVerdictError({
+      message: `The supervisor's block is not valid JSON: ${
         error instanceof Error ? error.message : String(error)
       }\nBlock:\n${json.slice(0, 800)}`,
-    );
+    });
   }
   const parsed = supervisionVerdictSchema.safeParse(value);
   if (!parsed.success) {
-    throw new SupervisionVerdictError(
-      `The supervisor's verdict does not match the contract:\n${parsed.error.issues
-        .map((issue) => `- ${issue.path.join(".") || "<root>"}: ${issue.message}`)
+    throw new SupervisionVerdictError({
+      message: `The supervisor's verdict does not match the contract:\n${parsed.error.issues
+        .map(
+          (issue) =>
+            `- ${issue.path.join(".") || "<root>"}: ${issue.message}`,
+        )
         .join("\n")}`,
-    );
+    });
   }
   return parsed.data;
 };

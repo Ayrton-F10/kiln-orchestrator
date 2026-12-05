@@ -1338,6 +1338,15 @@ const orchestrateCommand = Command.make(
       ),
       Options.optional,
     ),
+    supervisorModel: Options.text("supervisor-model").pipe(
+      Options.withDescription(
+        "Model for failure supervision (default: derived from --model)",
+      ),
+      Options.optional,
+    ),
+    noSupervisor: Options.boolean("no-supervisor").pipe(
+      Options.withDescription("Do not supervise failed deliverables"),
+    ),
   },
   ({
     taskFile,
@@ -1352,6 +1361,8 @@ const orchestrateCommand = Command.make(
     direct,
     bookmark,
     issue,
+    supervisorModel,
+    noSupervisor,
   }) => {
     const flags: OrchestrateFlags = {
       ...(direct ? { direct } : {}),
@@ -1369,6 +1380,10 @@ const orchestrateCommand = Command.make(
       ...(reviewAgent._tag === "Some"
         ? { reviewAgent: reviewAgent.value }
         : {}),
+      ...(supervisorModel._tag === "Some"
+        ? { supervisorModel: supervisorModel.value }
+        : {}),
+      ...(noSupervisor ? { supervisor: false } : {}),
     };
     return orchestrateRepo({ cwd: process.cwd(), taskFile, flags });
   },

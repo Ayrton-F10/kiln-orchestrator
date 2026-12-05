@@ -1,14 +1,36 @@
 /**
- * `tsx src/kiln/supervision/cli.ts` — supervise one failed run.
+ * `tsx scripts/supervise.ts` — supervise one failed run, offline.
  *
- * A thin shell over {@link supervise}: parse the few flags, print the case,
- * and set an exit code. The interesting logic lives in the modules beside it,
- * so the orchestration can call the same path in-process later.
+ * The orchestration runs the same core automatically while the task's sandbox
+ * is open. This CLI is for a case that outlived the run: a wedged process, a
+ * cleared dashboard, or a case worth re-reading. It reads the persisted state
+ * and talks to the model on the host, in an empty directory.
  */
 
 import { resolve } from "node:path";
-import { defaultSupervisorModel, parseModel } from "./supervise/model.js";
-import { collectEvidence, supervise } from "./supervise/supervise.js";
+import { NodeFileSystem, NodeRuntime } from "@effect/platform-node";
+import { Effect } from "effect";
+import { SupervisionError } from "../src/kiln/supervision/errors.js";
+import type { SupervisorModel } from "../src/kiln/supervision/model.js";
+import {
+  preparePrompt,
+  superviseFailure,
+} from "../src/kiln/supervision/supervise.js";
+import type {
+  SupervisionInput,
+  SupervisionOutcome,
+} from "../src/kiln/supervision/types.js";
+import {
+  cannedModel,
+  hostModel,
+  resolveSupervisorModel,
+} from "./supervise/hostModel.js";
+import {
+  latestFailedSubject,
+  loadState,
+  subjectForRun,
+  toSupervisionInput,
+} from "./supervise/input.js";
 
 interface Args {
   root: string;
@@ -16,14 +38,12 @@ interface Args {
   latestFailed: boolean;
   modelSpec: string | undefined;
   verdictFile: string | undefined;
-  write: boolean;
   promptOnly: boolean;
   json: boolean;
-  includePrompt: boolean;
   help: boolean;
 }
 
-const HELP = `Usage: tsx src/kiln/supervision/cli.ts (--run <id> | --latest-failed) [options]
+const HELP = `Usage: tsx scripts/supervise.ts (--run <id> | --latest-failed) [options]
 
 Reads the failed deliverable's task, state and log, asks a higher-order model
 what happened, and writes a case under .sandcastle/incidents/.
@@ -33,11 +53,8 @@ Options:
   --run <id>          Supervise this dashboard run
   --latest-failed     Supervise the newest deliverable that did not complete
   --model <id>        Model, optionally provider/model#variant
-                      (default: $KILN_SUPERVISOR_MODEL)
   --verdict <file>    Use a canned verdict instead of calling the model
   --prompt            Print the evidence prompt and exit; no model call
-  --no-write          Do not write the incident
-  --include-prompt    Include the prompt in the JSON output
   --json              Print the whole result as JSON
   -h, --help          Show this help`;
 
@@ -59,10 +76,8 @@ const defaults = (): Args => ({
   latestFailed: false,
   modelSpec: undefined,
   verdictFile: undefined,
-  write: true,
   promptOnly: false,
   json: false,
-  includePrompt: false,
   help: false,
 });
 
@@ -98,16 +113,8 @@ const applyBoolean = (parsed: Args, flag: string): void => {
       parsed.latestFailed = true;
       break;
     }
-    case "--no-write": {
-      parsed.write = false;
-      break;
-    }
     case "--prompt": {
       parsed.promptOnly = true;
-      break;
-    }
-    case "--include-prompt": {
-      parsed.includePrompt = true;
       break;
     }
     case "--json": {
@@ -141,16 +148,25 @@ const parseArgs = (argv: readonly string[]): Args => {
   return parsed;
 };
 
+const fail = (message: string): SupervisionError =>
+  new SupervisionError({ message });
+
+const messageOf = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
 const indent = (text: string, prefix = "  "): string =>
   text
     .split("\n")
     .map((line) => `${prefix}${line}`)
     .join("\n");
 
-const printCase = (result: Awaited<ReturnType<typeof supervise>>): void => {
-  const { verdict } = result;
+const printCase = (
+  outcome: SupervisionOutcome,
+  model: SupervisorModel,
+): void => {
+  const { verdict } = outcome;
   process.stdout.write(
-    `\n● Case ${result.fingerprint} — ${verdict.class} · ${verdict.confidence} confidence\n\n`,
+    `\n● Case ${outcome.fingerprint} — ${verdict.class} · ${verdict.confidence} confidence\n\n`,
   );
   process.stdout.write(`${indent(verdict.diagnosis)}\n\n`);
   if (verdict.evidence.length > 0) {
@@ -162,62 +178,95 @@ const printCase = (result: Awaited<ReturnType<typeof supervise>>): void => {
   }
   process.stdout.write(`  Recommend  ${verdict.recommendation}\n`);
   process.stdout.write(
-    `  Model      ${result.model.model}${result.model.variant === undefined ? "" : `#${result.model.variant}`}\n`,
+    `  Model      ${model.model}${model.variant === undefined ? "" : `#${model.variant}`}\n`,
   );
-  if (result.incidentPath !== undefined) {
-    process.stdout.write(`  Case       ${result.incidentPath}\n`);
-  }
-  if (result.resumePath !== undefined) {
-    process.stdout.write(`  Resume     ${result.resumePath}\n`);
-  }
-  if (result.incidentPath === undefined) {
-    process.stdout.write("  (--no-write: no case written)\n");
+  process.stdout.write(`  Case       ${outcome.incidentPath}\n`);
+  if (outcome.resumePath !== undefined) {
+    process.stdout.write(`  Resume     ${outcome.resumePath}\n`);
   }
   process.stdout.write("\n");
 };
 
-const main = async (): Promise<number> => {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help) {
-    process.stdout.write(`${HELP}\n`);
-    return 0;
-  }
-  const selection = {
-    root: args.root,
-    ...(args.runId === undefined ? {} : { runId: args.runId }),
-    ...(args.latestFailed ? { latestFailed: true } : {}),
-  };
-  if (args.promptOnly) {
-    const { prompt } = await collectEvidence(selection);
-    process.stdout.write(`${prompt}\n`);
-    return 0;
-  }
-  const model =
-    args.modelSpec === undefined
-      ? defaultSupervisorModel()
-      : parseModel(args.modelSpec);
-  const result = await supervise({
-    ...selection,
-    model,
-    ...(args.verdictFile === undefined
-      ? {}
-      : { verdictFile: args.verdictFile }),
-    write: args.write,
-    includePrompt: args.includePrompt,
+const setup = (
+  args: Args,
+): Effect.Effect<
+  {
+    readonly input: SupervisionInput;
+    readonly model: SupervisorModel;
+  },
+  SupervisionError
+> =>
+  Effect.gen(function* () {
+    const state = yield* Effect.tryPromise({
+      try: async () => loadState(args.root),
+      catch: (cause) => fail(messageOf(cause)),
+    });
+    const subject =
+      args.runId === undefined
+        ? latestFailedSubject(state)
+        : subjectForRun(state, args.runId);
+    if (subject === undefined) {
+      return yield* Effect.fail(
+        fail(`No failed deliverable in ${args.root}. Pass --run <runId>.`),
+      );
+    }
+    const model = yield* Effect.try({
+      try: () => resolveSupervisorModel(args.modelSpec),
+      catch: (cause) => fail(messageOf(cause)),
+    });
+    const runModel =
+      args.verdictFile === undefined
+        ? hostModel(model)
+        : cannedModel(args.verdictFile);
+    return {
+      model,
+      input: toSupervisionInput({
+        root: args.root,
+        state,
+        subject,
+        now: new Date(),
+        runModel,
+      }),
+    };
   });
-  if (args.json) {
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  } else {
-    printCase(result);
-  }
-  return 0;
-};
 
-try {
-  process.exitCode = await main();
-} catch (error: unknown) {
-  process.stderr.write(
-    `supervise: ${error instanceof Error ? error.message : String(error)}\n`,
-  );
-  process.exitCode = 1;
-}
+const program = Effect.gen(function* () {
+  const args = yield* Effect.try({
+    try: () => parseArgs(process.argv.slice(2)),
+    catch: (cause) => fail(messageOf(cause)),
+  });
+  if (args.help) {
+    yield* Effect.sync(() => {
+      process.stdout.write(`${HELP}\n`);
+    });
+    return;
+  }
+  const { input, model } = yield* setup(args);
+  if (args.promptOnly) {
+    const prepared = yield* preparePrompt(input);
+    yield* Effect.sync(() => {
+      process.stdout.write(`${prepared.prompt}\n`);
+    });
+    return;
+  }
+  const outcome = yield* superviseFailure(input);
+  yield* Effect.sync(() => {
+    if (args.json) {
+      process.stdout.write(
+        `${JSON.stringify({ ...outcome, model }, null, 2)}\n`,
+      );
+    } else {
+      printCase(outcome, model);
+    }
+  });
+}).pipe(
+  Effect.provide(NodeFileSystem.layer),
+  Effect.catchAll((error) =>
+    Effect.sync(() => {
+      process.stderr.write(`supervise: ${error.message}\n`);
+      process.exitCode = 1;
+    }),
+  ),
+);
+
+NodeRuntime.runMain(program);

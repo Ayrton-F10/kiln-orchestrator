@@ -672,6 +672,8 @@ export interface OrchestrateConfig {
     readonly reviewAgent: ReviewAgent;
     // (undocumented)
     readonly sandbox: string;
+    readonly supervisor: boolean;
+    readonly supervisorModel: string;
     // (undocumented)
     readonly template: string | undefined;
     // (undocumented)
@@ -691,6 +693,8 @@ export interface OrchestrateFileConfig {
     readonly reviewAgent?: ReviewAgent;
     // (undocumented)
     readonly sandboxProvider?: string;
+    readonly supervisor?: boolean;
+    readonly supervisorModel?: string;
     // (undocumented)
     readonly template?: string;
     // (undocumented)
@@ -718,6 +722,8 @@ export interface OrchestrateFlags {
     readonly reviewAgent?: ReviewAgent;
     // (undocumented)
     readonly sandbox?: string;
+    readonly supervisor?: boolean;
+    readonly supervisorModel?: string;
     // (undocumented)
     readonly vcs?: "git" | "jj";
 }

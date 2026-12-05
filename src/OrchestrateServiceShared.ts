@@ -71,6 +71,8 @@ export interface OrchestrationState {
   readonly results: OrchestrateTaskResult[];
   declaredPlan?: OrchestrationPlan;
   integrationError?: string;
+  /** Set when a supervisor says the failure is not the work's to fix. */
+  supervisionHalt?: string;
   finished: boolean;
 }
 

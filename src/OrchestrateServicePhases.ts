@@ -97,7 +97,7 @@ export const runOrchestrationPhases = (
       state,
       orchestrationId: params.orchestrationId,
       signal,
-      error: state.integrationError,
+      error: state.integrationError ?? state.supervisionHalt,
     });
     if (!params.attachedDashboard) {
       yield* params.display.status(

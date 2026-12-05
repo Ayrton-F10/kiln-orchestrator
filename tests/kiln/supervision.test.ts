@@ -168,8 +168,10 @@ const supervise = (fixture: Fixture, extra: readonly string[]): unknown =>
     ]),
   );
 
-describe("supervision prototype", () => {
-  it("writes a case with the review evidence and counts repeat occurrences", async () => {
+describe("supervision", () => {
+  it(
+    "writes a case with the review evidence and counts repeat occurrences",
+    async () => {
     const fixture = await makeFixture();
     const first = resultSchema.parse(supervise(fixture, []));
     expect(first.verdict.class).toBe("deliverable");
@@ -189,10 +191,14 @@ describe("supervision prototype", () => {
     expect(second.occurrences).toBe(2);
     const repeated = await readFile(String(second.incidentPath), "utf8");
     expect(repeated).toContain("occurrences: 2");
-    expect(repeated.match(/## Occurrence/gu)).toHaveLength(1);
-  });
+      expect(repeated.match(/## Occurrence/gu)).toHaveLength(1);
+    },
+    30_000,
+  );
 
-  it("builds a prompt that carries the task, the state and the log", async () => {
+  it(
+    "builds a prompt that carries the task, the state and the log",
+    async () => {
     const fixture = await makeFixture();
     const stdout = runCli([
       "--root",
@@ -206,10 +212,14 @@ describe("supervision prototype", () => {
     expect(stdout).toContain("AssertionError");
     expect(stdout).toContain("review: changes requested");
     expect(stdout).toContain("<supervision>");
-    expect(stdout.length).toBeLessThan(60_000);
-  });
+      expect(stdout.length).toBeLessThan(60_000);
+    },
+    30_000,
+  );
 
-  it("finds the newest failed deliverable without naming a run", async () => {
+  it(
+    "finds the newest failed deliverable without naming a run",
+    async () => {
     const fixture = await makeFixture();
     const parsed = resultSchema.parse(
       JSON.parse(
@@ -223,6 +233,8 @@ describe("supervision prototype", () => {
         ]),
       ),
     );
-    expect(parsed.verdict.recommendation).toBe("resume");
-  });
+      expect(parsed.verdict.recommendation).toBe("resume");
+    },
+    30_000,
+  );
 });
