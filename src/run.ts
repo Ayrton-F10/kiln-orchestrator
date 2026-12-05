@@ -11,6 +11,7 @@ import path, { join } from "node:path";
 import { styleText } from "node:util";
 import { Effect, Layer } from "effect";
 import type { RunDiffObserver, RunObserver } from "./extensions/RunObserver.js";
+import type { SandboxProvisioner } from "./extensions/SandboxProvisioner.js";
 import type { SandcastleExtensions, VcsChange } from "./extensions/types.js";
 import { createRunDiffObserver } from "./kiln/observability/runDiff.js";
 import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
@@ -914,6 +915,19 @@ const buildRunLayer = (setup: RunSetup) => {
   );
 };
 
+/**
+ * The provisioners a run carries, in invocation order: the built-in pi catalog
+ * provisioner always comes first, then any the caller supplied through
+ * `extensions.provisioners`. The run entry point passes this list to
+ * `orchestrate` as `OrchestrateOptions.provisioners`.
+ */
+export const buildRunProvisioners = (
+  extensions: SandcastleExtensions | undefined,
+): readonly SandboxProvisioner[] => [
+  piProvisioner,
+  ...(extensions?.provisioners ?? []),
+];
+
 /** The extension points this run carries: observers and sandbox provisioners. */
 const runExtensions = (
   setup: RunSetup,
@@ -929,12 +943,7 @@ const runExtensions = (
       captureObserver === undefined
         ? setup.options.observers
         : [...(setup.options.observers ?? []), captureObserver],
-    // The run always carries the pi catalog provisioner; a caller's own
-    // provisioners run after it.
-    provisioners: [
-      piProvisioner,
-      ...(setup.options.extensions?.provisioners ?? []),
-    ],
+    provisioners: buildRunProvisioners(setup.options.extensions),
   };
 };
 
