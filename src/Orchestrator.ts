@@ -10,6 +10,7 @@ import type {
   RunDiffSource,
   RunObserver,
 } from "./extensions/RunObserver.js";
+import type { SandboxProvisioner } from "./extensions/SandboxProvisioner.js";
 import type {
   SandcastleExtensions,
   VcsChange,
@@ -413,6 +414,12 @@ export interface OrchestrateOptions {
   }) => void;
   /** Extension points for the run, including its observers. */
   readonly extensions?: SandcastleExtensions;
+  /**
+   * Provisioners that prepare a sandbox before the agent runs in it. The
+   * `run` entry point supplies the pi catalog provisioner by default, merged
+   * with any caller-supplied `extensions.provisioners`.
+   */
+  readonly provisioners?: readonly SandboxProvisioner[];
   /** Observers notified of this run's lifecycle and diff events. */
   readonly observers?: readonly RunObserver[];
 }

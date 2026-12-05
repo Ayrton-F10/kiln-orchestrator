@@ -13,6 +13,7 @@ import { Effect, Layer } from "effect";
 import type { RunDiffObserver, RunObserver } from "./extensions/RunObserver.js";
 import type { SandcastleExtensions, VcsChange } from "./extensions/types.js";
 import { createRunDiffObserver } from "./kiln/observability/runDiff.js";
+import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 import { resolveCwd } from "./resolveCwd.js";
 import {
   assertForkSupported,
@@ -927,6 +928,12 @@ const orchestrateOptions = (
     captureObserver === undefined
       ? setup.options.observers
       : [...(setup.options.observers ?? []), captureObserver];
+  // The run always carries the pi catalog provisioner; a caller's own
+  // provisioners run after it.
+  const provisioners = [
+    piProvisioner,
+    ...(setup.options.extensions?.provisioners ?? []),
+  ];
   return {
     hostRepoDir: setup.hostRepoDir,
     iterations: setup.maxIterations,
@@ -954,6 +961,7 @@ const orchestrateOptions = (
     onRunDiff:
       setup.logging.type === "file" ? setup.logging.onRunDiff : undefined,
     extensions: setup.options.extensions,
+    provisioners,
     observers,
   };
 };
