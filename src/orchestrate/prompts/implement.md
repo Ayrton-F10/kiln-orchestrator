@@ -17,4 +17,6 @@ If the repository uses Git, make your changes on branch `{{BRANCH}}` and commit 
 
 {{FIX_SECTION}}
 
+Run checks in the foreground and wait for them to finish. Do not end your turn with a background process still running: a background job that outlives the turn makes the agent exit as a failure even when the work is done.
+
 When every acceptance criterion is satisfied, finish with `<promise>COMPLETE</promise>`.
