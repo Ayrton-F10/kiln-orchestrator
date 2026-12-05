@@ -1,12 +1,8 @@
-/**
- * The sandbox half of `kiln doctor`: what the agent finds inside a real
- * sandbox, using the run's provider, env and agent configuration.
- */
+/** The sandbox half of `kiln doctor`: what the agent finds inside a real sandbox. */
 
 import type { FileSystem } from "@effect/platform";
 import { Data, Effect } from "effect";
 
-import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
 import { shellEscape } from "./AgentProvider.js";
 import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";
@@ -18,6 +14,7 @@ import { startSandbox } from "./startSandbox.js";
 import type { StartSandboxError, StartSandboxResult } from "./startSandbox.js";
 import type { CommandRunner } from "./doctorCatalog.js";
 import { piAuthCheck } from "./doctorCatalog.js";
+import { provisionSandbox } from "./doctorProvisioner.js";
 import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 import { isImageProvider } from "./doctorReport.js";
 
@@ -235,17 +232,19 @@ const runChecksInSandbox = (
     exec([command, ...args.map((arg) => shellEscape(arg))].join(" "));
   return Effect.gen(function* () {
     try {
-      // The agent's own configuration reaches the sandbox, exactly as it does
-      // in a run: pi's catalog is copied into the sandbox's pi config dir.
-      yield* prepareAgentConfigInSandbox({
-        agent,
+      // The pi provisioner prepares the sandbox exactly as a run does: the
+      // host's pi catalog is copied into the sandbox's pi config dir. A
+      // failure is swallowed, but surfaced first, so a later catalog failure
+      // isn't blamed on a missing credential.
+      const provisioning = yield* provisionSandbox({
         sandbox: service,
-        handle:
-          "sandboxHomedir" in handle
-            ? { sandboxHomedir: handle.sandboxHomedir }
-            : {},
-      }).pipe(Effect.orElseSucceed(() => undefined));
+        agent,
+        repoDir: started.worktreePath,
+        sandboxHomedir:
+          "sandboxHomedir" in handle ? handle.sandboxHomedir : undefined,
+      });
       return [
+        ...(provisioning === undefined ? [] : [provisioning]),
         yield* cliCheck(context, exec),
         ...(yield* collectOptional([
           catalogCheck(context, exec),

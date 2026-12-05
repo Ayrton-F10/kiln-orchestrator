@@ -124,6 +124,24 @@ describe("pi catalog provisioner", () => {
     expect(calls.copyIn).toHaveLength(1);
   });
 
+  it("treats an explicit undefined sandbox home like an omitted one", async () => {
+    const configDir = await tempDir("pi-provisioner-host-");
+    await hostCatalog(configDir);
+    vi.stubEnv("PI_CODING_AGENT_DIR", configDir);
+    const calls = recorded();
+
+    await piProvisioner.beforeAgentRun?.({
+      ...hookInput(calls, piAgent),
+      sandboxHomedir: undefined,
+    });
+
+    expect(calls.exec).toStrictEqual([
+      "echo $HOME",
+      "mkdir -p '/home/agent/.pi/agent'",
+    ]);
+    expect(calls.copyIn).toHaveLength(1);
+  });
+
   it("falls back to /home/agent when the sandbox reports no home", async () => {
     const configDir = await tempDir("pi-provisioner-host-");
     await hostCatalog(configDir);
