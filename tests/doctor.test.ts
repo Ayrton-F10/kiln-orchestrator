@@ -304,4 +304,38 @@ describe("kiln doctor", { timeout: CLI_TIMEOUT }, () => {
       expect(result.output).toContain("pi has no credential for");
     },
   );
+
+  it.skipIf(process.platform === "win32")(
+    "warns, and keeps checking, when the pi provisioner can't prepare the sandbox",
+    async () => {
+      const dir = project({
+        config: JSON.stringify({
+          agent: "pi",
+          model: "tokenharbor/deepseek-v4.1-flash",
+        }),
+        env: "TOKENHARBOR_API_KEY=secret\n",
+      });
+      // A private home for the started sandbox, so the provisioner's copy
+      // never touches the machine running the test.
+      const home = mkdtempSync(path.join(tmpdir(), "e2e-pi-home-"));
+      onTestFinished(() => {
+        rmSync(home, { recursive: true, force: true });
+      });
+
+      // `no-sandbox` has no `copyIn`, so the pi provisioner fails to carry the
+      // catalog in. The doctor must warn and name the cause, not hide it.
+      const result = await doctor(["--sandbox", "no-sandbox"], dir, {
+        ...process.env,
+        HOME: home,
+        PI_CODING_AGENT_DIR: piCatalog(["deepseek-v4.1-flash"]),
+        TOKENHARBOR_API_KEY: "secret",
+      });
+
+      expect(result.output).toContain("sandbox provisioning");
+      expect(result.output).toContain("provisioner failed");
+      // The doctor kept going: the catalog check still runs, so its failure
+      // isn't mistaken for the provisioner never having prepared the sandbox.
+      expect(result.output).toContain("pi catalog in the sandbox");
+    },
+  );
 });
