@@ -22,6 +22,8 @@
     "copy-templates.ts",
     "install-dsh-profile.ts",
     "install-dsh-support.ts",
-    "install-kiln-in-dsh.ts"
+    "install-kiln-in-dsh.ts",
+    "supervise.ts",
+    "supervise/**/*.ts"
   ]
 }

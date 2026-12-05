@@ -6,6 +6,8 @@ dist
 
 .sandcastle-dashboard/
 .sandcastle/dashboard-state.json
+.sandcastle/incidents/
+.sandcastle/reviews/
 .sandcastle/workspaces/
 .sandcastle/work-graph.json
 .sandcastle/work-graph.lock

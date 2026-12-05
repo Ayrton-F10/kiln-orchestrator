@@ -20,6 +20,22 @@ import {
   reviewOrchestration,
 } from "./OrchestrateServiceReview.js";
 
+/**
+ * What the previous attempt learned, for the next one.
+ *
+ * A retried implementer used to receive an empty section: the reviewer's
+ * feedback reached the fixer, but nothing reached the worker being asked to
+ * redo the work. A supervisor (or a reviewer) can now leave a note on the
+ * failed run's checkpoint, and the resumed implementer reads it here.
+ */
+const previousAttempt = (context: TaskContext): string => {
+  const feedback = context.retryRun?.checkpoint?.feedback;
+  if (feedback === undefined || feedback.trim() === "") {
+    return "";
+  }
+  return `## What happened on the last attempt\n\n${feedback}\n\nAddress this before continuing.`;
+};
+
 const runImplementer = (
   context: TaskContext,
   sandbox: SandboxHandle,
@@ -27,7 +43,7 @@ const runImplementer = (
   Effect.flatMap(
     loadAndRenderPrompt("implement", {
       ...sharedPromptVars(context),
-      FIX_SECTION: "",
+      FIX_SECTION: previousAttempt(context),
     }),
     (prompt) => {
       const tracking = trackerFor(context, sandbox)("implementer");
