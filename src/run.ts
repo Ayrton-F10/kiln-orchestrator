@@ -914,27 +914,35 @@ const buildRunLayer = (setup: RunSetup) => {
   );
 };
 
-const orchestrateOptions = (
+/** The extension points this run carries: observers and sandbox provisioners. */
+const runExtensions = (
   setup: RunSetup,
-  resolvedPrompt: string,
-): OrchestrateOptions => {
+): Pick<OrchestrateOptions, "observers" | "provisioners"> => {
   const captureObserver =
     setup.logging.type === "file" && setup.logging.onRunDiff !== undefined
       ? createRunDiffObserver({
           jjCommandRunner: setup.options.jjCommandRunner,
         })
       : undefined;
-  const observers =
-    captureObserver === undefined
-      ? setup.options.observers
-      : [...(setup.options.observers ?? []), captureObserver];
-  // The run always carries the pi catalog provisioner; a caller's own
-  // provisioners run after it.
-  const provisioners = [
-    piProvisioner,
-    ...(setup.options.extensions?.provisioners ?? []),
-  ];
   return {
+    observers:
+      captureObserver === undefined
+        ? setup.options.observers
+        : [...(setup.options.observers ?? []), captureObserver],
+    // The run always carries the pi catalog provisioner; a caller's own
+    // provisioners run after it.
+    provisioners: [
+      piProvisioner,
+      ...(setup.options.extensions?.provisioners ?? []),
+    ],
+  };
+};
+
+const orchestrateOptions = (
+  setup: RunSetup,
+  resolvedPrompt: string,
+): OrchestrateOptions => ({
+  ...runExtensions(setup),
     hostRepoDir: setup.hostRepoDir,
     iterations: setup.maxIterations,
     hooks: setup.options.hooks,
@@ -960,11 +968,8 @@ const orchestrateOptions = (
     onIterationEvent: setup.options.onIterationEvent,
     onRunDiff:
       setup.logging.type === "file" ? setup.logging.onRunDiff : undefined,
-    extensions: setup.options.extensions,
-    provisioners,
-    observers,
-  };
-};
+  extensions: setup.options.extensions,
+});
 
 /** Shows the run summary, builds the prompt, and orchestrates the iterations. */
 const runIterations = (setup: RunSetup) =>

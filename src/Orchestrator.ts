@@ -1,4 +1,4 @@
-import { Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
+import { Data, Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
 import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { Display } from "./Display.js";
@@ -473,6 +473,11 @@ const toProvisionerSandbox = (
 const describeFailure = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
+/** A provisioner hook that threw or rejected; reported, never raised. */
+class ProvisionerHookError extends Data.TaggedError("ProvisionerHookError")<{
+  readonly cause: unknown;
+}> {}
+
 /**
  * Invoke a provisioner's `beforeAgentRun`, swallowing a throw or rejection the
  * same way `notifyObserver` does, so a broken provisioner never fails the run.
@@ -488,15 +493,15 @@ const notifyProvisioner = (
 ): Effect.Effect<void> =>
   Effect.try({
     try: () => provisioner.beforeAgentRun?.(input),
-    catch: (cause) => cause,
+    catch: (cause) => new ProvisionerHookError({ cause }),
   }).pipe(
     Effect.flatMap((result) =>
       Effect.tryPromise({
         try: () => Promise.resolve(result),
-        catch: (cause) => cause,
+        catch: (cause) => new ProvisionerHookError({ cause }),
       }),
     ),
-    Effect.catchAll((cause) => onFailure(cause).pipe(Effect.ignore)),
+    Effect.catchAll((error) => onFailure(error.cause).pipe(Effect.ignore)),
   );
 
 /** Built-in callbacks first, then extension observers, then direct observers. */
