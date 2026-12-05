@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,9 +35,7 @@ const repo = async (): Promise<string> => {
       execFileSync(file, args, { cwd, stdio: ["ignore", "ignore", "pipe"] });
     } catch (error) {
       const stderr =
-        error instanceof Error && "stderr" in error
-          ? String(error.stderr)
-          : "";
+        error instanceof Error && "stderr" in error ? String(error.stderr) : "";
       throw new Error(
         `Fixture command failed: ${file} ${args.join(" ")}\n${stderr}`,
         { cause: error },
@@ -107,6 +105,7 @@ describe("run provisioners", () => {
 
   it("keeps running when a provisioner throws or rejects", async () => {
     const cwd = await repo();
+    const logPath = join(cwd, "run.log");
     const seen: SandboxProvisionerInput[] = [];
     const throwing: SandboxProvisioner = {
       id: "throwing",
@@ -133,12 +132,18 @@ describe("run provisioners", () => {
       cwd,
       prompt: "Write the provisioned file",
       branchStrategy: { type: "head" },
-      logging: { type: "file", path: join(cwd, "run.log") },
+      logging: { type: "file", path: logPath },
       extensions: { provisioners: [throwing, rejecting, recording] },
     });
 
     expect(result.completionSignal).toBe("<promise>COMPLETE</promise>");
     expect(seen).toHaveLength(1);
     expect(seen[0]?.agent.name).toBe("provisioner-run-fixture");
+    // Swallowing the failure must not hide it: both the synchronous throw and
+    // the rejection reach the run log, so the run's later behaviour can be
+    // traced back to the provisioner that could not prepare the sandbox.
+    const log = await readFile(logPath, "utf8");
+    expect(log).toContain("synchronous provisioner failure");
+    expect(log).toContain("asynchronous provisioner failure");
   }, 30_000);
 });
