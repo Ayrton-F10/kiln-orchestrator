@@ -1,6 +1,5 @@
 import { Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
-import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
 import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { Display } from "./Display.js";
 import type {
@@ -10,7 +9,11 @@ import type {
   RunDiffSource,
   RunObserver,
 } from "./extensions/RunObserver.js";
-import type { SandboxProvisioner } from "./extensions/SandboxProvisioner.js";
+import type {
+  SandboxProvisioner,
+  SandboxProvisionerInput,
+  SandboxProvisionerSandbox,
+} from "./extensions/SandboxProvisioner.js";
 import type {
   SandcastleExtensions,
   VcsChange,
@@ -449,6 +452,53 @@ const notifyObservers = <A>(
     }
   });
 
+/** The provisioner contract is promise-based; the sandbox itself stays an Effect. */
+const runProvisioner = Runtime.runPromise(Runtime.defaultRuntime);
+
+/**
+ * The core's Effect-based sandbox service, adapted to the promise-based
+ * operations a provisioner's hook receives. Only the two operations a
+ * provisioner needs cross the boundary, and `exec` is narrowed to its stdout.
+ */
+const toProvisionerSandbox = (
+  sandbox: SandboxService,
+): SandboxProvisionerSandbox => ({
+  exec: (command) =>
+    runProvisioner(sandbox.exec(command)).then(({ stdout }) => ({ stdout })),
+  copyIn: (hostPath, sandboxPath) =>
+    runProvisioner(sandbox.copyIn(hostPath, sandboxPath)),
+});
+
+/** A concise, human-readable description of a caught failure. */
+const describeFailure = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
+/**
+ * Invoke a provisioner's `beforeAgentRun`, swallowing a throw or rejection the
+ * same way `notifyObserver` does, so a broken provisioner never fails the run.
+ *
+ * Swallowing must not hide the failure: `onFailure` surfaces it, so a built-in
+ * provisioner that could not prepare the sandbox — pi's model catalog, say —
+ * is reported instead of surfacing later as a confusing missing-model error.
+ */
+const notifyProvisioner = (
+  provisioner: SandboxProvisioner,
+  input: SandboxProvisionerInput,
+  onFailure: (cause: unknown) => Effect.Effect<void>,
+): Effect.Effect<void> =>
+  Effect.try({
+    try: () => provisioner.beforeAgentRun?.(input),
+    catch: (cause) => cause,
+  }).pipe(
+    Effect.flatMap((result) =>
+      Effect.tryPromise({
+        try: () => Promise.resolve(result),
+        catch: (cause) => cause,
+      }),
+    ),
+    Effect.catchAll((cause) => onFailure(cause).pipe(Effect.ignore)),
+  );
+
 /** Built-in callbacks first, then extension observers, then direct observers. */
 const buildRunObservers = (options: OrchestrateOptions): RunObserver[] => {
   const {
@@ -724,14 +774,32 @@ export const orchestrate = (
               sandbox,
               (ctx) =>
                 Effect.gen(function* () {
-                  // Pi resolves its model ids against the catalog in its
-                  // config dir, which a sandbox's private home does not have.
+                  // Each provisioner prepares the sandbox once, before the
+                  // agent runs in it: host-side configuration the agent needs,
+                  // like pi's model catalog, is missing from a sandbox's
+                  // private home. A provisioner that throws or rejects is
+                  // swallowed, like an observer, but the failure is surfaced
+                  // on the display so it is not lost.
                   if (!preparedSandboxes.has(sandbox)) {
-                    yield* prepareAgentConfigInSandbox({
+                    const provisionerInput: SandboxProvisionerInput = {
+                      sandbox: toProvisionerSandbox(sandbox),
                       agent: provider,
-                      sandbox,
-                      handle: bindMountHandle,
-                    });
+                      repoDir: sandboxRepoPath,
+                      sandboxHomedir: bindMountHandle?.sandboxHomedir,
+                    };
+                    for (const provisioner of options.provisioners ?? []) {
+                      yield* notifyProvisioner(
+                        provisioner,
+                        provisionerInput,
+                        (cause) =>
+                          display.status(
+                            label(
+                              `Provisioner ${provisioner.id} failed; continuing — ${describeFailure(cause)}`,
+                            ),
+                            "warn",
+                          ),
+                      );
+                    }
                     preparedSandboxes.add(sandbox);
                   }
                   // OpenCode resolves a `provider/model` id against the

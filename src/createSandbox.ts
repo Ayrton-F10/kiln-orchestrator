@@ -15,6 +15,7 @@ import { mergeProviderEnv } from "./mergeProviderEnv.js";
 import { orchestrate } from "./Orchestrator.js";
 import type { IterationResult } from "./Orchestrator.js";
 import { createRunDiffObserver } from "./kiln/observability/runDiff.js";
+import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 import { agentStreamEmitterLayer } from "./AgentStreamEmitter.js";
 import type { PromptArgs } from "./PromptArgumentSubstitution.js";
 import { resolveSandboxPrompt } from "./resolveSandboxPrompt.js";
@@ -692,6 +693,7 @@ const buildSandboxHandle = (
               observers:
                 captureObserver === undefined ? undefined : [captureObserver],
               branchStrategy: isJj ? { type: "head" } : ctx.branchStrategy,
+              provisioners: [piProvisioner],
             });
 
             const completion = buildCompletionMessage(
