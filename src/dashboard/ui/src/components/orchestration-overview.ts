@@ -3,7 +3,6 @@ import { formatDuration } from "../format-run-time.js";
 import type { OrchestrationGroupModel, TaskRowModel } from "../group-runs.js";
 import type { OrchestrationHistoryEdit } from "../types.js";
 import {
-  agentPhases,
   deliverablesMarkup,
   headMarkup,
   preserveDisclosure,
@@ -33,7 +32,6 @@ export class OrchestrationOverview extends HTMLElement {
   private titleMarkup = "";
   private headMarkup = "";
   private deliverablesMarkup = "";
-  private phaseMarkup = "";
   private renderedTags = "";
   private editingHistory = false;
   saveHistory:
@@ -64,8 +62,6 @@ export class OrchestrationOverview extends HTMLElement {
 
   set group(value: OrchestrationGroupModel | undefined) {
     if (this.groupModel?.orchestrationId !== value?.orchestrationId) {
-      this.root.querySelector(".agent-phases")?.replaceChildren();
-      this.phaseMarkup = "";
       this.root.querySelector(".deliverables")?.replaceChildren();
       this.deliverablesMarkup = "";
       this.openTagForm(false, false);
@@ -275,12 +271,6 @@ export class OrchestrationOverview extends HTMLElement {
       markup: deliverablesMarkup(group, tasks, merger),
       previous: this.deliverablesMarkup,
       disclosure: "data-brief",
-    });
-    this.phaseMarkup = this.patchMarkup({
-      selector: ".agent-phases",
-      markup: agentPhases(group),
-      previous: this.phaseMarkup,
-      disclosure: "data-phase",
     });
     this.updateDuration();
   }
