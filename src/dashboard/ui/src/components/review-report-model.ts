@@ -19,6 +19,10 @@ export interface ReportModel {
   readonly notReviewed: readonly string[];
   readonly partiallyReviewed: readonly string[];
   readonly failedChunks: number;
+  /** Whether PR-Agent's verdict clears the default policy. */
+  readonly approved: boolean;
+  /** Whether any part of the diff was skipped. */
+  readonly partial: boolean;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -67,6 +71,22 @@ const findingOf = (value: unknown): Finding => {
   };
 };
 
+const isPartial = (
+  notReviewed: readonly string[],
+  partiallyReviewed: readonly string[],
+  failedChunks: number,
+): boolean =>
+  notReviewed.length > 0 || partiallyReviewed.length > 0 || failedChunks > 0;
+
+const isApproved = (
+  skipped: string,
+  findings: readonly Finding[],
+  security: string,
+): boolean =>
+  skipped === "" &&
+  findings.length === 0 &&
+  (security === "" || security.toLowerCase() === "no");
+
 /** Read a PR-Agent JSON report, tolerating the `review` wrapper and snapshots. */
 export const reportModel = (input: unknown): ReportModel => {
   const record = asRecord(input);
@@ -75,24 +95,36 @@ export const reportModel = (input: unknown): ReportModel => {
   // `coverage` sits beside `review` in PR-Agent's output, not inside it.
   const coverage = asRecord(report.coverage ?? record.coverage);
   const findingsValue = report.key_issues_to_review ?? report.keyIssues ?? [];
+  const skipped = asText(record.review_skipped);
+  const security = asText(report.security_concerns ?? report.securityConcerns);
+  const findings = Array.isArray(findingsValue)
+    ? findingsValue.map((finding) => findingOf(finding))
+    : [];
+  const notReviewed = asLines(
+    coverage.files_not_reviewed ?? report.files_not_reviewed,
+  );
+  const partiallyReviewed = asLines(coverage.files_partially_reviewed);
+  const failedChunks = Number(
+    asText(coverage.failed_chunks ?? report.failed_chunks) || "0",
+  );
+  // Match `reviewPolicy`'s defaults: any finding or security concern blocks;
+  // partial coverage is reported but does not block unless configured to.
+  const partial = isPartial(notReviewed, partiallyReviewed, failedChunks);
+  const approved = isApproved(skipped, findings, security);
   return {
-    skipped: asText(record.review_skipped),
+    skipped,
     effort: asText(report["estimated_effort_to_review_[1-5]"]),
     priorityFiles: asLines(report.review_priority_files),
-    findings: Array.isArray(findingsValue)
-      ? findingsValue.map((finding) => findingOf(finding))
-      : [],
-    security: asText(report.security_concerns ?? report.securityConcerns),
+    findings,
+    security,
     score: asText(report.score),
     risk: asText(report.risk_level ?? report.riskLevel),
     tests: asText(report.relevant_tests ?? report.tests),
-    notReviewed: asLines(
-      coverage.files_not_reviewed ?? report.files_not_reviewed,
-    ),
-    partiallyReviewed: asLines(coverage.files_partially_reviewed),
-    failedChunks: Number(
-      asText(coverage.failed_chunks ?? report.failed_chunks) || "0",
-    ),
+    notReviewed,
+    partiallyReviewed,
+    failedChunks,
+    approved,
+    partial,
   };
 };
 
@@ -115,7 +147,7 @@ export const reportUrl = (
 };
 
 export type LoadedReport =
-  | { readonly model: ReportModel }
+  | { readonly model: ReportModel; readonly markdown: string | null }
   | { readonly markdown: string };
 
 const requestReport = async (
@@ -141,7 +173,12 @@ export const readReport = async (
   if (response.ok) {
     const payload: unknown = await response.json().catch(() => undefined);
     if (payload !== undefined) {
-      return { model: reportModel(payload) };
+      // Best effort: the structured model is primary, and the raw report is
+      // an optional disclosure.
+      const markdown = await requestReport(reportUrl(runId, cwd, false), signal)
+        .then((raw) => (raw.ok ? raw.text() : null))
+        .catch(() => null);
+      return { model: reportModel(payload), markdown };
     }
   }
   const fallback = await requestReport(reportUrl(runId, cwd, false), signal);
