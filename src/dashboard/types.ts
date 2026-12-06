@@ -1,11 +1,9 @@
 import type { JjWorkspace } from "../jjWorkspaceTypes.js";
 import type { AgentStreamEvent } from "../AgentStreamEmitter.js";
-import type {
-  JjChangeInfo,
-  JjCommandRunnerOption,
-} from "../JjWorkspaceManager.js";
+import type { JjCommandRunnerOption } from "../JjWorkspaceManager.js";
 import type { LoggingOption, RunOptions, RunResult } from "../run.js";
-import type { RunDiffMetadata } from "../runDiff.js";
+import type { VcsChange } from "../extensions/types.js";
+import type { RunDiffMetadata } from "../kiln/observability/runDiff.js";
 
 /** Resolved issue metadata attached to a dashboard run. */
 export interface Issue {
@@ -182,8 +180,8 @@ export type DashboardEvent =
       readonly iteration?: number;
       /** Time the update was emitted. */
       readonly timestamp: Date;
-      /** Current jj changes, when supplied by the update. */
-      readonly changes?: readonly JjChangeInfo[];
+      /** Current changes, when supplied by the update. */
+      readonly changes?: readonly VcsChange[];
       /** Failure message for a failed run. */
       readonly error?: string;
     };
@@ -226,8 +224,8 @@ export interface DashboardRun {
   finishedAt?: Date;
   /** Controller used by the dashboard abort endpoint. */
   readonly abortController: AbortController;
-  /** Most recently observed jj changes. */
-  latestChanges: JjChangeInfo[];
+  /** Most recently observed changes. */
+  latestChanges: VcsChange[];
   /** Metadata for the cumulative patch recorded for this run. */
   recordedDiff?: RunDiffMetadata;
   /** Recent agent stream events for this run. */

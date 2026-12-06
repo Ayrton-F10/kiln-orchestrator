@@ -3,9 +3,12 @@ import { Effect } from "effect";
 import type { createSandbox } from "./createSandbox.js";
 import type {
   DashboardRun,
+  OrchestrationPlan,
+  OrchestrationPlanTask,
   PhaseKind,
   SandcastleDashboard,
 } from "./dashboard/types.js";
+import type { DisplayService } from "./Display.js";
 import { describeError, OrchestrateError } from "./orchestrate/index.js";
 import type {
   makeAgentProvider,
@@ -18,7 +21,11 @@ import {
   finishPhase,
   trackPhase,
 } from "./OrchestrateServiceShared.js";
-import type { PhaseTask, Tracking } from "./OrchestrateServiceShared.js";
+import type {
+  OrchestrationState,
+  PhaseTask,
+  Tracking,
+} from "./OrchestrateServiceShared.js";
 
 export type Agent = ReturnType<typeof makeAgentProvider>;
 export type SandboxProviderFactory = ReturnType<typeof makeSandboxProvider>;
@@ -46,6 +53,17 @@ export interface TaskContext {
   readonly baseRef: string;
   readonly signal: AbortSignal;
   readonly dashboard: SandcastleDashboard | undefined;
+  readonly display: DisplayService;
+  readonly state: OrchestrationState;
+  readonly plan: OrchestrationPlan;
+  readonly planTask: OrchestrationPlanTask | undefined;
+  /** Whether a failed deliverable is handed to the supervisor. */
+  readonly supervisor: boolean;
+  /** Configured supervisor model; empty means "derive from the worker". */
+  readonly supervisorModel: string;
+  readonly workerModel: string;
+  /** Run the implementer even when the retried phase was a later one. */
+  readonly forceImplementer: boolean;
   readonly retryRun?: DashboardRun;
 }
 

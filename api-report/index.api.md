@@ -115,6 +115,14 @@ export type BranchStrategy = BindMountBranchStrategy | IsolatedBranchStrategy | 
 // @public
 export const canonicalIssueRef: (ref: string) => string;
 
+// @public
+export type CapturedRunDiff = {
+    readonly status: "ready";
+    readonly patch: string;
+} | {
+    readonly status: "empty" | "too-large";
+};
+
 // @public (undocumented)
 export const claudeCode: (model: string, options?: ClaudeCodeOptions) => AgentProvider & {
     readonly sessionStorage: AgentSessionStorage;
@@ -278,7 +286,7 @@ export type DashboardEvent = {
     readonly workspaceName?: string;
     readonly iteration?: number;
     readonly timestamp: Date;
-    readonly changes?: readonly JjChangeInfo[];
+    readonly changes?: readonly VcsChange[];
     readonly error?: string;
 };
 
@@ -292,7 +300,7 @@ export interface DashboardRun {
     issueRef?: string;
     iteration: number;
     readonly label: string;
-    latestChanges: JjChangeInfo[];
+    latestChanges: VcsChange[];
     // Warning: (ae-forgotten-export) The symbol "RunMeta" needs to be exported by the entry point index.d.ts
     meta?: RunMeta;
     partial?: boolean;
@@ -470,11 +478,30 @@ export interface IssueTracker {
 }
 
 // @public
+export interface IterationCompletedEvent {
+    readonly changes?: readonly VcsChange[];
+    readonly iteration: number;
+    // (undocumented)
+    readonly type: "iteration_completed";
+    readonly workspaceName?: string;
+}
+
+// @public (undocumented)
+export type IterationEvent = IterationStartedEvent | IterationCompletedEvent;
+
+// @public
 export interface IterationResult {
     readonly contextWindow?: ContextWindow;
     readonly sessionFilePath?: string;
     readonly sessionId?: string;
     readonly usage?: IterationUsage;
+}
+
+// @public
+export interface IterationStartedEvent {
+    readonly iteration: number;
+    // (undocumented)
+    readonly type: "iteration_started";
 }
 
 // @public
@@ -490,15 +517,9 @@ export interface IterationUsage {
 }
 
 // @public
-export interface JjChangeInfo {
-    readonly bookmark?: string;
-    readonly changeId: string;
-    readonly commitId: string;
-    readonly conflict: boolean;
-    readonly description: string;
+export interface JjChangeInfo extends VcsChange {
     readonly diffStat: string;
     readonly empty: boolean;
-    readonly workspaceName?: string;
 }
 
 // @public
@@ -651,6 +672,8 @@ export interface OrchestrateConfig {
     readonly reviewAgent: ReviewAgent;
     // (undocumented)
     readonly sandbox: string;
+    readonly supervisor: boolean;
+    readonly supervisorModel: string;
     // (undocumented)
     readonly template: string | undefined;
     // (undocumented)
@@ -670,6 +693,8 @@ export interface OrchestrateFileConfig {
     readonly reviewAgent?: ReviewAgent;
     // (undocumented)
     readonly sandboxProvider?: string;
+    readonly supervisor?: boolean;
+    readonly supervisorModel?: string;
     // (undocumented)
     readonly template?: string;
     // (undocumented)
@@ -697,6 +722,8 @@ export interface OrchestrateFlags {
     readonly reviewAgent?: ReviewAgent;
     // (undocumented)
     readonly sandbox?: string;
+    readonly supervisor?: boolean;
+    readonly supervisorModel?: string;
     // (undocumented)
     readonly vcs?: "git" | "jj";
 }
@@ -796,6 +823,9 @@ export interface PiOptions {
     };
     readonly thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 }
+
+// @public
+export const piProvisioner: SandboxProvisioner;
 
 // @public
 export interface PlanNode {
@@ -1068,6 +1098,26 @@ export function run<A extends AgentProvider>(options: RunOptions<A> & {
 // @public
 export function run<A extends AgentProvider>(options: RunOptions<A>): Promise<RunResult>;
 
+// @public
+export type RunDiffObserver = (diff: CapturedRunDiff) => Promise<void>;
+
+// @public
+export interface RunDiffSource {
+    readonly cwd: string;
+    readonly iterationBase: string;
+    readonly vcs: "git" | "jj";
+}
+
+// @public
+export interface RunObserver {
+    readonly captureDiff?: (source: RunDiffSource, baseline: string) => CapturedRunDiff | undefined | Promise<CapturedRunDiff | undefined>;
+    readonly id: string;
+    readonly onIterationCompleted?: (event: IterationCompletedEvent) => void | Promise<void>;
+    readonly onIterationStarted?: (event: IterationStartedEvent) => void | Promise<void>;
+    readonly onRunDiff?: (diff: CapturedRunDiff) => void | Promise<void>;
+    readonly onWorkspaceCreated?: (workspace: WorkspaceInfo) => void | Promise<void>;
+}
+
 // @public (undocumented)
 export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly agent: A;
@@ -1076,6 +1126,7 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly completionTimeoutSeconds?: number;
     readonly copyToWorktree?: string[];
     readonly cwd?: string;
+    readonly extensions?: SandcastleExtensions;
     readonly hooks?: SandboxHooks;
     readonly idleTimeoutSeconds?: number;
     readonly issueRef?: string;
@@ -1084,10 +1135,11 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly logging?: LoggingOption;
     readonly maxIterations?: number;
     readonly name?: string;
+    readonly observers?: readonly RunObserver[];
     readonly onIterationEvent?: (event: {
         readonly type: "iteration_started" | "iteration_completed";
         readonly iteration: number;
-        readonly changes?: readonly JjChangeInfo[];
+        readonly changes?: readonly VcsChange[];
         readonly workspaceName?: string;
     }) => void;
     readonly onWorkspaceCreated?: (workspaceName: string) => void;
@@ -1106,7 +1158,7 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
 export interface RunResult {
     readonly bookmark?: string;
     readonly branch: string;
-    readonly changes?: JjChangeInfo[];
+    readonly changes?: VcsChange[];
     readonly commits: {
         sha: string;
     }[];
@@ -1202,6 +1254,28 @@ export interface SandboxInteractiveResult {
 // @public
 export type SandboxProvider = BindMountSandboxProvider | IsolatedSandboxProvider | NoSandboxProvider;
 
+// @public
+export interface SandboxProvisioner {
+    readonly beforeAgentRun?: (input: SandboxProvisionerInput) => void | Promise<void>;
+    readonly id: string;
+}
+
+// @public
+export interface SandboxProvisionerInput {
+    readonly agent: AgentProvider;
+    readonly repoDir: string;
+    readonly sandbox: SandboxProvisionerSandbox;
+    readonly sandboxHomedir?: string;
+}
+
+// @public
+export interface SandboxProvisionerSandbox {
+    readonly copyIn: (hostPath: string, sandboxPath: string) => Promise<void>;
+    readonly exec: (command: string) => Promise<{
+        readonly stdout: string;
+    }>;
+}
+
 // @public (undocumented)
 export interface SandboxRunOptions extends ResumeSandboxRunResultOptions {
     readonly agent: AgentProvider;
@@ -1214,7 +1288,7 @@ export interface SandboxRunOptions extends ResumeSandboxRunResultOptions {
 // @public (undocumented)
 export interface SandboxRunResult {
     readonly bookmark?: string;
-    readonly changes?: JjChangeInfo[];
+    readonly changes?: VcsChange[];
     readonly commits: {
         sha: string;
     }[];
@@ -1248,6 +1322,12 @@ export interface SandcastleDashboard {
         readonly cwd: string;
         readonly label: string;
     }>;
+}
+
+// @public
+export interface SandcastleExtensions {
+    readonly observers?: readonly RunObserver[];
+    readonly provisioners?: readonly SandboxProvisioner[];
 }
 
 // Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts
@@ -1309,7 +1389,38 @@ export const transferClaudeSession: (jsonl: string, fromCwd: string, toCwd: stri
 export const transferCodexSession: (jsonl: string, fromCwd: string, toCwd: string) => string;
 
 // @public
+export interface VcsChange {
+    readonly bookmark?: string;
+    readonly changeId: string;
+    readonly commitId: string;
+    readonly conflict: boolean;
+    readonly description: string;
+    readonly diffStat?: string;
+    readonly empty?: boolean;
+    readonly workspaceName?: string;
+}
+
+// @public
 export const withCache: (tracker: IssueTracker) => IssueTracker;
+
+// @public
+export interface WorkspaceInfo {
+    readonly baseRev?: string;
+    readonly name: string;
+    readonly path?: string;
+}
+
+// @public
+export interface WorkspaceRunResult {
+    readonly bookmark?: string;
+    readonly branch: string;
+    readonly changes?: readonly VcsChange[];
+    readonly commits: readonly {
+        readonly sha: string;
+    }[];
+    readonly hasConflicts?: boolean;
+    readonly workspaceName?: string;
+}
 
 // @public (undocumented)
 export interface Worktree {

@@ -14,10 +14,11 @@ import type {
   OrchestrateTask,
   OrchestrateTaskResult,
 } from "./orchestrate/index.js";
-import { nowDate } from "./OrchestrateServiceShared.js";
 import type { PhasesParams, ResolvedPlan } from "./OrchestrateServicePlan.js";
-import type { TaskContext } from "./OrchestrateServiceSandbox.js";
-import { executeTaskSafely } from "./OrchestrateServiceTask.js";
+import {
+  recordResult,
+  runTaskWithSupervisor,
+} from "./OrchestrateServiceTaskRun.js";
 
 export interface RetrySelection {
   readonly resuming: boolean;
@@ -76,61 +77,6 @@ const blockedResult = (task: OrchestrateTask): OrchestrateTaskResult => ({
   branch: task.branch,
   detail: "A dependency failed.",
 });
-
-const recordResult = (params: {
-  readonly phases: PhasesParams;
-  readonly planned: ReadonlyMap<string, OrchestrationPlanTask>;
-  readonly result: OrchestrateTaskResult;
-}): Effect.Effect<void> =>
-  Effect.gen(function* () {
-    const { phases, planned, result } = params;
-    if (phases.signal.aborted) {
-      return;
-    }
-    const task = planned.get(result.task.key);
-    if (task === undefined) {
-      return;
-    }
-    task.outcome = {
-      status: result.status,
-      review: result.reviewSkipped === true ? "skipped" : result.review,
-      noChanges: result.noChanges,
-      reviewedRevision: result.reviewedRevision,
-      detail: result.detail,
-    };
-    phases.dashboard.publish({
-      type: "task_finished",
-      runId: `${phases.orchestrationId}:task:${task.key}`,
-      timestamp: yield* nowDate,
-    });
-  });
-
-const taskContext = (params: {
-  readonly phases: PhasesParams;
-  readonly resolved: ResolvedPlan;
-  readonly task: OrchestrateTask;
-  readonly baseRef: string;
-}): TaskContext => {
-  const { phases, resolved, task, baseRef } = params;
-  const retryTaskKey = phases.retryRun?.meta?.taskKey;
-  return {
-    task,
-    cwd: phases.cwd,
-    vcs: phases.config.vcs,
-    agent: phases.agent,
-    makeSandbox: phases.makeSandbox,
-    maxIterations: phases.config.maxIterations,
-    reviewAgent: phases.config.reviewAgent,
-    orchestrationId: phases.orchestrationId,
-    orchestrationName: phases.orchestrationName,
-    wave: resolved.waveByKey.get(task.key) ?? 1,
-    taskIndex: resolved.taskIndexByKey.get(task.key) ?? 1,
-    baseRef,
-    signal: phases.signal,
-    dashboard: phases.dashboard,
-    retryRun: task.key === retryTaskKey ? phases.retryRun : undefined,
-  };
-};
 
 /** Record the wave's already-settled tasks and return the ones still to run. */
 const collectPending = (params: {
@@ -203,17 +149,13 @@ const settleReady = (params: {
     const settled = yield* Effect.forEach(
       ready,
       (task) =>
-        executeTaskSafely(
-          taskContext({ phases, resolved, task, baseRef }),
-        ).pipe(
-          Effect.tap((result) => recordResult({ phases, planned, result })),
-        ),
+        runTaskWithSupervisor({ phases, resolved, planned, task, baseRef }),
       { concurrency: phases.config.agents },
     );
-    for (const result of settled) {
-      phases.state.results.push(result);
-      if (result.status !== "completed") {
-        failed.add(result.task.key);
+    for (const outcome of settled) {
+      phases.state.results.push(outcome.result);
+      if (outcome.result.status !== "completed") {
+        failed.add(outcome.result.task.key);
       }
     }
   });
@@ -267,18 +209,23 @@ export const runWaves = (params: {
     for (const wave of resolved.waves) {
       if (
         phases.signal.aborted ||
-        phases.state.integrationError !== undefined
+        phases.state.integrationError !== undefined ||
+        phases.state.supervisionHalt !== undefined
       ) {
         return;
       }
       yield* runWave({ phases, resolved, wave, retry, failed, baseRef });
-      if (phases.signal.aborted) {
+      if (
+        phases.signal.aborted ||
+        phases.state.supervisionHalt !== undefined
+      ) {
         return;
       }
       yield* afterWave();
       if (
         phases.signal.aborted ||
-        phases.state.integrationError !== undefined
+        phases.state.integrationError !== undefined ||
+        phases.state.supervisionHalt !== undefined
       ) {
         return;
       }

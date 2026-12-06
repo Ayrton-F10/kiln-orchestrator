@@ -14,6 +14,8 @@ import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";
 import { orchestrate } from "./Orchestrator.js";
 import type { IterationResult } from "./Orchestrator.js";
+import { createRunDiffObserver } from "./kiln/observability/runDiff.js";
+import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 import { agentStreamEmitterLayer } from "./AgentStreamEmitter.js";
 import type { PromptArgs } from "./PromptArgumentSubstitution.js";
 import { resolveSandboxPrompt } from "./resolveSandboxPrompt.js";
@@ -56,6 +58,7 @@ import type {
   JjCommandRunnerOption,
   JjWorkspace,
 } from "./JjWorkspaceManager.js";
+import type { VcsChange } from "./extensions/types.js";
 import { startSandbox } from "./startSandbox.js";
 import type { StartSandboxResult } from "./startSandbox.js";
 import { syncOut } from "./syncOut.js";
@@ -182,8 +185,8 @@ export interface SandboxRunResult {
   readonly stdout: string;
   /** List of commits made by the agent during the run. */
   readonly commits: { sha: string }[];
-  /** jj changes produced by this run. */
-  readonly changes?: JjChangeInfo[];
+  /** Changes produced by this run. */
+  readonly changes?: VcsChange[];
   /** Unified diff for this run's jj changes. */
   readonly diff?: string;
   /** Bookmark created by the jj branch strategy. */
@@ -650,6 +653,11 @@ const buildSandboxHandle = (
       // In merge-to-head mode the lifecycle records and merges back to the
       // host's current branch, so no branch is forwarded.
       const lifecycleBranch = isJj || mergeToHead ? undefined : branch;
+      const captureObserver =
+        resolvedLogging.type === "file" &&
+        resolvedLogging.onRunDiff !== undefined
+          ? createRunDiffObserver({ jjCommandRunner: ctx.jjCommandRunner })
+          : undefined;
 
       let result;
       try {
@@ -682,7 +690,10 @@ const buildSandboxHandle = (
                 resolvedLogging.type === "file"
                   ? resolvedLogging.onRunDiff
                   : undefined,
+              observers:
+                captureObserver === undefined ? undefined : [captureObserver],
               branchStrategy: isJj ? { type: "head" } : ctx.branchStrategy,
+              provisioners: [piProvisioner],
             });
 
             const completion = buildCompletionMessage(

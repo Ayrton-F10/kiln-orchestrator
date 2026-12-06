@@ -231,6 +231,10 @@ orchestration-overview {
   background: var(--danger-surface);
   color: var(--danger);
 }
+.warning {
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg));
+  color: var(--warn);
+}
 .success {
   position: fixed;
   z-index: 1;

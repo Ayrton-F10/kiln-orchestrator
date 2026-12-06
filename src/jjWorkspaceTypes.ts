@@ -1,5 +1,6 @@
 import { Data } from "effect";
 import type { Effect } from "effect";
+import type { VcsChange } from "./extensions/types.js";
 
 /** Failure from a host jj command or workspace operation. */
 export class JjError extends Data.TaggedError("JjError")<{
@@ -18,24 +19,16 @@ export interface JjCommandRunnerService {
   ) => Effect.Effect<string, JjError>;
 }
 
-/** Metadata for one jj change reported by a run or dashboard query. */
-export interface JjChangeInfo {
-  /** Stable jj change identifier. */
-  readonly changeId: string;
-  /** Current commit identifier for this change. */
-  readonly commitId: string;
-  /** First line of the change description. */
-  readonly description: string;
+/**
+ * Metadata for one jj change reported by a run or dashboard query.
+ *
+ * Extends the core `VcsChange` with the fields jj always reports.
+ */
+export interface JjChangeInfo extends VcsChange {
   /** Whether the change has no file modifications. */
   readonly empty: boolean;
-  /** Whether the change records a conflict. */
-  readonly conflict: boolean;
   /** Output of jj diff --stat for this change. */
   readonly diffStat: string;
-  /** Name of an attached jj workspace, if any. */
-  readonly workspaceName?: string;
-  /** Bookmark names associated with this change, if any. */
-  readonly bookmark?: string;
 }
 
 /** Host path and revision used by an isolated jj workspace. */

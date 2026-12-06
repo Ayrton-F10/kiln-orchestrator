@@ -1,13 +1,24 @@
-import { Deferred, Duration, Effect, Fiber, Runtime } from "effect";
+import { Data, Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
-import { prepareAgentConfigInSandbox } from "./agentSandboxConfig.js";
+import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { Display } from "./Display.js";
-import { captureRunDiff } from "./runDiff.js";
 import type {
   CapturedRunDiff,
+  IterationCompletedEvent,
   RunDiffObserver,
   RunDiffSource,
-} from "./runDiff.js";
+  RunObserver,
+} from "./extensions/RunObserver.js";
+import type {
+  SandboxProvisioner,
+  SandboxProvisionerInput,
+  SandboxProvisionerSandbox,
+} from "./extensions/SandboxProvisioner.js";
+import type {
+  SandcastleExtensions,
+  VcsChange,
+  WorkspaceInfo,
+} from "./extensions/types.js";
 import { preprocessPrompt } from "./PromptPreprocessor.js";
 import {
   AgentError,
@@ -25,14 +36,67 @@ import { TextDeltaBuffer } from "./TextDeltaBuffer.js";
 import { buildContextWindowLines } from "./ContextWindow.js";
 import type { ContextWindow } from "./ContextWindow.js";
 import type { BranchStrategy } from "./SandboxProvider.js";
-import type {
-  JjChangeInfo,
-  JjCommandRunnerOption,
-} from "./JjWorkspaceManager.js";
+import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
 
 export type { ParsedStreamEvent, IterationUsage } from "./AgentProvider.js";
 
 const IDLE_WARNING_INTERVAL_MS = 60_000;
+
+/**
+ * The message a failed agent invocation reports. The detail is the agent's
+ * stderr, then the error it reported in its own stream, then its output, then
+ * the tail of its stdout.
+ */
+const agentFailureMessage = (params: {
+  readonly providerName: string;
+  readonly exitCode: number;
+  readonly stderr: string;
+  readonly streamError: string | undefined;
+  readonly resultText: string;
+  readonly stdout: string;
+}): string => {
+  let detail = params.stderr;
+  if (!detail.trim()) {
+    detail = params.streamError ?? "";
+  }
+  if (!detail.trim()) {
+    detail = params.resultText;
+  }
+  if (!detail.trim()) {
+    const lines = params.stdout.split("\n").filter((l) => l.trim());
+    detail = lines.slice(-20).join("\n");
+  }
+  return `${params.providerName} exited with code ${params.exitCode}:\n${detail}`;
+};
+
+/**
+ * What a non-zero exit means.
+ *
+ * An agent that signalled completion has finished its work: a CLI that
+ * prints the signal and then exits non-zero — a failed tool command at the
+ * end of its turn, say — has still done the work. The exit code is reported
+ * and the iteration completes, so the work is kept. Without the signal, the
+ * exit code fails the iteration, as it always has.
+ */
+const handleNonZeroExit = (params: {
+  readonly providerName: string;
+  readonly exitCode: number;
+  readonly stderr: string;
+  readonly streamError: string | undefined;
+  readonly resultText: string;
+  readonly stdout: string;
+  readonly completionDetected: boolean;
+  readonly onExitAfterCompletion: (exitCode: number) => void;
+}): Effect.Effect<void, SandboxError> =>
+  params.completionDetected
+    ? Effect.sync(() => {
+        params.onExitAfterCompletion(params.exitCode);
+      })
+    : Effect.fail(
+        new AgentError({
+          message: agentFailureMessage(params),
+        }),
+      );
 
 const invokeAgent = (
   sandbox: SandboxService,
@@ -47,6 +111,7 @@ const invokeAgent = (
   onRawLine: (line: string) => void,
   onIdleWarning: (minutes: number) => void,
   onCompletionTimeout: (timeoutMs: number) => void,
+  onExitAfterCompletion: (exitCode: number) => void,
   onContextWindow: (contextWindow: ContextWindow) => void,
   idleWarningIntervalMs: number = IDLE_WARNING_INTERVAL_MS,
   resumeSession?: string,
@@ -240,22 +305,15 @@ const invokeAgent = (
       });
 
       if (execResult.exitCode !== 0) {
-        // Prefer stderr; fall back to the stream's own error, then resultText
-        // (from parsed stream events), then to the tail of raw stdout (last
-        // 20 non-empty lines).
-        let errorDetail = execResult.stderr;
-        if (!errorDetail.trim()) {
-          errorDetail = streamError ?? "";
-        }
-        if (!errorDetail.trim()) {
-          errorDetail = resultText;
-        }
-        if (!errorDetail.trim()) {
-          const lines = execResult.stdout.split("\n").filter((l) => l.trim());
-          errorDetail = lines.slice(-20).join("\n");
-        }
-        return yield* new AgentError({
-          message: `${provider.name} exited with code ${execResult.exitCode}:\n${errorDetail}`,
+        yield* handleNonZeroExit({
+          providerName: provider.name,
+          exitCode: execResult.exitCode,
+          stderr: execResult.stderr,
+          streamError,
+          resultText,
+          stdout: execResult.stdout,
+          completionDetected,
+          onExitAfterCompletion,
         });
       }
 
@@ -354,21 +412,210 @@ export interface OrchestrateOptions {
   readonly onIterationEvent?: (event: {
     readonly type: "iteration_started" | "iteration_completed";
     readonly iteration: number;
-    readonly changes?: readonly JjChangeInfo[];
+    readonly changes?: readonly VcsChange[];
     readonly workspaceName?: string;
   }) => void;
+  /** Extension points for the run, including its observers. */
+  readonly extensions?: SandcastleExtensions;
+  /**
+   * Provisioners that prepare a sandbox before the agent runs in it. The
+   * `run` entry point supplies the pi catalog provisioner by default, merged
+   * with any caller-supplied `extensions.provisioners`.
+   */
+  readonly provisioners?: readonly SandboxProvisioner[];
+  /** Observers notified of this run's lifecycle and diff events. */
+  readonly observers?: readonly RunObserver[];
 }
 
-const notifyIteration = (
-  observer: OrchestrateOptions["onIterationEvent"],
-  event: Parameters<NonNullable<OrchestrateOptions["onIterationEvent"]>>[0],
-): void => {
-  try {
-    observer?.(event);
-  } catch {
-    // Observers cannot fail the run.
+const notifyObserver = (invoke: () => void | Promise<void>): Effect.Effect<void> =>
+  Effect.try({
+    try: () => invoke(),
+    catch: () => undefined,
+  }).pipe(
+    Effect.flatMap((result) =>
+      Effect.tryPromise({
+        try: () => Promise.resolve(result),
+        catch: () => undefined,
+      }),
+    ),
+    Effect.catchAll(() => Effect.void),
+  );
+
+const notifyObservers = <A>(
+  observers: readonly RunObserver[],
+  invoke: (observer: RunObserver, value: A) => void | Promise<void>,
+  value: A,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    for (const observer of observers) {
+      yield* notifyObserver(() => invoke(observer, value));
+    }
+  });
+
+/** The provisioner contract is promise-based; the sandbox itself stays an Effect. */
+const runProvisioner = Runtime.runPromise(Runtime.defaultRuntime);
+
+/**
+ * The core's Effect-based sandbox service, adapted to the promise-based
+ * operations a provisioner's hook receives. Only the two operations a
+ * provisioner needs cross the boundary, and `exec` is narrowed to its stdout.
+ */
+const toProvisionerSandbox = (
+  sandbox: SandboxService,
+): SandboxProvisionerSandbox => ({
+  exec: (command) =>
+    runProvisioner(sandbox.exec(command)).then(({ stdout }) => ({ stdout })),
+  copyIn: (hostPath, sandboxPath) =>
+    runProvisioner(sandbox.copyIn(hostPath, sandboxPath)),
+});
+
+/** A concise, human-readable description of a caught failure. */
+const describeFailure = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
+/** A provisioner hook that threw or rejected; reported, never raised. */
+class ProvisionerHookError extends Data.TaggedError("ProvisionerHookError")<{
+  readonly cause: unknown;
+}> {}
+
+/**
+ * Invoke a provisioner's `beforeAgentRun`, swallowing a throw or rejection the
+ * same way `notifyObserver` does, so a broken provisioner never fails the run.
+ *
+ * Swallowing must not hide the failure: `onFailure` surfaces it, so a built-in
+ * provisioner that could not prepare the sandbox — pi's model catalog, say —
+ * is reported instead of surfacing later as a confusing missing-model error.
+ */
+const notifyProvisioner = (
+  provisioner: SandboxProvisioner,
+  input: SandboxProvisionerInput,
+  onFailure: (cause: unknown) => Effect.Effect<void>,
+): Effect.Effect<void> =>
+  Effect.try({
+    try: () => provisioner.beforeAgentRun?.(input),
+    catch: (cause) => new ProvisionerHookError({ cause }),
+  }).pipe(
+    Effect.flatMap((result) =>
+      Effect.tryPromise({
+        try: () => Promise.resolve(result),
+        catch: (cause) => new ProvisionerHookError({ cause }),
+      }),
+    ),
+    Effect.catchAll((error) => onFailure(error.cause).pipe(Effect.ignore)),
+  );
+
+/** Built-in callbacks first, then extension observers, then direct observers. */
+const buildRunObservers = (options: OrchestrateOptions): RunObserver[] => {
+  const {
+    extensions,
+    observers: directObservers,
+    onIterationEvent,
+    onRunDiff,
+  } = options;
+  const observers: RunObserver[] = [];
+  if (onIterationEvent !== undefined) {
+    observers.push({
+      id: "sandcastle:iteration-events",
+      onIterationStarted: (event) => {
+        onIterationEvent({
+          type: event.type,
+          iteration: event.iteration,
+        });
+      },
+      onIterationCompleted: (event) => {
+        onIterationEvent({
+          type: event.type,
+          iteration: event.iteration,
+          changes: event.changes,
+          workspaceName: event.workspaceName,
+        });
+      },
+    });
   }
+  if (onRunDiff !== undefined) {
+    observers.push({
+      id: "sandcastle:run-diff",
+      onRunDiff: (diff) => onRunDiff(diff),
+    });
+  }
+  observers.push(
+    ...(extensions?.observers ?? []),
+    ...(directObservers ?? []),
+  );
+  return observers;
 };
+
+/** Tell observers about a workspace, once per run. */
+const notifyWorkspaceOnce = (params: {
+  readonly observers: readonly RunObserver[];
+  readonly workspaceName: string | undefined;
+  readonly workspacePath: string | undefined;
+  readonly notifiedWorkspaces: Set<string>;
+}): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const { observers, workspaceName, workspacePath, notifiedWorkspaces } =
+      params;
+    if (
+      workspaceName === undefined ||
+      workspaceName === "" ||
+      notifiedWorkspaces.has(workspaceName)
+    ) {
+      return;
+    }
+    notifiedWorkspaces.add(workspaceName);
+    yield* notifyObservers(
+      observers,
+      (observer, workspace: WorkspaceInfo) =>
+        observer.onWorkspaceCreated?.(workspace),
+      { name: workspaceName, path: workspacePath },
+    );
+  });
+
+/** Tell observers an iteration's lifecycle has finished. */
+const notifyIterationCompleted = (params: {
+  readonly observers: readonly RunObserver[];
+  readonly iteration: number;
+  readonly changes: VcsChange[] | undefined;
+  readonly workspaceName: string | undefined;
+  readonly workspacePath: string | undefined;
+  readonly recordedDiff: CapturedRunDiff | undefined;
+  readonly notifiedWorkspaces: Set<string>;
+}): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const {
+      observers,
+      iteration,
+      changes,
+      workspaceName,
+      workspacePath,
+      recordedDiff,
+      notifiedWorkspaces,
+    } = params;
+    yield* notifyWorkspaceOnce({
+      observers,
+      workspaceName,
+      workspacePath,
+      notifiedWorkspaces,
+    });
+    if (recordedDiff !== undefined) {
+      yield* notifyObservers(
+        observers,
+        (observer, diff: CapturedRunDiff) => observer.onRunDiff?.(diff),
+        recordedDiff,
+      );
+    }
+    yield* notifyObservers(
+      observers,
+      (observer, event: IterationCompletedEvent) =>
+        observer.onIterationCompleted?.(event),
+      {
+        type: "iteration_completed",
+        iteration,
+        changes,
+        workspaceName,
+      },
+    );
+  });
 
 /** Per-iteration result carrying an optional session ID. */
 export interface IterationResult {
@@ -389,7 +636,7 @@ export interface OrchestrateResult {
   readonly completionSignal?: string;
   readonly stdout: string;
   readonly commits: { sha: string }[];
-  readonly changes?: JjChangeInfo[];
+  readonly changes?: VcsChange[];
   readonly bookmark?: string;
   readonly workspaceName?: string;
   readonly hasConflicts?: boolean;
@@ -435,7 +682,7 @@ export const orchestrate = (
         : msg;
 
     const allCommits: { sha: string }[] = [];
-    const allChanges: JjChangeInfo[] = [];
+    const allChanges: VcsChange[] = [];
     let bookmark: string | undefined;
     let workspaceName: string | undefined;
     let hasConflicts = false;
@@ -444,7 +691,11 @@ export const orchestrate = (
     let resolvedBranch = "";
     let iterationPreservedPath: string | undefined;
     let diffBaseline: string | undefined;
-    const { onRunDiff } = options;
+    const notifiedWorkspaces = new Set<string>();
+
+    // Existing callbacks are observers too, so the core has one notification
+    // path. They come first so user observers see the same events.
+    const observers = buildRunObservers(options);
 
     // Helper: check abort signal and bail via defect so run() can
     // re-throw the signal's reason verbatim (no Sandcastle wrapping).
@@ -457,33 +708,58 @@ export const orchestrate = (
     // host-side configuration is copied into each of them once.
     const preparedSandboxes = new WeakSet();
 
+    // The sandboxes that have been given the host's opencode provider
+    // definitions, so each is given them once.
+    const providerConfiguredSandboxes = new WeakSet();
+
     // The diff captured by the lifecycle in the current iteration.
     const iterationDiff: { current: CapturedRunDiff | undefined } = {
       current: undefined,
     };
-    const captureRecordedDiff = (source: RunDiffSource): Effect.Effect<void> =>
-      Effect.gen(function* () {
-        diffBaseline ??= source.iterationBase;
-        const baseline = diffBaseline;
-        iterationDiff.current = yield* captureRunDiff(source, baseline);
-      }).pipe(Effect.catchAllCause(() => Effect.void));
+    const diffObserver = observers.find(
+      (observer) => observer.captureDiff !== undefined,
+    );
+    const captureRecordedDiff =
+      diffObserver?.captureDiff === undefined
+        ? undefined
+        : (source: RunDiffSource): Effect.Effect<void> =>
+            Effect.gen(function* () {
+              diffBaseline ??= source.iterationBase;
+              const baseline = diffBaseline;
+              const captured = yield* Effect.try({
+                try: () => diffObserver.captureDiff?.(source, baseline),
+                catch: () => undefined,
+              }).pipe(
+                Effect.flatMap((diff) =>
+                  Effect.tryPromise({
+                    try: () => Promise.resolve(diff),
+                    catch: () => undefined,
+                  }),
+                ),
+                Effect.option,
+              );
+              iterationDiff.current = Option.getOrUndefined(captured);
+            });
 
     for (let i = 1; i <= iterations; i++) {
       iterationDiff.current = undefined;
+      let iterationWorkspacePath: string | undefined;
       yield* checkAbort();
       yield* display.status(label(`Iteration ${i}/${iterations}`), "info");
-      notifyIteration(options.onIterationEvent, {
-        type: "iteration_started",
-        iteration: i,
-      });
+      yield* notifyObservers(
+        observers,
+        (observer, event) => observer.onIterationStarted?.(event),
+        { type: "iteration_started" as const, iteration: i },
+      );
 
       const sandboxResult = yield* factory
         .withSandbox(
           (
             { hostWorktreePath, sandboxRepoPath, applyToHost, bindMountHandle },
             sandbox,
-          ) =>
-            withSandboxLifecycle(
+          ) => {
+            iterationWorkspacePath = hostWorktreePath;
+            return withSandboxLifecycle(
               {
                 hostRepoDir,
                 sandboxRepoDir: sandboxRepoPath,
@@ -498,21 +774,50 @@ export const orchestrate = (
                 branchStrategy: options.branchStrategy,
                 jjStrategy: options.jjStrategy,
                 jjCommandRunner: options.jjCommandRunner,
-                captureRecordedDiff:
-                  onRunDiff === undefined ? undefined : captureRecordedDiff,
+                captureRecordedDiff,
               },
               sandbox,
               (ctx) =>
                 Effect.gen(function* () {
-                  // Pi resolves its model ids against the catalog in its
-                  // config dir, which a sandbox's private home does not have.
+                  // Each provisioner prepares the sandbox once, before the
+                  // agent runs in it: host-side configuration the agent needs,
+                  // like pi's model catalog, is missing from a sandbox's
+                  // private home. A provisioner that throws or rejects is
+                  // swallowed, like an observer, but the failure is surfaced
+                  // on the display so it is not lost.
                   if (!preparedSandboxes.has(sandbox)) {
-                    yield* prepareAgentConfigInSandbox({
+                    const provisionerInput: SandboxProvisionerInput = {
+                      sandbox: toProvisionerSandbox(sandbox),
                       agent: provider,
+                      repoDir: sandboxRepoPath,
+                      sandboxHomedir: bindMountHandle?.sandboxHomedir,
+                    };
+                    for (const provisioner of options.provisioners ?? []) {
+                      yield* notifyProvisioner(
+                        provisioner,
+                        provisionerInput,
+                        (cause) =>
+                          display.status(
+                            label(
+                              `Provisioner ${provisioner.id} failed; continuing — ${describeFailure(cause)}`,
+                            ),
+                            "warn",
+                          ),
+                      );
+                    }
+                    preparedSandboxes.add(sandbox);
+                  }
+                  // OpenCode resolves a `provider/model` id against the
+                  // providers in its config file, which a sandbox's private
+                  // home does not have either. Carry the provider
+                  // definitions, so a model the host reaches through a
+                  // configured provider is reachable in the sandbox too.
+                  if (!providerConfiguredSandboxes.has(sandbox)) {
+                    yield* carryOpencodeProviderConfig({
                       sandbox,
                       handle: bindMountHandle,
-                    });
-                    preparedSandboxes.add(sandbox);
+                    }).pipe(Effect.orElseSucceed(() => undefined));
+                    providerConfiguredSandboxes.add(sandbox);
                   }
                   // Resume session: transfer JSONL from host to sandbox before iteration 1
                   const iterationResumeSession =
@@ -634,6 +939,16 @@ export const orchestrate = (
                     onRawLine,
                     onIdleWarning,
                     onCompletionTimeout,
+                    (exitCode: number) => {
+                      runFork(
+                        display.status(
+                          label(
+                            `Agent signalled completion and then exited with code ${exitCode} — keeping its work.`,
+                          ),
+                          "warn",
+                        ),
+                      );
+                    },
                     onContextWindow,
                     options._idleWarningIntervalMs,
                     iterationResumeSession,
@@ -717,7 +1032,8 @@ export const orchestrate = (
                     contextWindow,
                   } as const;
                 }),
-            ),
+            );
+          },
         )
         .pipe(
           // A failed iteration ends the run before run() prints the context
@@ -737,17 +1053,14 @@ export const orchestrate = (
       bookmark = lifecycleResult.bookmark ?? bookmark;
       workspaceName = lifecycleResult.workspaceName ?? workspaceName;
       hasConflicts ||= lifecycleResult.hasConflicts === true;
-      const recordedDiff = iterationDiff.current;
-      if (onRunDiff !== undefined && recordedDiff !== undefined) {
-        yield* Effect.tryPromise(() => onRunDiff(recordedDiff)).pipe(
-          Effect.ignore,
-        );
-      }
-      notifyIteration(options.onIterationEvent, {
-        type: "iteration_completed",
+      yield* notifyIterationCompleted({
+        observers,
         iteration: i,
         changes: lifecycleResult.changes,
         workspaceName: lifecycleResult.workspaceName,
+        workspacePath: iterationWorkspacePath,
+        recordedDiff: iterationDiff.current,
+        notifiedWorkspaces,
       });
       allStdout += lifecycleResult.result.stdout;
       resolvedBranch = lifecycleResult.branch;

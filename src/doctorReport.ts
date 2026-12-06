@@ -10,7 +10,7 @@ import { Effect } from "effect";
 import type { Severity } from "./DisplayService.js";
 import type { AgentEntry, ScaffoldConfig } from "./InitService.js";
 import { defaultSandboxProvider, getAgent } from "./InitService.js";
-import type { PiCatalog } from "./piConfig.js";
+import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
 
 /** A check's outcome. `skip` is for a check that doesn't apply. */
 export type DoctorStatus = "ok" | "warn" | "fail" | "skip";

@@ -4,16 +4,27 @@ const escapeHtml = (value: string): string =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 
-const bannerParts = (error: string | null, successBanner: string): string[] => {
+export interface ShellBannerInput {
+  readonly error: string | null;
+  readonly success: string;
+  readonly stateError: string | null;
+}
+
+const bannerParts = (input: ShellBannerInput): string[] => {
   const parts: string[] = [];
-  if (error !== null) {
+  if (input.error !== null) {
     parts.push(
-      `<div class="banner error">Failed to load runs. ${escapeHtml(error)} <button type="button" data-retry>Retry</button></div>`,
+      `<div class="banner error">Failed to load runs. ${escapeHtml(input.error)} <button type="button" data-retry>Retry</button></div>`,
     );
   }
-  if (successBanner !== "") {
+  if (input.stateError !== null && input.stateError !== "") {
     parts.push(
-      `<div class="banner success">${escapeHtml(successBanner)}</div>`,
+      `<div class="banner warning" role="status">Dashboard state: ${escapeHtml(input.stateError)}</div>`,
+    );
+  }
+  if (input.success !== "") {
+    parts.push(
+      `<div class="banner success">${escapeHtml(input.success)}</div>`,
     );
   }
   return parts;
@@ -21,12 +32,11 @@ const bannerParts = (error: string | null, successBanner: string): string[] => {
 
 export const renderShellBanners = (
   root: ShadowRoot,
-  error: string | null,
-  successBanner: string,
+  input: ShellBannerInput,
 ): void => {
   const banners = root.querySelector<HTMLElement>(".banners");
   if (banners === null) {
     return;
   }
-  banners.innerHTML = bannerParts(error, successBanner).join("");
+  banners.innerHTML = bannerParts(input).join("");
 };

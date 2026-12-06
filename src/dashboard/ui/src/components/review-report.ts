@@ -26,16 +26,26 @@ const styles = `
   }
   .retry:hover { background: var(--hover); }
   .retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .verdict-row { display: flex; margin-bottom: 10px; }
+  .verdict { border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600; }
+  .verdict.approved { color: var(--success); background: var(--bg-elev); }
+  .verdict.blocked { color: var(--danger); background: var(--danger-surface); }
   .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .stat { background: var(--bg-elev); border-radius: 8px; padding: 4px 8px; font-size: 11px; }
   .stat b { color: var(--fg-muted); font-weight: 500; margin-right: 4px; }
+  .finding-groups { display: grid; gap: 10px; }
+  .finding-group { background: var(--danger-surface); border-radius: 8px; padding: 8px 10px; }
+  .finding-file { color: var(--fg-muted); font-family: var(--mono); font-size: 11px; margin-bottom: 4px; }
   .findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-  .finding { background: var(--danger-surface); border-radius: 8px; padding: 8px 10px; }
-  .finding > strong { display: block; font-size: 12px; margin-bottom: 2px; }
-  .finding .file { color: var(--fg-muted); font-family: var(--mono); font-size: 11px; }
-  .finding .review-text { margin-top: 8px; }
-  .footer { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .footer a { color: var(--accent); font-size: 12px; }
+  .finding-header { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+  .finding-header strong { font-size: 12px; }
+  .finding-header .location { color: var(--fg-muted); font-family: var(--mono); font-size: 11px; }
+  .finding .review-text { margin-top: 4px; }
+  details.coverage, details.full-report { margin-top: 14px; }
+  details summary { cursor: pointer; font-size: 12px; color: var(--fg-muted); }
+  .coverage-title { font-size: 11px; color: var(--fg-muted); margin-top: 6px; }
+  .coverage-files ul { margin: 2px 0 8px; padding-inline-start: 18px; font: 11px var(--mono); }
+  .coverage-failed { font-size: 11px; color: var(--fg-muted); }
   ${reviewTextStyles}
 `;
 
@@ -142,9 +152,8 @@ export class ReviewReport extends HTMLElement {
         }
         if ("model" in report) {
           this.model = report.model;
-        } else {
-          this.markdown = report.markdown;
         }
+        this.markdown = report.markdown;
         this.loading = false;
         this.render();
         return undefined;
@@ -179,7 +188,7 @@ export class ReviewReport extends HTMLElement {
       return errorView(this.error);
     }
     if (this.model !== null) {
-      return renderReportModel(this.model, this._runId, this._cwd);
+      return renderReportModel(this.model, this.markdown);
     }
     if (this.markdown !== null) {
       return renderReviewText(this.markdown);

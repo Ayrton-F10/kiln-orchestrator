@@ -177,6 +177,9 @@ export class DashboardState extends Service {
       orchestrationHistory: [...registry.orchestrationHistory.values()],
       graph: registry.graph,
       history: registry.history.slice(-200),
+      ...(registry.stateError === undefined
+        ? {}
+        : { stateError: registry.stateError }),
     }));
   }
 

@@ -155,7 +155,6 @@ export const withJjLifecycle = <A>(
         vcs: "jj",
         cwd: path,
         iterationBase: baseHead,
-        jjCommandRunner: options.jjCommandRunner,
       });
     }
     return yield* finishJj({

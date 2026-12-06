@@ -1,6 +1,5 @@
 import { renderReviewText } from "../review-text.js";
 import type { Finding, ReportModel } from "./review-report-model.js";
-import { reportUrl } from "./review-report-model.js";
 
 /** Create an element with a class, typed by its tag name. */
 export const element = <K extends keyof HTMLElementTagNameMap>(
@@ -41,6 +40,17 @@ const coverageText = (model: ReportModel): string => {
   return parts.filter((value) => value !== "").join(", ");
 };
 
+const verdictRow = (model: ReportModel): HTMLDivElement => {
+  const row = element("div", "verdict-row");
+  const badge = element(
+    "span",
+    `verdict ${model.approved ? "approved" : "blocked"}`,
+  );
+  badge.textContent = model.approved ? "Approved" : "Changes requested";
+  row.append(badge);
+  return row;
+};
+
 const stats = (model: ReportModel): HTMLDivElement => {
   const container = element("div", "stats");
   container.append(
@@ -50,6 +60,19 @@ const stats = (model: ReportModel): HTMLDivElement => {
   );
   if (model.effort !== "") {
     container.append(stat("Review effort", `${model.effort}/5`));
+  }
+  if (model.tests !== "") {
+    container.append(
+      stat("Tests", model.tests.toLowerCase() === "no" ? "none" : "yes"),
+    );
+  }
+  if (model.security !== "") {
+    container.append(
+      stat(
+        "Security",
+        model.security.toLowerCase() === "no" ? "none" : "concerns",
+      ),
+    );
   }
   return container;
 };
@@ -67,22 +90,55 @@ const section = (
   fragment.append(heading, renderReviewText(text));
 };
 
+const groupedFindings = (
+  findings: readonly Finding[],
+): ReadonlyMap<string, readonly Finding[]> => {
+  const groups = new Map<string, Finding[]>();
+  for (const finding of findings) {
+    const list = groups.get(finding.file) ?? [];
+    list.push(finding);
+    groups.set(finding.file, list);
+  }
+  return groups;
+};
+
 const findingItem = (finding: Finding): HTMLLIElement => {
   const item = element("li", "finding");
-  const header = element("strong", "");
-  header.textContent = finding.header;
-  const file = element("div", "file");
-  file.textContent = `${finding.file}${finding.location}`;
-  item.append(header, file);
+  const header = element("div", "finding-header");
+  header.append(
+    Object.assign(element("strong", ""), { textContent: finding.header }),
+    Object.assign(element("span", "location"), {
+      textContent: finding.location,
+    }),
+  );
+  item.append(header);
   if (finding.detail !== "") {
     item.append(renderReviewText(finding.detail));
   }
   return item;
 };
 
+const findingGroup = (
+  file: string,
+  findings: readonly Finding[],
+): HTMLDivElement => {
+  const group = element("div", "finding-group");
+  const name = element("div", "finding-file");
+  name.textContent = file;
+  const list = element("ul", "findings");
+  for (const finding of findings) {
+    list.append(findingItem(finding));
+  }
+  group.append(name, list);
+  return group;
+};
+
 const findings = (fragment: DocumentFragment, model: ReportModel): void => {
   const heading = element("h4", "section");
-  heading.textContent = "Findings";
+  heading.textContent =
+    model.findings.length === 0
+      ? "Findings"
+      : `Findings (${String(model.findings.length)})`;
   fragment.append(heading);
   if (model.findings.length === 0) {
     const clean = element("div", "empty");
@@ -90,48 +146,85 @@ const findings = (fragment: DocumentFragment, model: ReportModel): void => {
     fragment.append(clean);
     return;
   }
-  const list = element("ul", "findings");
-  for (const finding of model.findings) {
-    list.append(findingItem(finding));
+  const container = element("div", "finding-groups");
+  for (const [file, group] of groupedFindings(model.findings)) {
+    container.append(findingGroup(file, group));
   }
-  fragment.append(list);
+  fragment.append(container);
 };
 
-const footer = (model: ReportModel, url: string): HTMLDivElement => {
-  const container = element("div", "footer");
-  if (model.notReviewed.length > 0) {
-    const notReviewed = element("span", "empty");
-    notReviewed.textContent = `Not reviewed: ${model.notReviewed.join(", ")}`;
-    container.append(notReviewed);
+const fileList = (title: string, files: readonly string[]): HTMLElement | null => {
+  if (files.length === 0) {
+    return null;
   }
-  const link = element("a", "");
-  link.href = url;
-  link.target = "_blank";
-  link.rel = "noreferrer";
-  link.textContent = "Open full report";
-  container.append(link);
-  return container;
+  const block = element("div", "coverage-files");
+  const heading = element("div", "coverage-title");
+  heading.textContent = title;
+  const list = element("ul", "");
+  for (const file of files) {
+    const item = element("li", "");
+    item.textContent = file;
+    list.append(item);
+  }
+  block.append(heading, list);
+  return block;
 };
 
-export const renderReportModel = (
-  model: ReportModel,
-  runId: string,
-  cwd: string,
-): HTMLElement => {
-  if (model.skipped !== "") {
-    const note = element("p", "skipped");
-    note.textContent = model.skipped;
-    return note;
+const coverageDetails = (model: ReportModel): HTMLDetailsElement | null => {
+  if (!model.partial) {
+    return null;
   }
-  const fragment = document.createDocumentFragment();
-  fragment.append(stats(model));
-  section(
-    fragment,
-    "Tests",
-    model.tests.toLowerCase() === "no"
-      ? "No relevant tests identified."
-      : model.tests,
-  );
+  const details = element("details", "coverage");
+  const summary = element("summary", "");
+  summary.textContent = `Coverage · ${coverageText(model)}`;
+  details.append(summary);
+  const notReviewed = fileList("Not reviewed", model.notReviewed);
+  const partial = fileList("Partially reviewed", model.partiallyReviewed);
+  if (notReviewed !== null) {
+    details.append(notReviewed);
+  }
+  if (partial !== null) {
+    details.append(partial);
+  }
+  if (model.failedChunks > 0) {
+    const failed = element("p", "coverage-failed");
+    failed.textContent = `${String(model.failedChunks)} failed chunk(s).`;
+    details.append(failed);
+  }
+  return details;
+};
+
+/**
+ * PR-Agent's human-readable report opens with a "PR Reviewer Guide" table that
+ * duplicates the facts above. Drop it so the disclosure shows only what the
+ * structured view does not: the prose review, if any.
+ */
+const withoutReviewerGuide = (markdown: string): string => {
+  const start = markdown.indexOf("## PR Reviewer Guide");
+  if (start === -1) {
+    return markdown.trim();
+  }
+  const rest = markdown.slice(start);
+  const next = rest.search(/\n## (?!PR Reviewer Guide)/u);
+  return `${markdown.slice(0, start)}${next === -1 ? "" : rest.slice(next)}`.trim();
+};
+
+const fullReport = (markdown: string | null): HTMLDetailsElement | null => {
+  if (markdown === null) {
+    return null;
+  }
+  const body = withoutReviewerGuide(markdown);
+  if (body === "") {
+    return null;
+  }
+  const details = element("details", "full-report");
+  const summary = element("summary", "");
+  summary.textContent = "Full PR-Agent report";
+  details.append(summary, renderReviewText(body));
+  return details;
+};
+
+const facts = (fragment: DocumentFragment, model: ReportModel): void => {
   if (model.priorityFiles.length > 0) {
     section(
       fragment,
@@ -143,8 +236,29 @@ export const renderReportModel = (
   if (security !== "" && security !== "no") {
     section(fragment, "Security concerns", model.security);
   }
+};
+
+export const renderReportModel = (
+  model: ReportModel,
+  markdown: string | null,
+): HTMLElement => {
+  if (model.skipped !== "") {
+    const note = element("p", "skipped");
+    note.textContent = model.skipped;
+    return note;
+  }
+  const fragment = document.createDocumentFragment();
+  fragment.append(verdictRow(model), stats(model));
+  facts(fragment, model);
   findings(fragment, model);
-  fragment.append(footer(model, reportUrl(runId, cwd, false)));
+  const coverage = coverageDetails(model);
+  if (coverage !== null) {
+    fragment.append(coverage);
+  }
+  const report = fullReport(markdown);
+  if (report !== null) {
+    fragment.append(report);
+  }
   const panel = element("div", "");
   panel.append(fragment);
   return panel;

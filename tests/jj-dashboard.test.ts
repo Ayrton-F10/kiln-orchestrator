@@ -490,7 +490,9 @@ describe.skipIf(!hasJj)("jj dashboard integration", () => {
           prompt: "Write a file",
           branchStrategy: { type: "merge-to-head" },
         });
-        expect(result.changes?.some((change) => !change.empty)).toBe(true);
+        expect(result.changes?.some((change) => change.empty === false)).toBe(
+          true,
+        );
         const { stdout } = await execAsync(
           "jj",
           ["file", "show", "-r", "@", `${mode}.txt`],

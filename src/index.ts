@@ -111,6 +111,27 @@ export type {
   JjChangeInfo,
   JjCommandRunnerOption,
 } from "./JjWorkspaceManager.js";
+export type {
+  CapturedRunDiff,
+  IterationCompletedEvent,
+  IterationEvent,
+  IterationStartedEvent,
+  RunDiffObserver,
+  RunDiffSource,
+  RunObserver,
+} from "./extensions/RunObserver.js";
+export type {
+  SandboxProvisioner,
+  SandboxProvisionerInput,
+  SandboxProvisionerSandbox,
+} from "./extensions/SandboxProvisioner.js";
+export { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
+export type {
+  SandcastleExtensions,
+  VcsChange,
+  WorkspaceInfo,
+  WorkspaceRunResult,
+} from "./extensions/types.js";
 export {
   transferClaudeSession,
   transferCodexSession,

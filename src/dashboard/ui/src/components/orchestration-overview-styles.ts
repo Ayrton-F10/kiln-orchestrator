@@ -6,7 +6,7 @@ export const overviewStyles = `
   :host { display: block; }
   :host([hidden]) { display: none; }
   .panel { border-radius: 14px; background: var(--bg-elev); }
-  .head, .deliverables, .agent-phases { padding: clamp(16px, 2.4vw, 26px); }
+  .head, .deliverables { padding: clamp(16px, 2.4vw, 26px); }
   .title-row {
     display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
     margin-block: 1px 10px;
@@ -19,20 +19,21 @@ export const overviewStyles = `
   }
   h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; overflow-wrap: anywhere; }
   h3 { margin: 0; font-size: 15px; }
-  .agent-phases:empty { display: none; }
-  .agent-phases h3 { margin-bottom: 8px; }
-  .agent-phases summary, .task-brief summary { cursor: pointer; padding: 5px 0; }
-  .agent-phases ul { padding-left: 24px; margin: 0 0 8px; list-style: none; }
-  .agent-phases li, .task-brief p { margin: 3px 0; color: var(--fg-muted); }
-  .agent-phases .hp-icon { width: 15px; height: 15px; margin-inline-end: 5px; vertical-align: middle; }
-  .agent-phases [data-icon="failed"] { color: var(--danger); }
-  .agent-phases [data-icon="running"] { color: var(--running, var(--accent)); }
-  .agent-phases [data-icon="completed"] { color: var(--success); }
+  .task-brief summary { cursor: pointer; padding: 5px 0; }
+  .task-brief p { margin: 3px 0; color: var(--fg-muted); }
+  .phases { display: grid; gap: 3px; margin: 7px 0 0; padding: 0; list-style: none; }
+  .phases.orchestration { margin: 0 0 18px; }
+  .phases li { display: flex; align-items: center; gap: 7px; color: var(--fg-muted); font-size: 12px; }
+  .phases li.queued { opacity: .55; }
+  .phases .hp-icon { width: 14px; height: 14px; flex: none; }
+  .phases [data-icon="failed"] { color: var(--danger); }
+  .phases [data-icon="running"] { color: var(--running, var(--accent)); }
+  .phases [data-icon="completed"] { color: var(--success); }
   .task-brief { grid-column: 1 / -1; font-size: 12px; }
   .task-brief p { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .facts, .outcomes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }
   .facts { margin: 24px 0 0; }
-  .facts dt, .outcomes dt { color: var(--fg-muted); font-size: 11px; margin-bottom: 3px; }
+  .facts dt { color: var(--fg-muted); font-size: 11px; margin-bottom: 3px; }
   dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
   .global-phases { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; }
   .history {
@@ -92,7 +93,7 @@ export const overviewStyles = `
     .task { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 480px) {
-    .facts, .outcomes { gap: 9px; }
+    .facts { gap: 9px; }
     dd { font-size: 12px; }
   }
 `;
@@ -118,5 +119,4 @@ export const overviewTemplate = `<style>${overviewStyles}</style>
           <div class="facts-panel"></div>
         </header>
         <div class="deliverables"></div>
-        <div class="agent-phases"></div>
       </section>`;

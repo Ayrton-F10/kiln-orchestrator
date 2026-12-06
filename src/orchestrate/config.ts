@@ -31,6 +31,10 @@ export interface OrchestrateFlags {
   readonly bookmark?: string;
   /** Issue reference this orchestration implements (e.g. "owner/repo#123"). */
   readonly issue?: string;
+  /** Hand a failed deliverable to the supervisor. Default: true. */
+  readonly supervisor?: boolean;
+  /** Model for the supervisor; empty derives it from the worker model. */
+  readonly supervisorModel?: string;
 }
 
 /** The subset of `.sandcastle/config.json` that orchestration consumes. */
@@ -42,6 +46,10 @@ export interface OrchestrateFileConfig {
   readonly template?: string;
   readonly vcs?: "git" | "jj";
   readonly reviewAgent?: ReviewAgent;
+  /** Hand a failed deliverable to the supervisor. Default: true. */
+  readonly supervisor?: boolean;
+  /** Model for the supervisor; empty derives it from the worker model. */
+  readonly supervisorModel?: string;
   /** The package caches the project shares with its sandboxes. */
   readonly packageCaches?: PackageCacheSetting;
 }
@@ -58,6 +66,10 @@ export interface OrchestrateConfig {
   readonly port: number | undefined;
   readonly maxIterations: number;
   readonly reviewAgent: ReviewAgent;
+  /** Hand a failed deliverable to the supervisor. Default: true. */
+  readonly supervisor: boolean;
+  /** Model for the supervisor; empty derives it from the worker model. */
+  readonly supervisorModel: string;
   /** The package caches the project's sandboxes share with the host. */
   readonly packageCaches: PackageCacheSetting | undefined;
 }
@@ -100,6 +112,8 @@ const configFileSchema = z.object({
   template: z.string().optional(),
   vcs: z.enum(["git", "jj"]).optional(),
   reviewAgent: z.enum(["builtin", "pr-agent"]).optional(),
+  supervisor: z.boolean().optional(),
+  supervisorModel: z.string().optional(),
   packageCaches: z.union([z.boolean(), z.array(z.string())]).optional(),
 });
 
@@ -210,6 +224,9 @@ export const resolveOrchestrateConfig = (params: {
       Math.floor(flags.maxIterations ?? DEFAULT_MAX_ITERATIONS),
     ),
     reviewAgent: flags.reviewAgent ?? file.reviewAgent ?? DEFAULT_REVIEW_AGENT,
+    supervisor: flags.supervisor ?? file.supervisor ?? true,
+    supervisorModel:
+      first(flags.supervisorModel, file.supervisorModel) ?? "",
     packageCaches: file.packageCaches,
   };
 };
@@ -220,7 +237,7 @@ export const detectVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
 
 /** Generated dashboard and orchestration files that do not make a tree dirty. */
 export const isKilnOutputPath = (path: string): boolean =>
-  /^\.sandcastle\/(?:dashboard-state\.json$|(?:dashboard-ids|logs|reviews|workspaces|worktrees)\/|orchestrate-[^/]+\.(?:md|json)$)/u.test(
+  /^\.sandcastle\/(?:dashboard-state\.(?:json|lock|corrupt-[^/]+\.json)$|(?:dashboard-ids|logs|reviews|workspaces|worktrees)\/|orchestrate-[^/]+\.(?:md|json)$)/u.test(
     path,
   );
 

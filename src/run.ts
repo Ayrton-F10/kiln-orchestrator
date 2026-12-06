@@ -10,7 +10,11 @@ import {
 import path, { join } from "node:path";
 import { styleText } from "node:util";
 import { Effect, Layer } from "effect";
-import type { RunDiffObserver } from "./runDiff.js";
+import type { RunDiffObserver, RunObserver } from "./extensions/RunObserver.js";
+import type { SandboxProvisioner } from "./extensions/SandboxProvisioner.js";
+import type { SandcastleExtensions, VcsChange } from "./extensions/types.js";
+import { createRunDiffObserver } from "./kiln/observability/runDiff.js";
+import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 import { resolveCwd } from "./resolveCwd.js";
 import {
   assertForkSupported,
@@ -60,7 +64,6 @@ import {
   jjWorkspaceManagerLayer,
 } from "./JjWorkspaceManager.js";
 import type {
-  JjChangeInfo,
   JjCommandRunnerOption,
 } from "./JjWorkspaceManager.js";
 import { JjSandboxFactory } from "./JjSandboxFactory.js";
@@ -429,9 +432,13 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
   readonly onIterationEvent?: (event: {
     readonly type: "iteration_started" | "iteration_completed";
     readonly iteration: number;
-    readonly changes?: readonly JjChangeInfo[];
+    readonly changes?: readonly VcsChange[];
     readonly workspaceName?: string;
   }) => void;
+  /** Observers notified of this run's lifecycle and diff events. Errors are ignored. */
+  readonly observers?: readonly RunObserver[];
+  /** Extension points for this run, including its observers. */
+  readonly extensions?: SandcastleExtensions;
   /** Resume a prior Claude Code session by ID. The session JSONL must exist on the host. Incompatible with maxIterations > 1. */
   readonly resumeSession?: string;
   /**
@@ -498,8 +505,8 @@ export interface RunResult {
   readonly stdout: string;
   /** List of commits made by the agent during the run, each identified by its SHA. */
   readonly commits: { sha: string }[];
-  /** jj changes produced by this run. */
-  readonly changes?: JjChangeInfo[];
+  /** Changes produced by this run. */
+  readonly changes?: VcsChange[];
   /** Bookmark created by the jj branch strategy. */
   readonly bookmark?: string;
   /** Name of the jj workspace used for this run. */
@@ -908,35 +915,69 @@ const buildRunLayer = (setup: RunSetup) => {
   );
 };
 
+/**
+ * The provisioners a run carries, in invocation order: the built-in pi catalog
+ * provisioner always comes first, then any the caller supplied through
+ * `extensions.provisioners`. The run entry point passes this list to
+ * `orchestrate` as `OrchestrateOptions.provisioners`.
+ */
+export const buildRunProvisioners = (
+  extensions: SandcastleExtensions | undefined,
+): readonly SandboxProvisioner[] => [
+  piProvisioner,
+  ...(extensions?.provisioners ?? []),
+];
+
+/** The extension points this run carries: observers and sandbox provisioners. */
+const runExtensions = (
+  setup: RunSetup,
+): Pick<OrchestrateOptions, "observers" | "provisioners"> => {
+  const captureObserver =
+    setup.logging.type === "file" && setup.logging.onRunDiff !== undefined
+      ? createRunDiffObserver({
+          jjCommandRunner: setup.options.jjCommandRunner,
+        })
+      : undefined;
+  return {
+    observers:
+      captureObserver === undefined
+        ? setup.options.observers
+        : [...(setup.options.observers ?? []), captureObserver],
+    provisioners: buildRunProvisioners(setup.options.extensions),
+  };
+};
+
 const orchestrateOptions = (
   setup: RunSetup,
   resolvedPrompt: string,
 ): OrchestrateOptions => ({
-  hostRepoDir: setup.hostRepoDir,
-  iterations: setup.maxIterations,
-  hooks: setup.options.hooks,
-  prompt:
-    setup.vcs === "jj"
-      ? `${resolvedPrompt}\n\nSandcastle manages Jujutsu workspaces on the host. Edit files in this workspace; do not run git or jj commands.`
-      : resolvedPrompt,
-  branch: setup.branches.orchestrateBranch,
-  provider: setup.options.agent,
-  completionSignal: setup.options.completionSignal,
-  idleTimeoutSeconds: setup.options.idleTimeoutSeconds,
-  completionTimeoutSeconds: setup.options.completionTimeoutSeconds,
-  name: setup.options.name,
-  resumeSession: setup.options.resumeSession,
-  forkSession: setup.options.forkSession,
-  signal: setup.options.signal,
-  skipPromptExpansion: setup.isInlinePrompt,
-  timeouts: setup.options.timeouts,
-  vcs: setup.vcs === "jj" ? "jj" : undefined,
-  branchStrategy: setup.branchStrategy,
-  jjStrategy: setup.options.jjStrategy,
-  jjCommandRunner: setup.options.jjCommandRunner,
-  onIterationEvent: setup.options.onIterationEvent,
-  onRunDiff:
-    setup.logging.type === "file" ? setup.logging.onRunDiff : undefined,
+  ...runExtensions(setup),
+    hostRepoDir: setup.hostRepoDir,
+    iterations: setup.maxIterations,
+    hooks: setup.options.hooks,
+    prompt:
+      setup.vcs === "jj"
+        ? `${resolvedPrompt}\n\nSandcastle manages Jujutsu workspaces on the host. Edit files in this workspace; do not run git or jj commands.`
+        : resolvedPrompt,
+    branch: setup.branches.orchestrateBranch,
+    provider: setup.options.agent,
+    completionSignal: setup.options.completionSignal,
+    idleTimeoutSeconds: setup.options.idleTimeoutSeconds,
+    completionTimeoutSeconds: setup.options.completionTimeoutSeconds,
+    name: setup.options.name,
+    resumeSession: setup.options.resumeSession,
+    forkSession: setup.options.forkSession,
+    signal: setup.options.signal,
+    skipPromptExpansion: setup.isInlinePrompt,
+    timeouts: setup.options.timeouts,
+    vcs: setup.vcs === "jj" ? "jj" : undefined,
+    branchStrategy: setup.branchStrategy,
+    jjStrategy: setup.options.jjStrategy,
+    jjCommandRunner: setup.options.jjCommandRunner,
+    onIterationEvent: setup.options.onIterationEvent,
+    onRunDiff:
+      setup.logging.type === "file" ? setup.logging.onRunDiff : undefined,
+  extensions: setup.options.extensions,
 });
 
 /** Shows the run summary, builds the prompt, and orchestrates the iterations. */

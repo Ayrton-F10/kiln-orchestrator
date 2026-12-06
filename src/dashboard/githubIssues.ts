@@ -128,6 +128,8 @@ export const listGitHubIssues = (
 
 const createTimeoutMs = 60_000;
 
+const ignoreStdinError = (): undefined => undefined;
+
 interface GhCreateResult {
   readonly stdout: string;
   readonly stderr: string;
@@ -161,6 +163,9 @@ const runGhIssueCreate = (
     child.on("close", (code) => {
       resume(Effect.succeed({ stdout, stderr, code }));
     });
+    // `gh` may exit without reading its stdin (a rejected `--parent`, say); the
+    // EPIPE that follows is harmless, but unhandled it would crash the process.
+    child.stdin?.on("error", ignoreStdinError);
     child.stdin?.end(input);
     return Effect.sync(() => {
       child.kill();

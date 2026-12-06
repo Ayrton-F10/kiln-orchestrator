@@ -12,6 +12,8 @@ const DEFAULTS = {
   vcs: "jj",
   maxIterations: 10,
   reviewAgent: "pr-agent" as const,
+  supervisor: true,
+  supervisorModel: "",
 };
 
 describe("resolveOrchestrateConfig", () => {
@@ -48,6 +50,8 @@ describe("resolveOrchestrateConfig", () => {
       port: undefined,
       maxIterations: 10,
       reviewAgent: "pr-agent",
+      supervisor: true,
+      supervisorModel: "",
       packageCaches: undefined,
     });
   });
@@ -83,6 +87,8 @@ describe("resolveOrchestrateConfig", () => {
       port: 3000,
       maxIterations: 3,
       reviewAgent: "builtin",
+      supervisor: true,
+      supervisorModel: "",
       packageCaches: undefined,
     });
   });

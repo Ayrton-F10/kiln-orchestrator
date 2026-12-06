@@ -1,5 +1,5 @@
 /* oxlint-disable eslint/max-lines-per-function */
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import type { ServerResponse } from "node:http";
 import {
   createDisplayIds,
@@ -14,13 +14,15 @@ import {
 import type { DashboardOwner } from "./orchestration-recovery.js";
 import { makePublisher } from "./registry-publisher.js";
 import type { DashboardRegistry } from "./registry-types.js";
-import { loadForRecovery, saveState } from "./registry-state.js";
-import { now } from "./run-factory.js";
+import { loadForRecovery } from "./state-recovery.js";
+import { saveState } from "./registry-state.js";
 import type {
   DashboardEvent,
   DashboardRun,
   OrchestrationPlan,
 } from "./types.js";
+
+const now = (): Date => DateTime.toDate(DateTime.unsafeNow());
 
 const recoveredLaunchName = (name: string | undefined): string | undefined => {
   const trimmed = name?.trim();
@@ -130,6 +132,11 @@ export const createRegistry = (
     });
     const registry: DashboardRegistry = {
       cwd,
+      sessionId: owner.sessionId,
+      stateGeneration: state.generation,
+      stateRevision: state.stateRevision,
+      stateError: state.stateError,
+      stateReadOnly: state.stateReadOnly,
       displayIds,
       runs,
       plans,
