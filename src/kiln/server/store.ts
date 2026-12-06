@@ -3,6 +3,14 @@ import { ManagedRuntime } from "effect";
 import { openStore } from "./store-open.js";
 import type { WorkspaceStore, WorkspaceStoreOptions } from "./store-types.js";
 
+export {
+  importLegacyDashboardState,
+  LEGACY_IMPORT_MARKER,
+} from "./legacy-import.js";
+export type {
+  LegacyImportResult,
+  LegacyImportStatus,
+} from "./legacy-import.js";
 export type {
   StoredRun,
   StoreEvent,

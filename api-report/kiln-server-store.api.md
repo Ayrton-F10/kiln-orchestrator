@@ -8,6 +8,22 @@
 export const createWorkspaceStore: (options: WorkspaceStoreOptions) => Promise<WorkspaceStore>;
 
 // @public
+export const importLegacyDashboardState: (store: WorkspaceStore, cwd: string) => Promise<LegacyImportResult>;
+
+// @public
+export const LEGACY_IMPORT_MARKER = "legacy-dashboard-state";
+
+// @public
+export interface LegacyImportResult {
+    readonly backup?: string;
+    readonly error?: string;
+    readonly status: LegacyImportStatus;
+}
+
+// @public
+export type LegacyImportStatus = "imported" | "already-imported" | "missing" | "failed";
+
+// @public
 export type StoredRun = Record<string, unknown>;
 
 // Warning: (ae-forgotten-export) The symbol "DashboardEvent" needs to be exported by the entry point store.d.ts
