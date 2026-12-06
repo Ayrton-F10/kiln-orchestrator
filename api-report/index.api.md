@@ -147,6 +147,9 @@ export const claudeHostSessionPath: (cwd: string, id: string, projectsDir?: stri
 // @public
 export const claudeSandboxSessionPath: (cwd: string, id: string, projectsDir: string) => string;
 
+// @public
+export const clearServerDiscovery: () => Promise<void>;
+
 // @public (undocumented)
 export interface CloseResult {
     readonly preservedWorktreePath?: string;
@@ -365,6 +368,9 @@ export interface HeadBranchStrategy {
     // (undocumented)
     readonly type: "head";
 }
+
+// @public
+export type HealthProbe = (url: string) => Promise<ServerHealth | undefined>;
 
 // @public
 export interface HostSessionLookup {
@@ -1010,6 +1016,9 @@ export interface PrintCommand {
 }
 
 // @public
+export const probeServerHealth: HealthProbe;
+
+// @public
 export const projectDockerfileToolchains: (args: {
     readonly toolchains: readonly ProjectToolchain[];
     readonly packageManager: ProjectPackageManager;
@@ -1027,6 +1036,9 @@ export type ProjectToolchain = "node" | "python" | "rust" | "go" | "java";
 
 // @public
 export type PromptArgs = Record<string, string | number | boolean>;
+
+// @public
+export const readServerDiscovery: (probe: HealthProbe) => Promise<ServerDiscovery>;
 
 // @public
 export interface ResolvedPackageCache {
@@ -1330,6 +1342,34 @@ export interface SandcastleExtensions {
     readonly provisioners?: readonly SandboxProvisioner[];
 }
 
+// @public
+export type ServerDiscovery = {
+    readonly status: "none";
+} | {
+    readonly status: "stale";
+} | {
+    readonly status: "live";
+    readonly server: ServerEntry;
+};
+
+// @public
+export const serverDiscoveryPath: () => string;
+
+// @public
+export interface ServerEntry {
+    readonly generation: number;
+    readonly pid: number;
+    readonly startedAt: string;
+    readonly token: string;
+    readonly url: string;
+    readonly version: string;
+}
+
+// @public
+export interface ServerHealth {
+    readonly pid: number;
+}
+
 // Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -1487,6 +1527,9 @@ export interface WorktreeRunResult {
     readonly logFilePath?: string;
     readonly stdout: string;
 }
+
+// @public
+export const writeServerDiscovery: (entry: ServerEntry) => Promise<void>;
 
 // (No @packageDocumentation comment for this package)
 

@@ -1,0 +1,123 @@
+import type { JjChangeInfo } from "../../JjWorkspaceManager.js";
+import type { DashboardLaunch } from "../../dashboard/registry-types.js";
+import { emptyPersistedState } from "../../dashboard/state-format.js";
+import type { PersistedState } from "../../dashboard/state-format.js";
+import type {
+  DashboardEvent,
+  OrchestrationHistory,
+  OrchestrationPlan,
+} from "../../dashboard/types.js";
+
+/** Bumped when the manifest's shape changes in a way readers must know about. */
+export const MANIFEST_VERSION = 1;
+
+/** The store's source-of-truth metadata, kept next to the log and snapshot. */
+export interface StoreManifest {
+  /** Manifest schema version. */
+  readonly version: number;
+  /** Events ever appended, folded into the snapshot plus the replayed tail. */
+  readonly generation: number;
+  /** The generation the snapshot captured, or 0 when there is no snapshot. */
+  readonly snapshotRevision: number;
+  /** sha256 of the snapshot's bytes, or "" when there is no snapshot. */
+  readonly snapshotChecksum: string;
+  /** Complete log lines folded into the snapshot, or 0 when there is none. */
+  readonly logOffset: number;
+  /** The identity of the process that wrote the store. */
+  readonly writer: string;
+  /** When the manifest was last written, as an ISO string. */
+  readonly updatedAt: string;
+  /** Import-once markers: a marker name to the time it ran. */
+  readonly imports: Readonly<Record<string, string>>;
+}
+
+/** One run as it is stored. The dashboard decodes it on load. */
+export type StoredRun = Record<string, unknown>;
+
+/** A run, plan, tag, launch or graph change, under a `kind` discriminator. */
+export type StoreStateEvent =
+  | { readonly kind: "run"; readonly run: StoredRun }
+  | { readonly kind: "plan"; readonly plan: OrchestrationPlan }
+  | {
+      readonly kind: "orchestration_history";
+      readonly entry: OrchestrationHistory;
+    }
+  | {
+      readonly kind: "launch";
+      readonly id: string;
+      readonly launch: DashboardLaunch;
+    }
+  | { readonly kind: "graph"; readonly graph: readonly JjChangeInfo[] };
+
+/**
+ * One line of the event log: a `DashboardEvent` exactly as the dashboard
+ * publishes it, or a `StoreStateEvent` carrying a state change.
+ */
+export type StoreEvent = DashboardEvent | StoreStateEvent;
+
+/** One workspace's recovered state, snapshot and log tail folded together. */
+export interface StoreState extends PersistedState {
+  /** The last read problem, surfaced in the dashboard, if any. */
+  readonly stateError: string | undefined;
+  /** Set when a corrupt snapshot could not be preserved, so snapshots are refused. */
+  readonly stateReadOnly: boolean;
+}
+
+/** Options for opening one workspace's store. */
+export interface WorkspaceStoreOptions {
+  /** Workspace id used as the store directory's name. */
+  readonly workspaceId: string;
+  /** The identity of the process writing the store. */
+  readonly writer: string;
+  /** Data root override; defaults to the XDG data home. */
+  readonly dataHome?: string;
+  /** Home directory used when no data root is given. */
+  readonly home?: string;
+  /** Snapshot after this many appends. Defaults to 64. */
+  readonly snapshotEvery?: number;
+}
+
+/** A durable, single-writer store for one workspace. */
+export interface WorkspaceStore {
+  /** The store's directory on disk. */
+  readonly directory: string;
+  /** The recovered state, updated by every append. */
+  readonly state: StoreState;
+  /** The current manifest. */
+  readonly manifest: StoreManifest;
+  /** Append one event, fsync it, and snapshot when the threshold is reached. */
+  readonly append: (event: StoreEvent) => Promise<void>;
+  /** Write a snapshot now. */
+  readonly snapshot: () => Promise<void>;
+  /** Record an import-once marker in the manifest. */
+  readonly markImported: (marker: string) => Promise<void>;
+  /** Whether an import-once marker is set. */
+  readonly hasImported: (marker: string) => boolean;
+}
+
+/** A JSON object, the shape every record in the store is narrowed to. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** An empty recovered state. */
+export const emptyStoreState = (): StoreState => ({
+  ...emptyPersistedState(),
+  stateError: undefined,
+  stateReadOnly: false,
+});
+
+/** An empty manifest for a store that has no snapshot yet. */
+export const emptyManifest = (
+  writer: string,
+  generation: number,
+  updatedAt: string,
+): StoreManifest => ({
+  version: MANIFEST_VERSION,
+  generation,
+  snapshotRevision: 0,
+  snapshotChecksum: "",
+  logOffset: 0,
+  writer,
+  updatedAt,
+  imports: {},
+});

@@ -14,6 +14,10 @@
       "types": "./dist/dsh-dashboard.d.ts",
       "import": "./dist/dsh-dashboard.js"
     },
+    "./kiln/server/store": {
+      "types": "./dist/kiln/server/store.d.ts",
+      "import": "./dist/kiln/server/store.js"
+    },
     "./sandboxes/docker": {
       "import": "./dist/sandboxes/docker.js",
       "types": "./dist/sandboxes/docker.d.ts"
