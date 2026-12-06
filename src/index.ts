@@ -126,6 +126,19 @@ export type {
   SandboxProvisionerSandbox,
 } from "./extensions/SandboxProvisioner.js";
 export { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
+export {
+  clearServerDiscovery,
+  probeServerHealth,
+  readServerDiscovery,
+  serverDiscoveryPath,
+  writeServerDiscovery,
+} from "./kiln/server/discovery.js";
+export type {
+  HealthProbe,
+  ServerDiscovery,
+  ServerEntry,
+  ServerHealth,
+} from "./kiln/server/discovery.js";
 export type {
   SandcastleExtensions,
   VcsChange,
