@@ -13,12 +13,7 @@ import { createDataSource } from "../data-source.js";
 import type { DataSource } from "../data-source.js";
 import type { IssueList } from "./issue-list.js";
 import type { OrchestrateForm } from "./orchestrate-form.js";
-import type {
-  AppState,
-  DashboardState,
-  ListedIssue,
-  OrchestrationHistoryEdit,
-} from "../types.js";
+import type { AppState, DashboardState, ListedIssue, OrchestrationHistoryEdit } from "../types.js";
 import { defineThemeToggle } from "./theme-toggle.js";
 import type { Workspace } from "./workspace-tabs.js";
 
@@ -98,6 +93,7 @@ export class AppShell extends ShellElement {
       onError: (error) => {
         this.state.loading = false;
         this.state.error = String(error);
+        this.state.stateError = null;
         this.render();
       },
     });
@@ -220,6 +216,7 @@ export class AppShell extends ShellElement {
     this.state.orchestrationHistory = state.orchestrationHistory ?? [];
     this.state.loading = false;
     this.state.error = null;
+    this.state.stateError = state.stateError ?? null;
     const selection = defaultSelection(
       this.state,
       this.selectedOrchestrationId,
@@ -270,13 +267,19 @@ export class AppShell extends ShellElement {
       settingsOpen: this.settings.hidden === false,
       workspaceLabel: this.tabs.workspace?.label,
     });
-    this.renderBanners();
+    renderShellBanners(this.root, {
+      error: this.state.error,
+      success: this.successBanner,
+      stateError: this.state.stateError,
+    });
   }
-
   protected renderBanners(): void {
-    renderShellBanners(this.root, this.state.error, this.successBanner);
+    renderShellBanners(this.root, {
+      error: this.state.error,
+      success: this.successBanner,
+      stateError: this.state.stateError,
+    });
   }
-
   protected renderNavigation(): void {
     renderShellNavigation({
       root: this.root,

@@ -23,6 +23,16 @@ export interface DashboardRegistry {
   readonly launches: Map<string, DashboardLaunch>;
   readonly displayIds: ReturnType<typeof createDisplayIds>;
   readonly cwd: string;
+  /** The dashboard session that owns this registry. */
+  readonly sessionId: string;
+  /** The generation this registry last loaded or wrote. */
+  stateGeneration: number;
+  /** The file revision this registry last loaded or wrote. */
+  stateRevision: string | undefined;
+  /** The last state read/write problem, surfaced in the dashboard. */
+  stateError: string | undefined;
+  /** Set when a corrupt state could not be preserved, so writes are refused. */
+  stateReadOnly: boolean;
   readonly runs: Map<string, DashboardRun>;
   readonly plans: Map<string, OrchestrationPlan>;
   readonly orchestrationHistory: Map<string, OrchestrationHistory>;

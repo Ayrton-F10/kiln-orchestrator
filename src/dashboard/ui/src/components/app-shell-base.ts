@@ -51,6 +51,7 @@ export abstract class ShellElement extends HTMLElement {
     connectionStatus: "connecting",
     loading: true,
     error: null,
+    stateError: null,
   };
   protected successBanner = "";
   protected successTimer: ReturnType<typeof setTimeout> | undefined;

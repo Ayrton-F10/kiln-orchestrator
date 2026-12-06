@@ -6,6 +6,8 @@ dist
 
 .sandcastle-dashboard/
 .sandcastle/dashboard-state.json
+.sandcastle/dashboard-state.lock
+.sandcastle/dashboard-state.corrupt-*.json
 .sandcastle/incidents/
 .sandcastle/reviews/
 .sandcastle/workspaces/

@@ -219,6 +219,8 @@ export interface DashboardState {
   readonly plans?: OrchestrationPlan[];
   readonly orchestrationHistory?: OrchestrationHistory[];
   readonly graph?: Change[];
+  /** A state read/write problem the server wants the user to see. */
+  readonly stateError?: string;
 }
 
 export type ConnectionStatus = "connecting" | "live" | "reconnecting" | "error";
@@ -232,4 +234,6 @@ export interface AppState {
   connectionStatus: ConnectionStatus;
   loading: boolean;
   error: string | null;
+  /** A recovered or unwritable dashboard state, shown as a warning banner. */
+  stateError: string | null;
 }

@@ -20,6 +20,8 @@ worktrees/
 workspaces/
 reviews/
 dashboard-state.json
+dashboard-state.lock
+dashboard-state.corrupt-*.json
 dashboard-ids/
 orchestrate-*.md
 orchestrate-*.json

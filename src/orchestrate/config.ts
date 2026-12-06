@@ -237,7 +237,7 @@ export const detectVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
 
 /** Generated dashboard and orchestration files that do not make a tree dirty. */
 export const isKilnOutputPath = (path: string): boolean =>
-  /^\.sandcastle\/(?:dashboard-state\.json$|(?:dashboard-ids|logs|reviews|workspaces|worktrees)\/|orchestrate-[^/]+\.(?:md|json)$)/u.test(
+  /^\.sandcastle\/(?:dashboard-state\.(?:json|lock|corrupt-[^/]+\.json)$|(?:dashboard-ids|logs|reviews|workspaces|worktrees)\/|orchestrate-[^/]+\.(?:md|json)$)/u.test(
     path,
   );
 
