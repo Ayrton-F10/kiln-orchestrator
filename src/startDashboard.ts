@@ -22,5 +22,5 @@ export const startDashboard = (
   options: DashboardStartOptions,
 ): Promise<SandcastleDashboard> =>
   import("./dashboard/server.js").then(({ startDashboardEffect }) =>
-    runtime.runPromise(startDashboardEffect(options, run, runtime)),
+    runtime.runPromise(startDashboardEffect(options, run, { runtime })),
   );

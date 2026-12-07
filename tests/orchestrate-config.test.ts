@@ -14,6 +14,7 @@ const DEFAULTS = {
   reviewAgent: "pr-agent" as const,
   supervisor: true,
   supervisorModel: "",
+  local: false,
 };
 
 describe("resolveOrchestrateConfig", () => {
@@ -53,6 +54,7 @@ describe("resolveOrchestrateConfig", () => {
       supervisor: true,
       supervisorModel: "",
       packageCaches: undefined,
+      local: false,
     });
   });
 
@@ -90,6 +92,7 @@ describe("resolveOrchestrateConfig", () => {
       supervisor: true,
       supervisorModel: "",
       packageCaches: undefined,
+      local: false,
     });
   });
 
@@ -145,6 +148,13 @@ describe("resolveOrchestrateConfig", () => {
     expect(resolveOrchestrateConfig({ detectedVcs: "git" }).vcs).toBe("git");
     expect(resolveOrchestrateConfig({ detectedVcs: "jj" }).vcs).toBe("jj");
     expect(resolveOrchestrateConfig({}).vcs).toBe("jj");
+  });
+
+  it("uses the embedded dashboard only when --local is set", () => {
+    expect(resolveOrchestrateConfig({}).local).toBe(false);
+    expect(resolveOrchestrateConfig({ flags: { local: true } }).local).toBe(
+      true,
+    );
   });
 
   it("clamps concurrency and iteration counts to at least one", () => {

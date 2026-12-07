@@ -52,8 +52,8 @@ import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
 import type { DockerError, PodmanError } from "./errors.js";
 import { VERSION } from "./version.js";
-import { startDashboard } from "./startDashboard.js";
-import type { SandcastleDashboard } from "./dashboard/types.js";
+import { startServer } from "./kiln/server/bootstrap.js";
+import type { KilnServer } from "./kiln/server/bootstrap.js";
 import { suspendSignalShutdown } from "./shutdownRegistry.js";
 import type { DoctorCheck } from "./doctor.js";
 import {
@@ -1347,6 +1347,11 @@ const orchestrateCommand = Command.make(
     noSupervisor: Options.boolean("no-supervisor").pipe(
       Options.withDescription("Do not supervise failed deliverables"),
     ),
+    local: Options.boolean("local").pipe(
+      Options.withDescription(
+        "Use the embedded dashboard instead of the local server (or KILN_LOCAL=1)",
+      ),
+    ),
   },
   ({
     taskFile,
@@ -1363,6 +1368,7 @@ const orchestrateCommand = Command.make(
     issue,
     supervisorModel,
     noSupervisor,
+    local,
   }) => {
     const flags: OrchestrateFlags = {
       ...(direct ? { direct } : {}),
@@ -1385,18 +1391,30 @@ const orchestrateCommand = Command.make(
         : {}),
       ...(noSupervisor ? { supervisor: false } : {}),
     };
-    return orchestrateRepo({ cwd: process.cwd(), taskFile, flags });
+    return Effect.gen(function* () {
+      // `--local` or `KILN_LOCAL=1` keeps the embedded dashboard.
+      const envLocal = yield* Config.option(Config.string("KILN_LOCAL"));
+      const localMode =
+        local || (Option.isSome(envLocal) && envLocal.value === "1");
+      return yield* orchestrateRepo({
+        cwd: process.cwd(),
+        taskFile,
+        flags: { ...flags, local: localMode },
+      });
+    });
   },
 );
 
-// --- Dashboard command ---
+// --- Server commands ---
 
-const dashboardPortOption = Options.integer("port").pipe(
-  Options.withDescription("Dashboard port (default: next free port)"),
+const serverPortOption = Options.integer("port").pipe(
+  Options.withDescription(
+    "Server port (default: reuse the live server, else next free port)",
+  ),
   Options.optional,
 );
 
-const dashboardVcsOption = Options.choice("vcs", ["git", "jj"]).pipe(
+const serverVcsOption = Options.choice("vcs", ["git", "jj"]).pipe(
   Options.withDescription("Version control system (default: auto-detected)"),
   Options.optional,
 );
@@ -1405,23 +1423,23 @@ const openOption = Options.boolean("open").pipe(
   Options.withDescription("Open the dashboard in your browser"),
 );
 
-/** The dashboard couldn't start: its bridge token is unreadable, or the server failed. */
-class DashboardStartError extends Data.TaggedError("DashboardStartError")<{
+/** The server couldn't start: its bridge token is unreadable, or it failed. */
+class ServerStartError extends Data.TaggedError("ServerStartError")<{
   readonly message: string;
 }> {}
 
-/** Starts the dashboard, reading the bridge token file when one is configured. */
-const startDashboardFromCli = (params: {
+/** Starts or reuses the local server, reading the bridge token file if set. */
+const startServerFromCli = (params: {
   readonly cwd: string;
   readonly tokenFile: string | undefined;
   readonly port: number | undefined;
   readonly vcs: Vcs | undefined;
-}): Promise<SandcastleDashboard> =>
+}): Promise<KilnServer> =>
   (params.tokenFile === undefined
     ? Promise.resolve(undefined)
     : readDashboardBridgeToken(params.tokenFile)
   ).then((dshBridgeToken) =>
-    startDashboard({
+    startServer({
       cwd: params.cwd,
       ...(dshBridgeToken === undefined ? {} : { dshBridgeToken }),
       ...(params.port === undefined ? {} : { port: params.port }),
@@ -1429,60 +1447,132 @@ const startDashboardFromCli = (params: {
     }),
   );
 
-const dashboardCommand = Command.make(
-  "dashboard",
+/**
+ * Start or reuse the server for this workspace, then either return (a live
+ * server already owns it) or hold it in the foreground until Ctrl+C. A server
+ * that loses the store to a successor reports it and exits non-zero.
+ */
+/** Start or reuse the server, or print the failure and exit non-zero. */
+const startServerOrExit = (params: {
+  readonly port: Option.Option<number>;
+  readonly vcs: Option.Option<Vcs>;
+}) =>
+  Effect.gen(function* () {
+    const d = yield* Display;
+    const tokenFile = Option.getOrUndefined(
+      yield* Config.option(Config.string("KILN_DSH_TOKEN_FILE")),
+    );
+    return yield* Effect.tryPromise({
+      try: () =>
+        startServerFromCli({
+          cwd: process.cwd(),
+          tokenFile,
+          port: Option.getOrUndefined(params.port),
+          vcs: Option.getOrUndefined(params.vcs),
+        }),
+      catch: (cause) =>
+        new ServerStartError({
+          message: cause instanceof Error ? cause.message : String(cause),
+        }),
+    }).pipe(
+      Effect.catchAll((error) =>
+        Effect.gen(function* () {
+          yield* d.status(
+            `Could not start the server: ${error.message}`,
+            "error",
+          );
+          return yield* exitCli(1);
+        }),
+      ),
+    );
+  });
+
+const runServerCommand = (params: {
+  readonly label: string;
+  readonly foregroundMessage: string;
+  readonly open: boolean;
+  readonly port: Option.Option<number>;
+  readonly vcs: Option.Option<Vcs>;
+}) =>
+  Effect.gen(function* () {
+    const d = yield* Display;
+    const restoreSignalShutdown = suspendSignalShutdown();
+    const server = yield* startServerOrExit({
+      port: params.port,
+      vcs: params.vcs,
+    });
+    yield* d.status(`${params.label}: ${server.url}`, "info");
+    if (params.open) {
+      yield* openBrowser(server.url);
+    }
+    if (server.reused) {
+      yield* d.status(
+        "Reusing the server already running for this workspace.",
+        "info",
+      );
+      yield* Effect.sync(restoreSignalShutdown);
+      return yield* exitCli(0);
+    }
+    yield* d.status(params.foregroundMessage, "info");
+    return yield* holdOwnedServer(server, restoreSignalShutdown);
+  });
+
+/** Hold an owned server until Ctrl+C or a lost lock, then close it. */
+const holdOwnedServer = (
+  server: KilnServer,
+  restoreSignalShutdown: () => void,
+) =>
+  Effect.gen(function* () {
+    const d = yield* Display;
+    const lost = yield* Effect.raceFirst(
+      Effect.never,
+      Effect.promise(() => server.lost),
+    );
+    yield* d.status(`The server lost the store: ${lost.message}`, "error");
+    return yield* exitCli(1);
+  }).pipe(
+    Effect.ensuring(
+      Effect.gen(function* () {
+        yield* Effect.tryPromise({
+          try: () => server.close(),
+          catch: () => undefined,
+        }).pipe(Effect.ignore);
+        yield* Effect.sync(restoreSignalShutdown);
+      }),
+    ),
+  );
+
+const serveCommand = Command.make(
+  "serve",
   {
-    port: dashboardPortOption,
-    vcs: dashboardVcsOption,
+    port: serverPortOption,
+    vcs: serverVcsOption,
     open: openOption,
   },
   ({ port, vcs, open }) =>
-    Effect.gen(function* () {
-      const d = yield* Display;
-      const cwd = process.cwd();
-      const tokenFile = Option.getOrUndefined(
-        yield* Config.option(Config.string("KILN_DSH_TOKEN_FILE")),
-      );
-      const restoreSignalShutdown = suspendSignalShutdown();
-      const dashboard = yield* Effect.tryPromise({
-        try: () =>
-          startDashboardFromCli({
-            cwd,
-            tokenFile,
-            port: Option.getOrUndefined(port),
-            vcs: Option.getOrUndefined(vcs),
-          }),
-        catch: (cause) =>
-          new DashboardStartError({
-            message: cause instanceof Error ? cause.message : String(cause),
-          }),
-      }).pipe(
-        Effect.catchAll((error) =>
-          Effect.gen(function* () {
-            yield* d.status(
-              `Could not start the dashboard: ${error.message}`,
-              "error",
-            );
-            return yield* exitCli(1);
-          }),
-        ),
-      );
-      yield* d.status(`Dashboard: ${dashboard.url}`, "info");
-      if (open) {
-        yield* openBrowser(dashboard.url);
-      }
-      yield* d.status("Press Ctrl+C to close the dashboard.", "info");
-      return yield* Effect.never.pipe(
-        Effect.ensuring(
-          Effect.gen(function* () {
-            yield* Effect.tryPromise({
-              try: () => dashboard.close(),
-              catch: () => undefined,
-            }).pipe(Effect.ignore);
-            yield* Effect.sync(restoreSignalShutdown);
-          }),
-        ),
-      );
+    runServerCommand({
+      label: "Kiln server",
+      foregroundMessage: "Press Ctrl+C to stop the server.",
+      open,
+      port,
+      vcs,
+    }),
+);
+
+const dashboardCommand = Command.make(
+  "dashboard",
+  {
+    port: serverPortOption,
+    vcs: serverVcsOption,
+    open: openOption,
+  },
+  ({ port, vcs, open }) =>
+    runServerCommand({
+      label: "Dashboard",
+      foregroundMessage: "Press Ctrl+C to close the dashboard.",
+      open,
+      port,
+      vcs,
     }),
 );
 
@@ -1571,6 +1661,7 @@ export const kiln = rootCommand.pipe(
   Command.withSubcommands([
     initCommand,
     orchestrateCommand,
+    serveCommand,
     dashboardCommand,
     doctorCommand,
     dockerCommand,

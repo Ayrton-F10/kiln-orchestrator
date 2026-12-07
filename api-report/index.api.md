@@ -147,6 +147,9 @@ export const claudeHostSessionPath: (cwd: string, id: string, projectsDir?: stri
 // @public
 export const claudeSandboxSessionPath: (cwd: string, id: string, projectsDir: string) => string;
 
+// @public
+export const clearServerDiscovery: () => Promise<void>;
+
 // @public (undocumented)
 export interface CloseResult {
     readonly preservedWorktreePath?: string;
@@ -301,7 +304,6 @@ export interface DashboardRun {
     iteration: number;
     readonly label: string;
     latestChanges: VcsChange[];
-    // Warning: (ae-forgotten-export) The symbol "RunMeta" needs to be exported by the entry point index.d.ts
     meta?: RunMeta;
     partial?: boolean;
     // Warning: (ae-forgotten-export) The symbol "RunDiffMetadata" needs to be exported by the entry point index.d.ts
@@ -365,6 +367,9 @@ export interface HeadBranchStrategy {
     // (undocumented)
     readonly type: "head";
 }
+
+// @public
+export type HealthProbe = (url: string) => Promise<ServerHealth | undefined>;
 
 // @public
 export interface HostSessionLookup {
@@ -661,6 +666,7 @@ export interface OrchestrateConfig {
     readonly agents: number;
     // (undocumented)
     readonly issueTracker: string | undefined;
+    readonly local: boolean;
     // (undocumented)
     readonly maxIterations: number;
     // (undocumented)
@@ -712,6 +718,7 @@ export interface OrchestrateFlags {
     // (undocumented)
     readonly direct?: boolean;
     readonly issue?: string;
+    readonly local?: boolean;
     // (undocumented)
     readonly maxIterations?: number;
     // (undocumented)
@@ -742,6 +749,24 @@ export interface OrchestrateTask {
     readonly key: string;
     // (undocumented)
     readonly title: string;
+}
+
+// @public
+export interface OrchestrationPlan {
+    readonly createdAt: string;
+    // Warning: (ae-forgotten-export) The symbol "PhaseKind" needs to be exported by the entry point index.d.ts
+    readonly globalPhases: readonly PhaseKind[];
+    readonly issue?: Issue;
+    readonly issueRef?: string;
+    readonly name: string;
+    readonly orchestrationId: string;
+    // Warning: (ae-forgotten-export) The symbol "OrchestrationOutcome" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    outcome?: OrchestrationOutcome;
+    readonly taskPhases: readonly PhaseKind[];
+    // Warning: (ae-forgotten-export) The symbol "OrchestrationPlanTask" needs to be exported by the entry point index.d.ts
+    readonly tasks: readonly OrchestrationPlanTask[];
 }
 
 // @public
@@ -1010,6 +1035,9 @@ export interface PrintCommand {
 }
 
 // @public
+export const probeServerHealth: HealthProbe;
+
+// @public
 export const projectDockerfileToolchains: (args: {
     readonly toolchains: readonly ProjectToolchain[];
     readonly packageManager: ProjectPackageManager;
@@ -1027,6 +1055,9 @@ export type ProjectToolchain = "node" | "python" | "rust" | "go" | "java";
 
 // @public
 export type PromptArgs = Record<string, string | number | boolean>;
+
+// @public
+export const readServerDiscovery: (probe: HealthProbe) => Promise<ServerDiscovery>;
 
 // @public
 export interface ResolvedPackageCache {
@@ -1106,6 +1137,17 @@ export interface RunDiffSource {
     readonly cwd: string;
     readonly iterationBase: string;
     readonly vcs: "git" | "jj";
+}
+
+// @public
+export interface RunMeta {
+    readonly orchestrationId: string;
+    readonly orchestrationName: string;
+    readonly phase: PhaseKind;
+    readonly taskIndex?: number;
+    readonly taskKey?: string;
+    readonly taskTitle?: string;
+    readonly wave?: number;
 }
 
 // @public
@@ -1311,7 +1353,6 @@ export interface SandcastleDashboard {
     readonly createLoggingBridge: (runId: string, label: string, meta: RunMeta) => LoggingOption;
     readonly createStandaloneBridge: (runId: string, label: string) => LoggingOption;
     readonly declarePlan: (plan: OrchestrationPlan) => void;
-    // Warning: (ae-forgotten-export) The symbol "OrchestrationPlan" needs to be exported by the entry point index.d.ts
     readonly plans: Map<string, OrchestrationPlan>;
     readonly publish: (event: DashboardEvent) => void;
     readonly removeWorkspace: (cwd: string) => Promise<boolean>;
@@ -1328,6 +1369,34 @@ export interface SandcastleDashboard {
 export interface SandcastleExtensions {
     readonly observers?: readonly RunObserver[];
     readonly provisioners?: readonly SandboxProvisioner[];
+}
+
+// @public
+export type ServerDiscovery = {
+    readonly status: "none";
+} | {
+    readonly status: "stale";
+} | {
+    readonly status: "live";
+    readonly server: ServerEntry;
+};
+
+// @public
+export const serverDiscoveryPath: () => string;
+
+// @public
+export interface ServerEntry {
+    readonly generation: number;
+    readonly pid: number;
+    readonly startedAt: string;
+    readonly token: string;
+    readonly url: string;
+    readonly version: string;
+}
+
+// @public
+export interface ServerHealth {
+    readonly pid: number;
 }
 
 // Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts
@@ -1487,6 +1556,9 @@ export interface WorktreeRunResult {
     readonly logFilePath?: string;
     readonly stdout: string;
 }
+
+// @public
+export const writeServerDiscovery: (entry: ServerEntry) => Promise<void>;
 
 // (No @packageDocumentation comment for this package)
 

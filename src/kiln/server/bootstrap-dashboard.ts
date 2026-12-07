@@ -1,0 +1,39 @@
+/**
+ * The fork-local extras one bound dashboard start runs with: the health route,
+ * the token-authenticated ingest routes, and the hook that surfaces a
+ * quarantined store in the dashboard state.
+ */
+
+import type { Server } from "node:http";
+import type { DashboardStartExtras } from "../../dashboard/server.js";
+import type { WorkspaceStore } from "./lifecycle.js";
+import { mergeStateError } from "./bootstrap-support.js";
+import { healthRoute } from "./health.js";
+import { ingestRoutes } from "./ingest.js";
+
+export const dashboardExtras = (input: {
+  readonly server: Server;
+  readonly cwd: string;
+  readonly version: string;
+  readonly generation: number;
+  readonly token: string;
+  readonly store: WorkspaceStore;
+}): DashboardStartExtras => ({
+  server: input.server,
+  routes: [
+    healthRoute({ version: input.version, generation: input.generation }),
+    ...ingestRoutes({ token: input.token }),
+  ],
+  onReady: (state) => {
+    // A quarantined store is surfaced through the dashboard state the UI
+    // reads, so a corrupt store is never silently replaced.
+    const storeError = input.store.state.stateError;
+    const workspace = state.getWorkspace(input.cwd);
+    if (storeError !== undefined && workspace !== undefined) {
+      workspace.registry.stateError = mergeStateError(
+        workspace.registry.stateError,
+        storeError,
+      );
+    }
+  },
+});
