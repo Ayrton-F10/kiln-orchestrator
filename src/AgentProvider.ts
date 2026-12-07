@@ -1433,10 +1433,10 @@ export interface OpenCodeOptions {
 
 /**
  * OpenCode's sessions live in its SQLite database, so a session moves as the
- * JSON of `opencode export <id>`, its documented interchange format: exported
- * in the sandbox after a run, and `opencode import`ed from the sandbox repo
- * before a resume (ADR 0022). The import keeps the session id and re-homes the
- * session to the importing project, so no rewrite is needed.
+ * JSON of `opencode session export <id>`, its documented interchange format:
+ * exported in the sandbox after a run, and `opencode session import`ed from the
+ * sandbox repo before a resume (ADR 0022). The import keeps the session id and
+ * re-homes the session to the importing project, so no rewrite is needed.
  */
 const makeOpenCodeSessionStorage = (
   options?: OpenCodeOptions,
@@ -1454,8 +1454,9 @@ const makeOpenCodeSessionStorage = (
     sandboxPath: (_cwd, id, dirs) =>
       posix.join(exportDirOverride ?? dirs.tmp, `${id}.json`),
     sandboxExport: (id, path) =>
-      `opencode export ${shellEscape(id)} > ${shellEscape(path)}`,
-    sandboxImport: (_id, path) => `opencode import ${shellEscape(path)}`,
+      `opencode session export ${shellEscape(id)} > ${shellEscape(path)}`,
+    sandboxImport: (_id, path) =>
+      `opencode session import ${shellEscape(path)}`,
   });
 };
 

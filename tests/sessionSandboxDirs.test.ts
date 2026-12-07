@@ -190,7 +190,7 @@ describe("session capture and resume inside a sandbox", () => {
     );
 
     expect(recorded.commands).toContain(
-      `opencode export '${SESSION_ID}' > '${TEMP}/${SESSION_ID}.json'`,
+      `opencode session export '${SESSION_ID}' > '${TEMP}/${SESSION_ID}.json'`,
     );
     expect(recorded.sandboxPaths).toContain(`${TEMP}/${SESSION_ID}.json`);
   });
@@ -207,7 +207,7 @@ describe("session capture and resume inside a sandbox", () => {
       `/home/agent/.claude/projects/-work-repo/${SESSION_ID}.jsonl`,
     );
     expect(recorded.commands).toContain(
-      `opencode export '${SESSION_ID}' > '/tmp/${SESSION_ID}.json'`,
+      `opencode session export '${SESSION_ID}' > '/tmp/${SESSION_ID}.json'`,
     );
   });
 
