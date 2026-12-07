@@ -1,6 +1,7 @@
 import { Data, Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
 import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
+import { withNativeSandboxHint } from "./kiln/sandboxAgentError.js";
 import { Display } from "./Display.js";
 import type {
   CapturedRunDiff,
@@ -87,6 +88,7 @@ const handleNonZeroExit = (params: {
   readonly stdout: string;
   readonly completionDetected: boolean;
   readonly onExitAfterCompletion: (exitCode: number) => void;
+  readonly nativeSandbox: boolean;
 }): Effect.Effect<void, SandboxError> =>
   params.completionDetected
     ? Effect.sync(() => {
@@ -94,7 +96,10 @@ const handleNonZeroExit = (params: {
       })
     : Effect.fail(
         new AgentError({
-          message: agentFailureMessage(params),
+          message: withNativeSandboxHint(agentFailureMessage(params), {
+            agentName: params.providerName,
+            nativeSandbox: params.nativeSandbox,
+          }),
         }),
       );
 
@@ -117,6 +122,7 @@ const invokeAgent = (
   resumeSession?: string,
   forkSession?: boolean,
   signal?: AbortSignal,
+  nativeSandbox = false,
 ): Effect.Effect<
   { result: string; sessionId?: string; usage?: IterationUsage },
   SandboxError
@@ -250,6 +256,7 @@ const invokeAgent = (
         dangerouslySkipPermissions: true,
         resumeSession,
         forkSession,
+        nativeSandbox,
       });
       const execResult = yield* sandbox.exec(printCmd.command, {
         onLine: (line) => {
@@ -314,6 +321,7 @@ const invokeAgent = (
           stdout: execResult.stdout,
           completionDetected,
           onExitAfterCompletion,
+          nativeSandbox,
         });
       }
 
@@ -398,6 +406,12 @@ export interface OrchestrateOptions {
   readonly forkSession?: boolean;
   /** An AbortSignal that cancels the orchestration when aborted. */
   readonly signal?: AbortSignal;
+  /**
+   * True when the sandbox is a native one (`bwrap()`, `seatbelt()`), which
+   * shares the host's network namespace. Providers that would otherwise use a
+   * background service on the host pick a private server instead.
+   */
+  readonly nativeSandbox?: boolean;
   /** When true, skip prompt expansion (shell expression evaluation). Set for dynamic inline prompts. */
   readonly skipPromptExpansion?: boolean;
   /** Override default timeouts for built-in lifecycle steps. Unset keys keep their defaults. */
@@ -954,6 +968,7 @@ export const orchestrate = (
                     iterationResumeSession,
                     iterationForkSession,
                     options.signal,
+                    options.nativeSandbox === true,
                   );
 
                   // Flush any remaining buffered text deltas

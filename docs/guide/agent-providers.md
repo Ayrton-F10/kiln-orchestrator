@@ -65,6 +65,24 @@ Pi resolves a `provider/model` id against the catalog in its config dir (`$PI_CO
 
 When a model is missing in a sandbox but works on the host, [`kiln doctor`](./cli.md) names the cause: it checks the catalog, the credential and the sandbox in turn, from the host and from inside a sandbox.
 
+## `OpenCodeOptions`
+
+The `opencode()` factory accepts an optional second argument for provider-specific options:
+
+```typescript
+agent: opencode("opencode/big-pickle", { variant: "high" });
+```
+
+| Option            | Type                     | Default | Description                                                                                                                                                         |
+| ----------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `variant`         | `string`                 | —       | Provider-specific reasoning effort variant (`"high"`, `"max"`, and so on)                                                                                          |
+| `agent`           | `string`                 | —       | OpenCode agent or mode to run (`--agent`), such as `"build"` or `"plan"`                                                                                            |
+| `env`             | `Record<string, string>` | `{}`    | Environment variables injected by this agent provider                                                                                                               |
+| `captureSessions` | `boolean`                | `true`  | Capture the OpenCode session to the host, for resume                                                                                                                |
+| `standalone`      | `boolean`                | —       | Run a private OpenCode server instead of the shared background service. Defaults to `true` in a native sandbox (`bwrap()`, `seatbelt()`) and `false` on the host |
+
+OpenCode talks to a background service on a fixed port. A native sandbox shares the host's network namespace but not its home, so the host's service keeps that port and the sandbox cannot authenticate to it. Kiln therefore passes `--standalone` in a native sandbox by default. An explicit `standalone` wins. If a managed-service port error still reaches you, it names the sandbox as the cause rather than a port to change on the host.
+
 ## Provider `env`
 
 Both **agent providers** and **[sandbox providers](./glossary.md#sandbox-provider)** accept an optional `env: Record<string, string>` in their options. These environment variables are merged with the `.sandcastle/.env` resolver output at launch time:

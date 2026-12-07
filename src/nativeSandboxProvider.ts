@@ -10,6 +10,11 @@ import type { SandboxProvider } from "./SandboxProvider.js";
 
 const nativeProviders = new WeakSet<SandboxProvider>();
 
+/** Whether `provider` is a native sandbox provider (`bwrap()`, `seatbelt()`). */
+export const isNativeSandboxProvider = (
+  provider: SandboxProvider,
+): boolean => nativeProviders.has(provider);
+
 /** Marks `provider` as a native sandbox provider, and returns it. */
 export const markNativeSandboxProvider = <P extends SandboxProvider>(
   provider: P,
