@@ -35,6 +35,7 @@ import {
   SandboxConfig,
 } from "./SandboxFactory.js";
 import type { SandboxProvider, BranchStrategy } from "./SandboxProvider.js";
+import { isNativeSandboxProvider } from "./nativeSandboxProvider.js";
 import { resolveEnv } from "./EnvResolver.js";
 import { formatErrorMessage } from "./ErrorHandler.js";
 import { agentStreamEmitterLayer } from "./AgentStreamEmitter.js";
@@ -968,6 +969,7 @@ const orchestrateOptions = (
     resumeSession: setup.options.resumeSession,
     forkSession: setup.options.forkSession,
     signal: setup.options.signal,
+    nativeSandbox: isNativeSandboxProvider(setup.options.sandbox),
     skipPromptExpansion: setup.isInlinePrompt,
     timeouts: setup.options.timeouts,
     vcs: setup.vcs === "jj" ? "jj" : undefined,

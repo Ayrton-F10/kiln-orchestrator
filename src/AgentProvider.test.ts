@@ -1502,6 +1502,36 @@ describe("opencode factory", () => {
     expect(command).not.toContain("--agent");
   });
 
+  it("buildPrintCommand asks for a private server inside a native sandbox", () => {
+    const provider = opencode("opencode/big-pickle");
+    const { command } = provider.buildPrintCommand({
+      ...opts("do something"),
+      nativeSandbox: true,
+    });
+    expect(command).toContain("--standalone");
+  });
+
+  it("buildPrintCommand leaves the shared service on the host", () => {
+    const provider = opencode("opencode/big-pickle");
+    const { command } = provider.buildPrintCommand(opts("do something"));
+    expect(command).not.toContain("--standalone");
+  });
+
+  it("lets an explicit standalone choice win over the sandbox default", () => {
+    const forcedOff = opencode("opencode/big-pickle", { standalone: false });
+    expect(
+      forcedOff.buildPrintCommand({
+        ...opts("do something"),
+        nativeSandbox: true,
+      }).command,
+    ).not.toContain("--standalone");
+
+    const forcedOn = opencode("opencode/big-pickle", { standalone: true });
+    expect(forcedOn.buildPrintCommand(opts("do something")).command).toContain(
+      "--standalone",
+    );
+  });
+
   it("passes through arbitrary agent values to the CLI flag", () => {
     for (const agent of ["build", "plan", "general", "custom-agent"]) {
       const provider = opencode("opencode/big-pickle", { agent });

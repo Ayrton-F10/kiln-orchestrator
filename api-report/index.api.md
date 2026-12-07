@@ -11,6 +11,7 @@ export interface AgentCommandOptions {
     // (undocumented)
     readonly dangerouslySkipPermissions: boolean;
     readonly forkSession?: boolean;
+    readonly nativeSandbox?: boolean;
     // (undocumented)
     readonly prompt: string;
     readonly resumeSession?: string;

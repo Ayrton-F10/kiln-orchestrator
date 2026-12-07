@@ -363,6 +363,15 @@ export interface AgentCommandOptions {
    * writes a new session under a fresh id.
    */
   readonly forkSession?: boolean;
+  /**
+   * When true, the agent runs inside a native sandbox (`bwrap()`,
+   * `seatbelt()`), which shares the host's network namespace. An agent that
+   * would otherwise reach a background service on a fixed host port can't use
+   * it: the sandbox has a private home, so it lacks the service's credentials,
+   * while the host's own service still holds the port. Providers read this to
+   * pick a private server instead. Default: false.
+   */
+  readonly nativeSandbox?: boolean;
 }
 
 /** Return type of buildPrintCommand — command string plus optional stdin content.
@@ -1450,6 +1459,17 @@ const makeOpenCodeSessionStorage = (
   });
 };
 
+/**
+ * opencode's private-server flag. An explicit `standalone` wins; inside a
+ * native sandbox the default is private, because the host's background service
+ * holds the managed port and the sandbox cannot authenticate to it.
+ */
+const opencodeStandaloneFlag = (
+  standalone: boolean | undefined,
+  nativeSandbox: boolean | undefined,
+): string =>
+  standalone ?? nativeSandbox === true ? " --standalone" : "";
+
 export const opencode = (
   model: string,
   options?: OpenCodeOptions,
@@ -1464,6 +1484,7 @@ export const opencode = (
     dangerouslySkipPermissions,
     resumeSession,
     forkSession,
+    nativeSandbox,
   }: AgentCommandOptions): PrintCommand {
     const variantFlag = options?.variant
       ? ` --variant ${shellEscape(options.variant)}`
@@ -1471,7 +1492,6 @@ export const opencode = (
     const agentFlag = options?.agent
       ? ` --agent ${shellEscape(options.agent)}`
       : "";
-    const standaloneFlag = options?.standalone === true ? " --standalone" : "";
     const permissionsFlag = dangerouslySkipPermissions
       ? " --dangerously-skip-permissions"
       : "";
@@ -1482,7 +1502,7 @@ export const opencode = (
         ? ""
         : ` --session ${shellEscape(resumeSession)}${forkSession === true ? " --fork" : ""}`;
     return {
-      command: `opencode run --format json --model ${shellEscape(model)}${variantFlag}${agentFlag}${permissionsFlag}${standaloneFlag}${sessionFlags} ${shellEscape(prompt)}`,
+      command: `opencode run --format json --model ${shellEscape(model)}${variantFlag}${agentFlag}${permissionsFlag}${opencodeStandaloneFlag(options?.standalone, nativeSandbox)}${sessionFlags} ${shellEscape(prompt)}`,
     };
   },
 
