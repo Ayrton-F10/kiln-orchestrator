@@ -46,7 +46,14 @@ export interface ConfigurableSandbox {
   ) => Effect.Effect<void, CopyError>;
 }
 
-/** The home directory commands in a sandbox see as `HOME`. */
+/**
+ * The home directory commands in a sandbox see as `HOME`.
+ *
+ * A probe that fails and a probe that prints nothing both leave the home
+ * unknown: an unset `HOME` makes `echo $HOME` succeed with an empty line, and
+ * treating that as a home would put the config in the sandbox's working
+ * directory instead of its home.
+ */
 const sandboxHomeOf = (
   sandbox: ConfigurableSandbox,
   handle: { readonly sandboxHomedir?: string } | undefined,
@@ -54,7 +61,10 @@ const sandboxHomeOf = (
   const reported = handle?.sandboxHomedir ?? "";
   return reported === ""
     ? sandbox.exec("echo $HOME").pipe(
-        Effect.map((result) => result.stdout.trim()),
+        Effect.map((result) => {
+          const probed = result.stdout.trim();
+          return probed === "" ? DEFAULT_SANDBOX_HOME : probed;
+        }),
         Effect.orElseSucceed(() => DEFAULT_SANDBOX_HOME),
       )
     : Effect.succeed(reported);

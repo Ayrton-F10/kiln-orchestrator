@@ -18,6 +18,7 @@ import { Display, SilentDisplay } from "./Display.js";
 import type { DisplayEntry } from "./Display.js";
 import { makeLocalSandbox } from "./testSandbox.js";
 import { orchestrate } from "./Orchestrator.js";
+import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { substitutePromptArgs } from "./PromptArgumentSubstitution.js";
 import {
   claudeCode,
@@ -4517,5 +4518,53 @@ describe("Orchestrator context window (last model call)", () => {
     expect(
       entries.filter((e) => e._tag === "text").map((e) => e.message),
     ).toEqual(["Context window: 47k"]);
+  });
+});
+
+describe("opencode provider config with an unknown sandbox home", () => {
+  it("writes the config under the default home when the HOME probe is empty", async () => {
+    const configHome = await mkdtemp(join(tmpdir(), "opencode-empty-home-"));
+    const configDir = join(configHome, "opencode");
+    await mkdir(configDir, { recursive: true });
+    await writeFile(
+      join(configDir, "opencode.json"),
+      JSON.stringify({
+        provider: {
+          gateway: {
+            npm: "@ai-sdk/openai-compatible",
+            options: {
+              baseURL: "https://gateway.example/v1",
+              apiKey: "{env:GATEWAY_KEY}",
+            },
+            models: { "some-model": { name: "Some Model" } },
+          },
+        },
+      }),
+    );
+    const copies: string[] = [];
+    const sandbox = {
+      // A sandbox with no HOME prints an empty line and exits 0.
+      exec: () => Effect.succeed({ stdout: "" }),
+      copyIn: (_hostPath: string, sandboxPath: string) =>
+        Effect.sync(() => {
+          copies.push(sandboxPath);
+        }),
+    };
+
+    try {
+      await Effect.runPromise(
+        carryOpencodeProviderConfig({
+          sandbox,
+          handle: undefined,
+          hostConfigPath: join(configDir, "opencode.json"),
+        }),
+      );
+    } finally {
+      await rm(configHome, { recursive: true, force: true });
+    }
+
+    expect(copies).toStrictEqual([
+      "/home/agent/.config/opencode/opencode.json",
+    ]);
   });
 });
