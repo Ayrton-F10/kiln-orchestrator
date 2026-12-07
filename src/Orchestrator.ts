@@ -1,4 +1,12 @@
-import { Data, Deferred, Duration, Effect, Fiber, Option, Runtime } from "effect";
+import {
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Runtime,
+} from "effect";
 import { AgentStreamEmitter } from "./AgentStreamEmitter.js";
 import { carryOpencodeProviderConfig } from "./opencodeSandboxConfig.js";
 import { withNativeSandboxHint } from "./kiln/sandboxAgentError.js";
@@ -44,30 +52,28 @@ export type { ParsedStreamEvent, IterationUsage } from "./AgentProvider.js";
 const IDLE_WARNING_INTERVAL_MS = 60_000;
 
 /**
- * The message a failed agent invocation reports. The detail is the agent's
- * stderr, then the error it reported in its own stream, then its output, then
- * the tail of its stdout.
+ * The message a failed agent invocation reports: what was run, the exit code,
+ * and the error the agent actually reported — on stderr, or in an error event
+ * in its own stream.
+ *
+ * The agent's final message is deliberately not a source here. An agent's
+ * summary of the work it did is not a failure reason, and quoting it points the
+ * reader at the change under review instead of at the exit code (#92). When
+ * the agent reported no error, the message says so; its output stays in the
+ * run log.
  */
 const agentFailureMessage = (params: {
   readonly providerName: string;
   readonly exitCode: number;
   readonly stderr: string;
   readonly streamError: string | undefined;
-  readonly resultText: string;
-  readonly stdout: string;
 }): string => {
-  let detail = params.stderr;
-  if (!detail.trim()) {
-    detail = params.streamError ?? "";
-  }
-  if (!detail.trim()) {
-    detail = params.resultText;
-  }
-  if (!detail.trim()) {
-    const lines = params.stdout.split("\n").filter((l) => l.trim());
-    detail = lines.slice(-20).join("\n");
-  }
-  return `${params.providerName} exited with code ${params.exitCode}:\n${detail}`;
+  const detail =
+    params.stderr.trim() === "" ? (params.streamError ?? "") : params.stderr;
+  const head = `${params.providerName} exited with code ${params.exitCode} without signalling completion`;
+  return detail.trim() === ""
+    ? `${head}. It reported no error; see the run log for its output.`
+    : `${head}:\n${detail}`;
 };
 
 /**
@@ -84,8 +90,6 @@ const handleNonZeroExit = (params: {
   readonly exitCode: number;
   readonly stderr: string;
   readonly streamError: string | undefined;
-  readonly resultText: string;
-  readonly stdout: string;
   readonly completionDetected: boolean;
   readonly onExitAfterCompletion: (exitCode: number) => void;
   readonly nativeSandbox: boolean;
@@ -317,8 +321,6 @@ const invokeAgent = (
           exitCode: execResult.exitCode,
           stderr: execResult.stderr,
           streamError,
-          resultText,
-          stdout: execResult.stdout,
           completionDetected,
           onExitAfterCompletion,
           nativeSandbox,
@@ -441,7 +443,9 @@ export interface OrchestrateOptions {
   readonly observers?: readonly RunObserver[];
 }
 
-const notifyObserver = (invoke: () => void | Promise<void>): Effect.Effect<void> =>
+const notifyObserver = (
+  invoke: () => void | Promise<void>,
+): Effect.Effect<void> =>
   Effect.try({
     try: () => invoke(),
     catch: () => undefined,
@@ -552,10 +556,7 @@ const buildRunObservers = (options: OrchestrateOptions): RunObserver[] => {
       onRunDiff: (diff) => onRunDiff(diff),
     });
   }
-  observers.push(
-    ...(extensions?.observers ?? []),
-    ...(directObservers ?? []),
-  );
+  observers.push(...(extensions?.observers ?? []), ...(directObservers ?? []));
   return observers;
 };
 

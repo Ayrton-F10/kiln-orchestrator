@@ -1103,36 +1103,36 @@ describe("codex factory", () => {
 
   // --- error event parsing tests ---
 
-  it("parseStreamLine captures error event with nested error object as result", () => {
+  it("parseStreamLine captures error event with nested error object as an error", () => {
     const provider = codex("gpt-5.4-mini");
     const line = JSON.stringify({
       type: "error",
       error: { type: "server_error", message: "Internal server error" },
     });
     expect(provider.parseStreamLine(line)).toStrictEqual([
-      { type: "result", result: "Internal server error" },
+      { type: "error", message: "Internal server error" },
     ]);
   });
 
-  it("parseStreamLine captures error event with string error as result", () => {
+  it("parseStreamLine captures error event with string error as an error", () => {
     const provider = codex("gpt-5.4-mini");
     const line = JSON.stringify({
       type: "error",
       error: "Authentication failed: invalid API key",
     });
     expect(provider.parseStreamLine(line)).toStrictEqual([
-      { type: "result", result: "Authentication failed: invalid API key" },
+      { type: "error", message: "Authentication failed: invalid API key" },
     ]);
   });
 
-  it("parseStreamLine captures error event with top-level message as result", () => {
+  it("parseStreamLine captures error event with top-level message as an error", () => {
     const provider = codex("gpt-5.4-mini");
     const line = JSON.stringify({
       type: "error",
       message: "Rate limit exceeded",
     });
     expect(provider.parseStreamLine(line)).toStrictEqual([
-      { type: "result", result: "Rate limit exceeded" },
+      { type: "error", message: "Rate limit exceeded" },
     ]);
   });
 
@@ -3160,10 +3160,9 @@ describe("sessionStorage", () => {
           await writeFile(exportTo, exported);
           return { stdout: "", stderr: "", exitCode: 0 };
         }
-        const importFrom =
-          /^opencode session import '(?<path>[^']+)'$/u.exec(command)?.groups?.[
-            "path"
-          ];
+        const importFrom = /^opencode session import '(?<path>[^']+)'$/u.exec(
+          command,
+        )?.groups?.["path"];
         if (importFrom !== undefined) {
           imported.push(await readFile(importFrom, "utf8"));
           return { stdout: "", stderr: "", exitCode: 0 };

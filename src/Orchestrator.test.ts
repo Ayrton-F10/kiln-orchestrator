@@ -1627,7 +1627,7 @@ describe("Orchestrator error handling", () => {
     expect(exit._tag).toBe("Failure");
   });
 
-  it("falls back to tail of stdout when stderr is empty on non-zero exit (no-op parser)", async () => {
+  it("names only the exit code when stderr is empty and the agent reported no error", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "orch-stderr-fallback-"));
 
     await initRepo(hostDir);
@@ -1670,8 +1670,11 @@ describe("Orchestrator error handling", () => {
       const err = Cause.squash(exit.cause);
       expect(err).toBeInstanceOf(AgentError);
       if (err instanceof AgentError) {
-        expect(err.message).toContain("opencode exited with code 1:");
-        expect(err.message).toContain("API key is invalid");
+        expect(err.message).toMatch(
+          /opencode exited with code 1 without signalling completion.*It reported no error/su,
+        );
+        // The agent's own output is not a failure reason; it stays in the log.
+        expect(err.message).not.toContain("API key is invalid");
       }
     }
   });
@@ -1785,13 +1788,13 @@ describe("Orchestrator error handling", () => {
       expect(err).toBeInstanceOf(AgentError);
       if (err instanceof AgentError) {
         expect(err.message).toBe(
-          "claude-code exited with code 1:\nAPI Error: 400 invalid model",
+          "claude-code exited with code 1 without signalling completion:\nAPI Error: 400 invalid model",
         );
       }
     }
   });
 
-  it("falls back to resultText when stderr is empty on non-zero exit (structured parser)", async () => {
+  it("does not quote the agent's summary when stderr is empty (structured parser)", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "orch-resulttext-fallback-"));
 
     await initRepo(hostDir);
@@ -1837,8 +1840,12 @@ describe("Orchestrator error handling", () => {
       const err = Cause.squash(exit.cause);
       expect(err).toBeInstanceOf(AgentError);
       if (err instanceof AgentError) {
-        expect(err.message).toContain("claude-code exited with code 1:");
         expect(err.message).toContain(
+          "claude-code exited with code 1 without signalling completion",
+        );
+        // A structured result is the agent's final message, not a failure
+        // reason, so it is not quoted.
+        expect(err.message).not.toContain(
           "Rate limit exceeded, please retry later",
         );
       }
