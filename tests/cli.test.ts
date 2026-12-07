@@ -171,6 +171,7 @@ describe("sandcastle orchestrate --help", () => {
     "--max-iterations",
     "--review-agent",
     "--issue",
+    "--local",
   ])("documents %s", (argument) => {
     expect(help).toContain(argument);
   });

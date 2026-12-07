@@ -1347,6 +1347,11 @@ const orchestrateCommand = Command.make(
     noSupervisor: Options.boolean("no-supervisor").pipe(
       Options.withDescription("Do not supervise failed deliverables"),
     ),
+    local: Options.boolean("local").pipe(
+      Options.withDescription(
+        "Use the embedded dashboard instead of the local server (or KILN_LOCAL=1)",
+      ),
+    ),
   },
   ({
     taskFile,
@@ -1363,6 +1368,7 @@ const orchestrateCommand = Command.make(
     issue,
     supervisorModel,
     noSupervisor,
+    local,
   }) => {
     const flags: OrchestrateFlags = {
       ...(direct ? { direct } : {}),
@@ -1385,7 +1391,17 @@ const orchestrateCommand = Command.make(
         : {}),
       ...(noSupervisor ? { supervisor: false } : {}),
     };
-    return orchestrateRepo({ cwd: process.cwd(), taskFile, flags });
+    return Effect.gen(function* () {
+      // `--local` or `KILN_LOCAL=1` keeps the embedded dashboard.
+      const envLocal = yield* Config.option(Config.string("KILN_LOCAL"));
+      const localMode =
+        local || (Option.isSome(envLocal) && envLocal.value === "1");
+      return yield* orchestrateRepo({
+        cwd: process.cwd(),
+        taskFile,
+        flags: { ...flags, local: localMode },
+      });
+    });
   },
 );
 

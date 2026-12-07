@@ -35,6 +35,8 @@ export interface OrchestrateFlags {
   readonly supervisor?: boolean;
   /** Model for the supervisor; empty derives it from the worker model. */
   readonly supervisorModel?: string;
+  /** Use the embedded dashboard instead of the local Kiln server. */
+  readonly local?: boolean;
 }
 
 /** The subset of `.sandcastle/config.json` that orchestration consumes. */
@@ -72,6 +74,8 @@ export interface OrchestrateConfig {
   readonly supervisorModel: string;
   /** The package caches the project's sandboxes share with the host. */
   readonly packageCaches: PackageCacheSetting | undefined;
+  /** Use the embedded dashboard instead of the local Kiln server. */
+  readonly local: boolean;
 }
 
 /** One deliverable in the planner's dependency graph. */
@@ -228,6 +232,7 @@ export const resolveOrchestrateConfig = (params: {
     supervisorModel:
       first(flags.supervisorModel, file.supervisorModel) ?? "",
     packageCaches: file.packageCaches,
+    local: flags.local ?? false,
   };
 };
 
