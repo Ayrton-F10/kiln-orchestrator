@@ -6,19 +6,12 @@
 import { DateTime, Duration, Effect, Fiber } from "effect";
 import type { Server } from "node:http";
 import { startDashboardEffect } from "../../dashboard/server.js";
-import type {
-  DashboardStartExtras,
-  SandcastleDashboard,
-} from "../../dashboard/server.js";
+import type { SandcastleDashboard } from "../../dashboard/server.js";
 import { run } from "../../run.js";
 import type { LossReporter } from "./bootstrap-loss.js";
-import {
-  dashboardOptions,
-  mergeStateError,
-  storeOptions,
-} from "./bootstrap-support.js";
+import { dashboardExtras } from "./bootstrap-dashboard.js";
+import { dashboardOptions, storeOptions } from "./bootstrap-support.js";
 import type { StartError, StartServerOptions } from "./bootstrap-types.js";
-import { healthRoute } from "./health.js";
 import {
   clearDiscoveryIfOwned,
   describeCause,
@@ -51,31 +44,6 @@ export interface StartedOwned {
   readonly store: WorkspaceStore;
   readonly heartbeat: Fiber.RuntimeFiber<void>;
 }
-
-const dashboardExtras = (input: {
-  readonly server: Server;
-  readonly cwd: string;
-  readonly version: string;
-  readonly generation: number;
-  readonly store: WorkspaceStore;
-}): DashboardStartExtras => ({
-  server: input.server,
-  routes: [
-    healthRoute({ version: input.version, generation: input.generation }),
-  ],
-  onReady: (state) => {
-    // A quarantined store is surfaced through the dashboard state the UI
-    // reads, so a corrupt store is never silently replaced.
-    const storeError = input.store.state.stateError;
-    const workspace = state.getWorkspace(input.cwd);
-    if (storeError !== undefined && workspace !== undefined) {
-      workspace.registry.stateError = mergeStateError(
-        workspace.registry.stateError,
-        storeError,
-      );
-    }
-  },
-});
 
 /**
  * Close a started dashboard and its plugins, tolerating a double close. The
@@ -214,6 +182,7 @@ export const startOwned = (
           cwd: options.cwd,
           version: input.version,
           generation: input.generation,
+          token: input.token,
           store,
         }),
       },
