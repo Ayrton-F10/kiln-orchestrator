@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
+import { env } from "node:process";
 import { join } from "node:path";
 import { StoreError } from "./errors.js";
+import type { WorkspaceStoreOptions } from "./store-types.js";
 
 /** The append-only event log's file name. */
 export const EVENTS_FILE = "events.jsonl";
@@ -32,6 +34,20 @@ export const storeDirectory = (location: StoreLocation): string => {
   const root =
     location.dataHome ?? join(location.home ?? homedir(), ".local", "share");
   return join(root, "kiln", "server", "workspaces", location.workspaceId);
+};
+
+/** Resolve the store directory for one set of open options. */
+export const resolveStoreDirectory = (
+  options: WorkspaceStoreOptions,
+): string => {
+  const xdg = env["XDG_DATA_HOME"];
+  const dataHome =
+    options.dataHome ?? (xdg === undefined || xdg === "" ? undefined : xdg);
+  return storeDirectory({
+    workspaceId: options.workspaceId,
+    ...(dataHome === undefined ? {} : { dataHome }),
+    ...(options.home === undefined ? {} : { home: options.home }),
+  });
 };
 
 /** The event log's path inside a store directory. */

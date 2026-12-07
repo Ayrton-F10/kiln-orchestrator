@@ -124,6 +124,16 @@ export const EFFECT_EXEMPTIONS: readonly Exemption[] = [
     rules: ["processEnv"],
     why: "dashboard route reads OUTPUT_DIR from the environment",
   },
+  {
+    files: ["src/testGlobalSetup.ts"],
+    rules: ["processEnv"],
+    why: "vitest's global setup moves TMPDIR and XDG_DATA_HOME into a private run directory",
+  },
+  {
+    files: ["src/kiln/server/store*.ts", "src/startDashboard.ts"],
+    rules: ["asyncFunction"],
+    why: "the SQLite store wraps node:sqlite's synchronous API in a promise-based open/close, and the embedded dashboard entry point is promise-based",
+  },
 ];
 
 /**

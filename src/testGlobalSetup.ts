@@ -19,8 +19,13 @@ export const SANDCASTLE_TMP_ENTRY = /^sandcastle-(?:bundle|git|copyin)-/u;
 
 export default function setup(): () => void {
   const originalTmpdir = process.env.TMPDIR;
+  const originalDataHome = process.env.XDG_DATA_HOME;
   const runTmpdir = mkdtempSync(join(tmpdir(), "sandcastle-vitest-"));
   process.env.TMPDIR = runTmpdir;
+  // The embedded dashboard opens a SQLite store under the XDG data home. Keep
+  // it inside the private run directory so a test run never writes into the
+  // developer's real data home.
+  process.env.XDG_DATA_HOME = join(runTmpdir, "xdg-data");
 
   return () => {
     const leaked = readdirSync(runTmpdir).filter((name) =>
@@ -30,6 +35,11 @@ export default function setup(): () => void {
       delete process.env.TMPDIR;
     } else {
       process.env.TMPDIR = originalTmpdir;
+    }
+    if (originalDataHome === undefined) {
+      delete process.env.XDG_DATA_HOME;
+    } else {
+      process.env.XDG_DATA_HOME = originalDataHome;
     }
     rmSync(runTmpdir, { recursive: true, force: true });
     if (leaked.length > 0) {

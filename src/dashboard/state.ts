@@ -6,6 +6,7 @@ import { registerShutdown } from "../shutdownRegistry.js";
 import type { DashboardRuntime } from "./runtime.js";
 import { now } from "./run-factory.js";
 import { nextHistory, summarizePlan, summarizeRun } from "./state-helpers.js";
+import type { DashboardStatePersistence } from "./state-persistence.js";
 import type {
   DashboardStartOptions,
   OrchestrationHistoryEdit,
@@ -25,6 +26,7 @@ interface DashboardStateInput {
   readonly defaultWorkspace: DashboardWorkspace;
   readonly open: (cwd: string) => Effect.Effect<DashboardWorkspace>;
   readonly runtime: DashboardRuntime;
+  readonly persistence: DashboardStatePersistence;
 }
 
 interface DashboardPluginInput {
@@ -34,6 +36,7 @@ interface DashboardPluginInput {
   ) => ReturnType<DashboardWorkspace["trackRun"]>;
   readonly owner: WorkspaceTarget["owner"];
   readonly runtime: DashboardRuntime;
+  readonly persistence: DashboardStatePersistence;
 }
 
 export class DashboardState extends Service {
@@ -44,12 +47,14 @@ export class DashboardState extends Service {
   readonly defaultWorkspace: DashboardWorkspace;
   private readonly open: (cwd: string) => Effect.Effect<DashboardWorkspace>;
   private readonly runtime: DashboardRuntime;
+  private readonly persistence: DashboardStatePersistence;
 
   private constructor(input: DashboardStateInput) {
     super(input.ctx, "kilnDashboard");
     this.defaultWorkspace = input.defaultWorkspace;
     this.open = input.open;
     this.runtime = input.runtime;
+    this.persistence = input.persistence;
     this.workspaces.set(input.defaultWorkspace.cwd, input.defaultWorkspace);
     this.knownWorkspaces.set(
       input.defaultWorkspace.cwd,
@@ -71,6 +76,7 @@ export class DashboardState extends Service {
       makeWorkspace(input.options, input.runTask, {
         cwd,
         owner: input.owner,
+        persistence: input.persistence,
       });
     return (ctx: Context): Promise<void> =>
       input.runtime
@@ -81,6 +87,7 @@ export class DashboardState extends Service {
             defaultWorkspace,
             open,
             runtime: input.runtime,
+            persistence: input.persistence,
           });
           void state;
           return undefined;
@@ -257,6 +264,7 @@ export class DashboardState extends Service {
           ),
         );
       })
+      .then(() => this.persistence.close?.())
       .then(() => undefined);
     return this.closing;
   }

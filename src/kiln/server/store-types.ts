@@ -2,6 +2,7 @@ import type { JjChangeInfo } from "../../JjWorkspaceManager.js";
 import type { DashboardLaunch } from "../../dashboard/registry-types.js";
 import { emptyPersistedState } from "../../dashboard/state-format.js";
 import type { PersistedState } from "../../dashboard/state-format.js";
+import type { PersistedDashboardState } from "../../dashboard/state-persistence.js";
 import type {
   DashboardEvent,
   OrchestrationHistory,
@@ -47,7 +48,12 @@ export type StoreStateEvent =
       readonly id: string;
       readonly launch: DashboardLaunch;
     }
-  | { readonly kind: "graph"; readonly graph: readonly JjChangeInfo[] };
+  | { readonly kind: "graph"; readonly graph: readonly JjChangeInfo[] }
+  | {
+      readonly kind: "active_orchestration";
+      readonly id: string;
+      readonly owner: unknown;
+    };
 
 /**
  * One line of the event log: a `DashboardEvent` exactly as the dashboard
@@ -83,16 +89,28 @@ export interface WorkspaceStore {
   readonly directory: string;
   /** The recovered state, updated by every append. */
   readonly state: StoreState;
-  /** The current manifest. */
+  /** The current manifest, derived from the database. */
   readonly manifest: StoreManifest;
-  /** Append one event, fsync it, and snapshot when the threshold is reached. */
+  /** Append one event, durably, and fold it into the stored state. */
   readonly append: (event: StoreEvent) => Promise<void>;
-  /** Write a snapshot now. */
+  /** Fold and persist a batch in one write; used by the legacy import. */
+  readonly appendMany: (events: readonly StoreEvent[]) => Promise<void>;
+  /** Checkpoint the WAL. Kept for callers that used to force a snapshot. */
   readonly snapshot: () => Promise<void>;
-  /** Record an import-once marker in the manifest. */
+  /** Record an import-once marker in the store. */
   readonly markImported: (marker: string) => Promise<void>;
   /** Whether an import-once marker is set. */
   readonly hasImported: (marker: string) => boolean;
+  /** Read the dashboard state the live registry loads. */
+  readonly loadDashboardState: () => PersistedDashboardState;
+  /** Replace the dashboard state the live registry saves. */
+  readonly saveDashboardState: (state: PersistedState) => void;
+  /** The revision a writer compares to detect another writer's state. */
+  readonly revision: () => string | undefined;
+  /** Write a consistent copy with `VACUUM INTO`; the destination must be new. */
+  readonly backup: (destination: string) => Promise<void>;
+  /** Close the database handle. Safe to call more than once. */
+  readonly close: () => Promise<void>;
 }
 
 /** A JSON object, the shape every record in the store is narrowed to. */

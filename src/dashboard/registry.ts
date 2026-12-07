@@ -16,6 +16,7 @@ import { makePublisher } from "./registry-publisher.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import { loadForRecovery } from "./state-recovery.js";
 import { saveState } from "./registry-state.js";
+import type { DashboardStatePersistence } from "./registry-state.js";
 import type {
   DashboardEvent,
   DashboardRun,
@@ -84,9 +85,10 @@ const seedDisplayIds = (
 export const createRegistry = (
   cwd: string,
   owner: DashboardOwner,
+  persistence: DashboardStatePersistence,
 ): Effect.Effect<DashboardRegistry> =>
   Effect.gen(function* () {
-    const { state, stopped } = yield* loadForRecovery(cwd);
+    const { state, stopped } = yield* loadForRecovery(cwd, persistence);
     const {
       runs: loadedRuns,
       plans: loadedPlans,
@@ -118,7 +120,8 @@ export const createRegistry = (
       displayIds,
       owner,
       save: () =>
-        registryRef.current !== undefined && saveState(registryRef.current),
+        registryRef.current !== undefined &&
+        saveState(registryRef.current, persistence),
       aborted: () => shutdown.signal.aborted,
     });
     const recover = recoverOrchestration({

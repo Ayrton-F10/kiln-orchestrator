@@ -8,10 +8,13 @@ import type { Server } from "node:http";
 import { startDashboardEffect } from "../../dashboard/server.js";
 import type { SandcastleDashboard } from "../../dashboard/server.js";
 import { run } from "../../run.js";
-import type { LossReporter } from "./bootstrap-loss.js";
 import { dashboardExtras } from "./bootstrap-dashboard.js";
-import { dashboardOptions, storeOptions } from "./bootstrap-support.js";
-import type { StartError, StartServerOptions } from "./bootstrap-types.js";
+import {
+  dashboardOptions,
+  storeOptions,
+  workspaceIdFor,
+} from "./bootstrap-support.js";
+import type { LossReporter, StartError, StartServerOptions } from "./bootstrap-types.js";
 import {
   clearDiscoveryIfOwned,
   describeCause,
@@ -24,6 +27,7 @@ import {
 import type { WorkspaceStore } from "./lifecycle.js";
 import { serverRuntime } from "./runtime.js";
 import type { FileSystem } from "./runtime.js";
+import { createStorePersistence } from "./store-persistence.js";
 
 interface OwnedStart {
   readonly options: StartServerOptions;
@@ -164,14 +168,23 @@ const stopServer = (input: {
     yield* clearDiscoveryIfOwned(input.token);
   });
 
-export const startOwned = (
-  input: OwnedStart,
-): Effect.Effect<StartedOwned, StartError, FileSystem.FileSystem> =>
+/** Open the owned workspace store, its persistence and the dashboard. */
+const prepareOwned = (input: OwnedStart) =>
   Effect.gen(function* () {
-    const { options, server, port, directory, dataHome, workspaceId } = input;
+    const { options, server, port, dataHome, workspaceId } = input;
     const store = yield* openWorkspaceStore(
       storeOptions(options, workspaceId, dataHome),
     );
+    const persistence = createStorePersistence({
+      initial: { cwd: options.cwd, store },
+      open: (cwd) =>
+        serverRuntime.runPromise(
+          openWorkspaceStore({
+            ...storeOptions(options, workspaceIdFor(cwd), dataHome),
+            cwd,
+          }),
+        ),
+    });
     const dashboard = yield* startDashboardEffect(
       dashboardOptions(options, port),
       run,
@@ -184,9 +197,19 @@ export const startOwned = (
           generation: input.generation,
           token: input.token,
           store,
+          persistence,
         }),
       },
     );
+    return { dashboard, store };
+  });
+
+export const startOwned = (
+  input: OwnedStart,
+): Effect.Effect<StartedOwned, StartError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const { directory } = input;
+    const { dashboard, store } = yield* prepareOwned(input);
     // The dashboard now owns the HTTP server and its plugins. If registering
     // discovery or forking the heartbeat fails, stop it here, before the
     // caller releases the lock, so no orphaned dashboard believes it still
@@ -204,7 +227,7 @@ export const startOwned = (
         pollHeartbeat({
           directory,
           token: input.token,
-          intervalMs: options.heartbeatMs ?? 20_000,
+          intervalMs: input.options.heartbeatMs ?? 20_000,
           dashboard,
           lost: input.lost,
         }),

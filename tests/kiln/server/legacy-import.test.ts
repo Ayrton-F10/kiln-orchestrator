@@ -22,13 +22,6 @@ import type {
 const roots: string[] = [];
 
 /** Swap a store's `append` at runtime, to simulate a mid-import write failure. */
-const setAppend = (
-  store: WorkspaceStore,
-  append: (event: StoreEvent) => Promise<void>,
-): void => {
-  Reflect.set(store, "append", append);
-};
-
 afterEach(async () => {
   await Promise.all(
     roots
@@ -271,7 +264,7 @@ test("does not duplicate the event log or work graph already in the store", asyn
   expect(reopened.manifest.generation).toBe(6);
 });
 
-test("does not migrate live orchestration owners", async () => {
+test("migrates orchestration owners so recovery can decide whether they are gone", async () => {
   const { cwd, dataHome } = await makeWorkspace();
   await writeLegacy(
     cwd,
@@ -293,10 +286,19 @@ test("does not migrate live orchestration owners", async () => {
   const result = await importLegacyDashboardState(store, cwd);
 
   expect(result.status).toBe("imported");
-  // The owners are live process handles that cannot survive the restart, and
-  // the store has no event for them. An empty map is the correct state, so
-  // recovery treats those orchestrations as stopped.
-  expect(store.state.activeOrchestrations).toStrictEqual([]);
+  // The owner is the evidence recovery needs: it probes the process, marks a
+  // gone owner's orchestration aborted, and leaves a live one alone. Dropping
+  // it would leave an unfinished orchestration looking like it was running.
+  expect(store.state.activeOrchestrations).toStrictEqual([
+    [
+      "orch",
+      {
+        pid: 1234,
+        port: 4567,
+        sessionId: "00000000-0000-4000-8000-000000000000",
+      },
+    ],
+  ]);
   // The rest of the legacy state is not lost with them.
   expect(store.state.runs.map((run) => run["runId"])).toStrictEqual(["run-a"]);
   expect(store.state.orchestrationHistory).toHaveLength(1);
@@ -438,29 +440,27 @@ test("retries a malformed legacy file once it is repaired", async () => {
   ]);
 });
 
-test("a retry after a partial append does not duplicate what landed", async () => {
+test("a retry after a failed batch writes nothing twice", async () => {
   const { cwd, dataHome } = await makeWorkspace();
   await writeLegacy(cwd, legacyState());
 
   const store = await open(dataHome);
-  const originalAppend = store.append;
-  // The first append lands; the second rejects, simulating a full disk.
-  const append = vi
-    .fn<WorkspaceStore["append"]>(originalAppend)
-    .mockImplementationOnce(originalAppend)
+  const originalAppendMany = store.appendMany;
+  // The batch is one transaction: this failure lands nothing at all.
+  const batch = vi
+    .fn<WorkspaceStore["appendMany"]>(originalAppendMany)
     .mockRejectedValueOnce(new Error("the disk is full"));
-  setAppend(store, append);
+  Reflect.set(store, "appendMany", batch);
 
-  // The first event lands, the second append fails, and no marker is written.
   await expect(importLegacyDashboardState(store, cwd)).rejects.toThrow(
     "the disk is full",
   );
   expect(store.hasImported(LEGACY_IMPORT_MARKER)).toBe(false);
-  expect(store.state.runs.map((run) => run["runId"])).toStrictEqual(["run-a"]);
+  expect(store.state.runs).toStrictEqual([]);
   expect(store.state.plans).toStrictEqual([]);
 
-  // Retrying appends only the events the store is missing, so nothing repeats.
-  setAppend(store, originalAppend);
+  // The retry imports the whole file once, without replaying anything.
+  Reflect.set(store, "appendMany", originalAppendMany);
   const retry = await importLegacyDashboardState(store, cwd);
 
   expect(retry.status).toBe("imported");
@@ -471,8 +471,7 @@ test("a retry after a partial append does not duplicate what landed", async () =
   ]);
   expect(store.state.orchestrationHistory).toHaveLength(1);
   expect(store.state.launches).toHaveLength(1);
-  // The four legacy events were appended once each: one before the failure,
-  // three on the retry. Without the skip the retry would replay all four.
+  // The four legacy events advanced the generation once each, in one write.
   expect(store.manifest.generation).toBe(4);
 
   const reopened = await open(dataHome, "other");

@@ -542,21 +542,23 @@ describe("kiln server bootstrap", () => {
         startedAt: "2026-12-01T00:00:00.000Z",
       },
     });
-    await seeded.snapshot();
-    const snapshotPath = join(seeded.directory, "state.json");
-    const raw = z
-      .record(z.string(), z.unknown())
-      .parse(JSON.parse(await readFile(snapshotPath, "utf8")));
-    const tampered = JSON.stringify({ ...raw, runs: [] });
-    await writeFile(snapshotPath, tampered, "utf8");
+    await seeded.close();
+    const databasePath = join(seeded.directory, "store.db");
+    await Promise.all(
+      [`${databasePath}-wal`, `${databasePath}-shm`].map(async (sidecar) => {
+        await rm(sidecar, { force: true });
+      }),
+    );
+    const tampered = "this is not a sqlite database";
+    await writeFile(databasePath, tampered, "utf8");
 
     const server = await start(world);
 
     await expect(readStateError(server)).resolves.toContain("preserved");
     const names = await readdir(seeded.directory);
-    const corrupt = names.find((name) => name.startsWith("state.corrupt-"));
+    const corrupt = names.find((name) => name.startsWith("store.corrupt-"));
     expect(corrupt).toBeDefined();
-    // The corrupt snapshot is preserved byte-for-byte, not replaced.
+    // The corrupt database is preserved byte-for-byte, not replaced.
     await expect(
       readFile(join(seeded.directory, String(corrupt)), "utf8"),
     ).resolves.toBe(tampered);
