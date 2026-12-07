@@ -457,27 +457,39 @@ describe.skipIf(process.platform === "win32")(
   },
 );
 
-const dashboardCli = async (repo: string): Promise<CliResult> =>
+/**
+ * A repo whose server writes its store and discovery file under the repo, so
+ * the test never touches the developer's real data or config home.
+ */
+const serverEnv = (repo: string): NodeJS.ProcessEnv => ({
+  ...process.env,
+  XDG_CONFIG_HOME: path.join(repo, ".xdg-config"),
+  XDG_DATA_HOME: path.join(repo, ".xdg-data"),
+});
+
+const serverCli = async (
+  command: "dashboard" | "serve",
+  repo: string,
+  stopText: string,
+): Promise<CliResult> =>
   new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ["--import", TSX, MAIN, "dashboard", "--port", "0"],
+      ["--import", TSX, MAIN, command, "--port", "0"],
       {
         cwd: repo,
+        env: serverEnv(repo),
       },
     );
     let output = "";
     const timeout = setTimeout(() => {
       child.kill("SIGTERM");
-      reject(new Error(`Dashboard did not start or close: ${output}`));
+      reject(new Error(`Server did not start or close: ${output}`));
     }, 15_000);
     let interrupted = false;
     const collect = (chunk: string): void => {
       output += chunk;
-      if (
-        !interrupted &&
-        output.includes("Press Ctrl+C to close the dashboard.")
-      ) {
+      if (!interrupted && output.includes(stopText)) {
         interrupted = true;
         child.kill("SIGINT");
       }
@@ -493,9 +505,26 @@ const dashboardCli = async (repo: string): Promise<CliResult> =>
 
 describe.skipIf(process.platform === "win32")("sandcastle dashboard", () => {
   it("starts, prints a URL, and exits 0 on SIGINT", async () => {
-    const result = await dashboardCli(hostRepo());
+    const result = await serverCli(
+      "dashboard",
+      hostRepo(),
+      "Press Ctrl+C to close the dashboard.",
+    );
     expect(result.exitCode).toBe(0);
     expect(result.output).toContain("Dashboard:");
+    expect(result.output).toMatch(/http:\/\/127\.0\.0\.1:\d+\//u);
+  }, 30_000);
+});
+
+describe.skipIf(process.platform === "win32")("sandcastle serve", () => {
+  it("starts a server, prints its URL, and exits 0 on SIGINT", async () => {
+    const result = await serverCli(
+      "serve",
+      hostRepo(),
+      "Press Ctrl+C to stop the server.",
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("Kiln server:");
     expect(result.output).toMatch(/http:\/\/127\.0\.0\.1:\d+\//u);
   }, 30_000);
 });
