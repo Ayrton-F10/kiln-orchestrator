@@ -666,6 +666,7 @@ export interface OrchestrateConfig {
     readonly agents: number;
     // (undocumented)
     readonly issueTracker: string | undefined;
+    readonly local: boolean;
     // (undocumented)
     readonly maxIterations: number;
     // (undocumented)
@@ -717,6 +718,7 @@ export interface OrchestrateFlags {
     // (undocumented)
     readonly direct?: boolean;
     readonly issue?: string;
+    readonly local?: boolean;
     // (undocumented)
     readonly maxIterations?: number;
     // (undocumented)
