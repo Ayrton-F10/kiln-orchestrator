@@ -7,6 +7,7 @@ import {
   dashboardSessionPath,
 } from "./orchestration-recovery.js";
 import { handleRequest } from "./routes.js";
+import type { Route } from "./route-types.js";
 import type { DashboardRuntime } from "./runtime.js";
 import type { DashboardState } from "./state.js";
 import type { DashboardStartOptions, SandcastleDashboard } from "./types.js";
@@ -22,6 +23,8 @@ export interface RequestLifecycle {
   readonly server: Server;
   readonly runtime: DashboardRuntime;
   readonly dashboard: { current?: SandcastleDashboard };
+  /** Routes matched before the built-in table; undefined means none. */
+  readonly extraRoutes?: readonly Route[];
   ready: boolean;
   closing?: Promise<void>;
 }
@@ -48,12 +51,15 @@ export const createRequestListener = (
       return;
     }
     runFork(
-      handleRequest({
-        request,
-        response,
-        state: ctx.kilnDashboard,
-        orchestration: ctx.kilnOrchestration,
-      }),
+      handleRequest(
+        {
+          request,
+          response,
+          state: ctx.kilnDashboard,
+          orchestration: ctx.kilnOrchestration,
+        },
+        lifecycle.extraRoutes ?? [],
+      ),
     );
   };
 };

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Context } from "@deepseek-ai/cordis";
 import { createServer } from "node:http";
+import type { Server } from "node:http";
 import { Effect } from "effect";
 import { DashboardOrchestration } from "./orchestration.js";
 import type { DashboardRuntime } from "./runtime.js";
@@ -129,17 +130,41 @@ const startPlugins = (
     return createDashboard(lifecycle, state, orchestration);
   });
 
+/**
+ * Fork-local extras threaded into the dashboard server: a pre-bound HTTP
+ * server (so the caller can take the process lock before serving), routes
+ * matched ahead of the built-in table, and a hook that runs once the state and
+ * orchestration plugins are live.
+ */
+export interface DashboardStartExtras {
+  /** A server the caller already bound; the dashboard attaches to it. */
+  readonly server?: Server;
+  /** Routes matched before the built-in table. */
+  readonly routes?: RequestLifecycle["extraRoutes"];
+  /** Runs after the plugins start, with the live dashboard state. */
+  readonly onReady?: (state: DashboardState) => void;
+}
+
+/** The runtime and fork-local extras a dashboard start runs with. */
+export interface DashboardStartContext {
+  /** The Effect runtime the dashboard composes on. */
+  readonly runtime: DashboardRuntime;
+  /** Fork-local extras; defaults to none. */
+  readonly extras?: DashboardStartExtras;
+}
+
 export const startDashboardEffect = (
   options: DashboardStartOptions,
   runTask: (
     options: Parameters<DashboardState["trackRun"]>[0],
   ) => ReturnType<DashboardState["trackRun"]>,
-  runtime: DashboardRuntime,
+  context: DashboardStartContext,
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
+    const { runtime, extras = {} } = context;
     const sessionId = randomUUID();
     const ctx = new Context();
-    const server = createServer();
+    const server = extras.server ?? createServer();
     const lifecycle = {
       ctx,
       options,
@@ -148,8 +173,27 @@ export const startDashboardEffect = (
       runtime,
       dashboard: {},
       ready: false,
+      extraRoutes: extras.routes ?? [],
     };
     server.on("request", createRequestListener(lifecycle, runtime.runFork));
-    yield* listen(server, options.port ?? 0);
-    return yield* startPlugins(lifecycle, runTask);
+    if (extras.server === undefined) {
+      yield* listen(server, options.port ?? 0);
+    }
+    const dashboard = yield* startPlugins(lifecycle, runTask);
+    // Run the caller's hook as a typed effect, not a bare call: a hook that
+    // throws must not surface as a defect after the dashboard has started, or
+    // the caller sees a failure while the server and plugins leak. Close the
+    // dashboard the hook was handed so the caller can retry from a clean slate.
+    yield* Effect.try({
+      try: () => extras.onReady?.(ctx.kilnDashboard),
+      catch: asServerError,
+    }).pipe(
+      Effect.onError(() =>
+        Effect.tryPromise({
+          try: () => dashboard.close(),
+          catch: asServerError,
+        }).pipe(Effect.ignore),
+      ),
+    );
+    return dashboard;
   });

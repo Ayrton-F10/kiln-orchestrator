@@ -193,6 +193,38 @@ export const readServerDiscovery = (
 ): Promise<ServerDiscovery> =>
   runtime.runPromise(readEffect(injectProbe(probe)));
 
+const readEntryEffect = (): Effect.Effect<
+  ServerEntry | undefined,
+  never,
+  FileSystem.FileSystem
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = serverDiscoveryPath();
+    const present = yield* fs
+      .exists(path)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!present) {
+      return undefined;
+    }
+    const text = yield* fs
+      .readFileString(path)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (text === undefined) {
+      return undefined;
+    }
+    const decoded = yield* decodeEntry(text).pipe(Effect.option);
+    return Option.isNone(decoded) ? undefined : decoded.value;
+  });
+
+/**
+ * Read the discovery entry as written, whether or not its advertised server is
+ * still live. Callers use it to carry the generation forward when a stale entry
+ * is taken over. Returns `undefined` when the file is missing or unreadable.
+ */
+export const readServerEntry = (): Promise<ServerEntry | undefined> =>
+  runtime.runPromise(readEntryEffect());
+
 const writeEffect = (
   entry: ServerEntry,
 ): Effect.Effect<void, ServerDiscoveryError, FileSystem.FileSystem> =>

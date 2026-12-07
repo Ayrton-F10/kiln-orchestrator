@@ -28,3 +28,10 @@ export const describeCause = (cause: unknown): string =>
 export class ServerLockError extends Data.TaggedError("ServerLockError")<{
   readonly message: string;
 }> {}
+
+/** Starting or stopping the local Kiln server failed. */
+export class ServerBootstrapError extends Data.TaggedError(
+  "ServerBootstrapError",
+)<{
+  readonly message: string;
+}> {}

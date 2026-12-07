@@ -12,6 +12,7 @@ export default defineConfig({
     main: "src/main.ts",
     "dsh-dashboard": "src/dsh-dashboard.ts",
     "kiln/server/store": "src/kiln/server/store.ts",
+    "kiln/server/bootstrap": "src/kiln/server/bootstrap.ts",
     "sandboxes/docker": "src/sandboxes/docker.ts",
     "sandboxes/podman": "src/sandboxes/podman.ts",
     "sandboxes/vercel": "src/sandboxes/vercel.ts",

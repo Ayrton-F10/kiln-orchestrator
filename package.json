@@ -18,6 +18,10 @@
       "types": "./dist/kiln/server/store.d.ts",
       "import": "./dist/kiln/server/store.js"
     },
+    "./kiln/server/bootstrap": {
+      "types": "./dist/kiln/server/bootstrap.d.ts",
+      "import": "./dist/kiln/server/bootstrap.js"
+    },
     "./sandboxes/docker": {
       "import": "./dist/sandboxes/docker.js",
       "types": "./dist/sandboxes/docker.d.ts"

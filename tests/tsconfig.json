@@ -12,6 +12,9 @@
       "@ai-hero/sandcastle": ["../src/index.ts"],
       "@ai-hero/sandcastle/dsh-dashboard": ["../src/dsh-dashboard.ts"],
       "@ai-hero/sandcastle/kiln/server/store": ["../src/kiln/server/store.ts"],
+      "@ai-hero/sandcastle/kiln/server/bootstrap": [
+        "../src/kiln/server/bootstrap.ts"
+      ],
       "@ai-hero/sandcastle/sandboxes/*": ["../src/sandboxes/*.ts"]
     }
   },
