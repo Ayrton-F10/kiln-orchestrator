@@ -17,10 +17,14 @@ import type {
  * The store events the legacy state contributes, in import order.
  *
  * Every durable `PersistedState` field migrates: runs, plans, orchestration
- * history (tags), launches, the dashboard event log (`history`) and the work
- * graph (`graph`). `activeOrchestrations` is the one field left out, because it
- * is not durable: it maps an orchestration id to the live process that owns it,
- * and the store has no event for it. An empty map is correct after a restart.
+ * history (tags), launches, the dashboard event log (`history`), the work graph
+ * (`graph`) and `activeOrchestrations`.
+ *
+ * `activeOrchestrations` maps an orchestration id to the process that last
+ * owned it. It is not itself durable, but it is the evidence recovery needs: on
+ * the next start, the owner is probed, and an orchestration whose owner is gone
+ * is marked aborted. Dropping it here would leave an orchestration with no
+ * outcome looking as if it were still running.
  */
 export const legacyEvents = (state: PersistedState): readonly StoreEvent[] => {
   const events: StoreEvent[] = [];
@@ -35,6 +39,9 @@ export const legacyEvents = (state: PersistedState): readonly StoreEvent[] => {
   }
   for (const [id, launch] of state.launches) {
     events.push({ kind: "launch", id, launch });
+  }
+  for (const [id, owner] of state.activeOrchestrations) {
+    events.push({ kind: "active_orchestration", id, owner });
   }
   // The graph is one value the store replaces, so import it only when present.
   if (state.graph.length > 0) {
@@ -96,6 +103,11 @@ const stateEventInStore = (
     }
     case "graph": {
       return sameGraph(store.state.graph, event.graph);
+    }
+    case "active_orchestration": {
+      return store.state.activeOrchestrations.some(
+        ([id]) => id === event.id,
+      );
     }
   }
 };

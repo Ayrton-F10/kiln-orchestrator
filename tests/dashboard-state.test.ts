@@ -1,21 +1,22 @@
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { startDashboard } from "@ai-hero/sandcastle";
 import type {
   DashboardRun,
   SandcastleDashboard,
 } from "@ai-hero/sandcastle";
+import { createWorkspaceStore } from "@ai-hero/sandcastle/kiln/server/store";
 
 const dashboards: SandcastleDashboard[] = [];
 const dirs: string[] = [];
@@ -25,6 +26,7 @@ afterEach(async () => {
     .splice(0)
     .map(async (dashboard) => dashboard.close());
   await Promise.allSettled(closing);
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -33,22 +35,43 @@ afterEach(async () => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const gitRepo = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "kiln-state-"));
-  execFileSync("git", ["init", "-b", "main"], { cwd: dir, stdio: "ignore" });
+interface World {
+  readonly root: string;
+  readonly dataHome: string;
+}
+
+/** A fresh git workspace, with its own XDG data home for the store. */
+const world = (): World => {
+  const base = mkdtempSync(join(tmpdir(), "kiln-state-"));
+  dirs.push(base);
+  const root = join(base, "repo");
+  mkdirSync(join(root, ".sandcastle"), { recursive: true });
+  execFileSync("git", ["init", "-b", "main"], { cwd: root, stdio: "ignore" });
   execFileSync("git", ["commit", "--allow-empty", "-m", "init"], {
-    cwd: dir,
+    cwd: root,
     stdio: "ignore",
   });
-  mkdirSync(join(dir, ".sandcastle"), { recursive: true });
-  dirs.push(dir);
-  return dir;
+  const dataHome = join(base, "data");
+  vi.stubEnv("XDG_DATA_HOME", dataHome);
+  return { root, dataHome };
 };
 
-const stateFile = (root: string): string =>
+/** The workspace id the embedded dashboard derives from the cwd. */
+const workspaceId = (root: string): string =>
+  Buffer.from(root, "utf8").toString("base64url");
+
+const storeDirectory = (input: World): string =>
+  join(
+    input.dataHome,
+    "kiln",
+    "server",
+    "workspaces",
+    workspaceId(input.root),
+  );
+const storeFile = (input: World): string =>
+  join(storeDirectory(input), "store.db");
+const legacyFile = (root: string): string =>
   join(root, ".sandcastle", "dashboard-state.json");
-const lockFile = (root: string): string =>
-  join(root, ".sandcastle", "dashboard-state.lock");
 
 const start = async (root: string): Promise<SandcastleDashboard> => {
   const dashboard = await startDashboard({ cwd: root, vcs: "git" });
@@ -85,8 +108,11 @@ const save = (dashboard: SandcastleDashboard): void => {
   });
 };
 
-const readState = (root: string): Record<string, unknown> => {
-  const raw: unknown = JSON.parse(readFileSync(stateFile(root), "utf8"));
+const readState = async (
+  dashboard: SandcastleDashboard,
+): Promise<Record<string, unknown>> => {
+  const response = await fetch(new URL("/api/state", dashboard.url));
+  const raw: unknown = await response.json();
   if (!isRecord(raw)) {
     throw new Error("state is not an object");
   }
@@ -137,47 +163,47 @@ const stateError = (payload: unknown): string => {
   return typeof value === "string" ? value : "";
 };
 
-const corruptFile = (root: string): string | undefined =>
-  readdirSync(join(root, ".sandcastle")).find((name) =>
-    name.startsWith("dashboard-state.corrupt-"),
+const corruptStoreFile = (input: World): string | undefined =>
+  readdirSync(storeDirectory(input)).find((name) =>
+    name.startsWith("store.corrupt-"),
   );
 
-test("writes a version, generation, writer and the run", async () => {
-  const root = gitRepo();
-  const dashboard = await start(root);
+test("persists a run in SQLite without writing the legacy state file", async () => {
+  const input = world();
+  const dashboard = await start(input.root);
   dashboard.runs.set(
     "run-a",
     run("run-a", "completed", new Date("2026-12-01T01:00:00.000Z")),
   );
   save(dashboard);
 
-  const state = readState(root);
-  expect(state["version"]).toBe(1);
-  expect(state["generation"]).toBeTypeOf("number");
-  expect(state["writer"]).toBeTypeOf("string");
+  const state = await readState(dashboard);
   expect(runIds(state)).toContain("run-a");
+  expect(existsSync(storeFile(input))).toBe(true);
+  expect(existsSync(legacyFile(input.root))).toBe(false);
 });
 
 test("merges two live dashboards instead of clobbering one", async () => {
-  const root = gitRepo();
-  const first = await start(root);
-  const second = await start(root);
+  const input = world();
+  const first = await start(input.root);
+  const second = await start(input.root);
 
   first.runs.set("run-a", run("run-a", "completed", undefined));
   save(first);
   second.runs.set("run-b", run("run-b", "completed", undefined));
   save(second);
 
-  expect(runIds(readState(root)).toSorted()).toStrictEqual([
+  const reader = await start(input.root);
+  expect(runIds(await readState(reader)).toSorted()).toStrictEqual([
     "run-a",
     "run-b",
   ]);
 });
 
 test("keeps the more advanced copy of the same run", async () => {
-  const root = gitRepo();
-  const first = await start(root);
-  const second = await start(root);
+  const input = world();
+  const first = await start(input.root);
+  const second = await start(input.root);
 
   first.runs.set("shared", run("shared", "running", undefined));
   save(first);
@@ -187,13 +213,14 @@ test("keeps the more advanced copy of the same run", async () => {
   );
   save(second);
 
-  expect(runStatus(readState(root), "shared")).toBe("completed");
+  const reader = await start(input.root);
+  expect(runStatus(await readState(reader), "shared")).toBe("completed");
 });
 
 test("unions plans declared by different dashboards", async () => {
-  const root = gitRepo();
-  const first = await start(root);
-  const second = await start(root);
+  const input = world();
+  const first = await start(input.root);
+  const second = await start(input.root);
 
   first.declarePlan({
     orchestrationId: "one",
@@ -212,56 +239,124 @@ test("unions plans declared by different dashboards", async () => {
     tasks: [],
   });
 
-  expect(planIds(readState(root)).toSorted()).toStrictEqual(["one", "two"]);
+  const reader = await start(input.root);
+  expect(planIds(await readState(reader)).toSorted()).toStrictEqual([
+    "one",
+    "two",
+  ]);
 });
 
-test("quarantines malformed JSON and reports it", async () => {
-  const root = gitRepo();
-  writeFileSync(stateFile(root), "{");
-  const dashboard = await start(root);
-  save(dashboard);
+test("restores runs and plans after a restart from SQLite", async () => {
+  const input = world();
+  const first = await start(input.root);
+  first.runs.set("run-a", run("run-a", "completed", undefined));
+  first.declarePlan({
+    orchestrationId: "orch",
+    name: "Orchestration",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    globalPhases: [],
+    taskPhases: [],
+    tasks: [],
+  });
+  await first.close();
 
-  const response = await fetch(new URL("/api/state", dashboard.url));
-  const payload: unknown = await response.json();
-  expect(stateError(payload)).toContain("could not be read");
-  expect(corruptFile(root)).toBeDefined();
-  expect(() => readFileSync(stateFile(root), "utf8")).not.toThrow();
+  const restarted = await start(input.root);
+  const state = await readState(restarted);
+  expect(runIds(state)).toContain("run-a");
+  expect(planIds(state)).toContain("orch");
 });
 
-test("quarantines a malformed run entry", async () => {
-  const root = gitRepo();
-  writeFileSync(
-    stateFile(root),
-    JSON.stringify({ runs: [{ label: "No id" }] }),
-  );
-  const dashboard = await start(root);
+test("quarantines a corrupt store and reports it in the dashboard", async () => {
+  const input = world();
 
-  const response = await fetch(new URL("/api/state", dashboard.url));
-  const payload: unknown = await response.json();
-  expect(stateError(payload)).toContain("runs contains an entry");
-  expect(corruptFile(root)).toBeDefined();
+  // Seed a real store through the same path the embedded dashboard uses, then
+  // replace the database with bytes SQLite cannot read.
+  const seeded = await createWorkspaceStore({
+    workspaceId: workspaceId(input.root),
+    writer: "seed",
+    dataHome: input.dataHome,
+  });
+  await seeded.append({
+    kind: "run",
+    run: {
+      runId: "run-a",
+      label: "Run A",
+      startedAt: "2026-12-01T00:00:00.000Z",
+    },
+  });
+  await seeded.close();
+  for (const sidecar of [`${storeFile(input)}-wal`, `${storeFile(input)}-shm`]) {
+    rmSync(sidecar, { force: true });
+  }
+  const garbage = "this is not a sqlite database";
+  writeFileSync(storeFile(input), garbage, "utf8");
+
+  const dashboard = await start(input.root);
+  const state = await readState(dashboard);
+  expect(stateError(state)).toContain("preserved");
+  expect(runIds(state)).not.toContain("run-a");
+
+  const corrupt = corruptStoreFile(input);
+  expect(corrupt).toBeDefined();
+  expect(
+    readFileSync(join(storeDirectory(input), String(corrupt)), "utf8"),
+  ).toBe(garbage);
 });
 
-test("refuses to save while a live writer holds the lock", async () => {
-  const root = gitRepo();
-  writeFileSync(lockFile(root), "live");
-  const dashboard = await start(root);
-  save(dashboard);
+test("imports the legacy state once and does not overwrite it", async () => {
+  const input = world();
+  const legacy = JSON.stringify({
+    version: 1,
+    generation: 3,
+    writer: "legacy",
+    runs: [
+      {
+        runId: "legacy-run",
+        label: "Legacy",
+        startedAt: "2026-12-01T00:00:00.000Z",
+        status: "completed",
+        iteration: 0,
+      },
+    ],
+    plans: [],
+    orchestrationHistory: [],
+    launches: [],
+    history: [],
+    graph: [],
+    activeOrchestrations: [],
+  });
+  writeFileSync(legacyFile(input.root), legacy, "utf8");
 
-  const response = await fetch(new URL("/api/state", dashboard.url));
-  const payload: unknown = await response.json();
-  expect(stateError(payload)).toContain("Another Kiln process");
+  const first = await start(input.root);
+  expect(runIds(await readState(first))).toContain("legacy-run");
+  await first.close();
+
+  const restarted = await start(input.root);
+  expect(runIds(await readState(restarted))).toContain("legacy-run");
+  expect(readFileSync(legacyFile(input.root), "utf8")).toBe(legacy);
 });
 
-test("takes over a stale lock", async () => {
-  const root = gitRepo();
-  const lock = lockFile(root);
-  writeFileSync(lock, "stale");
-  const old = new Date("2020-01-01T00:00:00.000Z");
-  utimesSync(lock, old, old);
-  const dashboard = await start(root);
-  dashboard.runs.set("run-a", run("run-a", "completed", undefined));
-  save(dashboard);
+test("a corrupt legacy file does not replace a good store", async () => {
+  const input = world();
+  const seeded = await createWorkspaceStore({
+    workspaceId: workspaceId(input.root),
+    writer: "seed",
+    dataHome: input.dataHome,
+  });
+  await seeded.append({
+    kind: "run",
+    run: {
+      runId: "run-a",
+      label: "Run A",
+      startedAt: "2026-12-01T00:00:00.000Z",
+    },
+  });
+  await seeded.close();
 
-  expect(runIds(readState(root))).toContain("run-a");
+  const malformed = "{ this is not json";
+  writeFileSync(legacyFile(input.root), malformed, "utf8");
+
+  const dashboard = await start(input.root);
+  expect(runIds(await readState(dashboard))).toContain("run-a");
+  expect(readFileSync(legacyFile(input.root), "utf8")).toBe(malformed);
 });

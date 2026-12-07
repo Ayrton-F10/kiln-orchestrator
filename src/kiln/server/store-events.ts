@@ -23,7 +23,7 @@ const fail = (message: string): never => {
 export const isStateEvent = (event: StoreEvent): event is StoreStateEvent =>
   "kind" in event;
 
-const isDashboardEvent = (value: unknown): value is DashboardEvent => {
+export const isDashboardEvent = (value: unknown): value is DashboardEvent => {
   if (!isRecord(value)) {
     return false;
   }
@@ -48,13 +48,13 @@ export const rehydrateDashboardEvent = (
   return { ...event, timestamp: DateTime.toDate(parsed.value) };
 };
 
-const isPlan = (value: unknown): value is OrchestrationPlan =>
+export const isPlan = (value: unknown): value is OrchestrationPlan =>
   isRecord(value) &&
   typeof value["orchestrationId"] === "string" &&
   typeof value["name"] === "string" &&
   Array.isArray(value["tasks"]);
 
-const isOrchestrationHistory = (
+export const isOrchestrationHistory = (
   value: unknown,
 ): value is OrchestrationHistory =>
   isRecord(value) &&
@@ -62,10 +62,10 @@ const isOrchestrationHistory = (
   Array.isArray(value["tags"]) &&
   typeof value["archived"] === "boolean";
 
-const isLaunch = (value: unknown): value is DashboardLaunch =>
+export const isLaunch = (value: unknown): value is DashboardLaunch =>
   isRecord(value) && typeof value["taskFile"] === "string";
 
-const isGraph = (value: unknown): value is JjChangeInfo =>
+export const isGraph = (value: unknown): value is JjChangeInfo =>
   isRecord(value) && typeof value["changeId"] === "string";
 
 const isGraphArray = (value: unknown): value is JjChangeInfo[] =>
@@ -100,6 +100,15 @@ const requireGraph = (raw: Record<string, unknown>): StoreStateEvent => {
     : fail("The graph is malformed.");
 };
 
+const requireActiveOrchestration = (
+  raw: Record<string, unknown>,
+): StoreStateEvent => {
+  const { id, owner } = raw;
+  return typeof id === "string" && id !== ""
+    ? { kind: "active_orchestration", id, owner }
+    : fail("The active orchestration is malformed.");
+};
+
 const decodeStateEvent = (raw: Record<string, unknown>): StoreStateEvent => {
   switch (raw["kind"]) {
     case "run": {
@@ -116,6 +125,9 @@ const decodeStateEvent = (raw: Record<string, unknown>): StoreStateEvent => {
     }
     case "graph": {
       return requireGraph(raw);
+    }
+    case "active_orchestration": {
+      return requireActiveOrchestration(raw);
     }
     default: {
       return fail("The event has an unknown kind.");
@@ -193,6 +205,16 @@ export const applyEvent = (state: StoreState, event: StoreEvent): StoreState => 
           state.launches,
           [event.id, event.launch],
           (launch) => launch[0],
+        ),
+      };
+    }
+    case "active_orchestration": {
+      return {
+        ...state,
+        activeOrchestrations: upsert(
+          state.activeOrchestrations,
+          [event.id, event.owner],
+          (entry) => entry[0],
         ),
       };
     }

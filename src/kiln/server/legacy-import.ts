@@ -168,15 +168,10 @@ const appendEvents = (
   store: WorkspaceStore,
   events: readonly StoreEvent[],
 ): Effect.Effect<void, StoreError> =>
-  Effect.forEach(
-    events,
-    (event) =>
-      Effect.tryPromise({
-        try: () => store.append(event),
-        catch: importError("import-append", store.directory),
-      }),
-    { discard: true },
-  );
+  Effect.tryPromise({
+    try: () => store.appendMany(events),
+    catch: importError("import-append", store.directory),
+  });
 
 const markImported = (store: WorkspaceStore): Effect.Effect<void, StoreError> =>
   Effect.tryPromise({
@@ -226,8 +221,9 @@ const importEffect = (
  *
  * Reads `<cwd>/.sandcastle/dashboard-state.json`, copies it to a timestamped
  * backup, and appends its runs, plans, orchestration history (with tags),
- * launches, dashboard event log and work graph to the store. Its
- * `activeOrchestrations` owners are not imported: they name live processes that
+ * launches, dashboard event log, work graph and `activeOrchestrations` to the
+ * store. The owners are the evidence recovery probes: a gone owner's
+ * orchestration is marked aborted, and a live one is left alone.
  * cannot survive a restart, and an empty map is the correct post-restart state.
  * When a backup with identical bytes already exists it is reused, so repeat
  * imports of an unchanged file do not add copies. The original file is left in

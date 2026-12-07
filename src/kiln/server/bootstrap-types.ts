@@ -72,3 +72,5 @@ export interface KilnServer {
   /** Stop the server, release the lock and clear the discovery entry. */
   readonly close: () => Promise<void>;
 }
+
+export type { LossReporter } from "./bootstrap-loss.js";

@@ -22,6 +22,7 @@ reviews/
 dashboard-state.json
 dashboard-state.lock
 dashboard-state.corrupt-*.json
+dashboard-state.backup-*.json
 dashboard-ids/
 orchestrate-*.md
 orchestrate-*.json

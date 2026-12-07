@@ -1,5 +1,3 @@
-import { NodeFileSystem } from "@effect/platform-node";
-import { ManagedRuntime } from "effect";
 import { openStore } from "./store-open.js";
 import type { WorkspaceStore, WorkspaceStoreOptions } from "./store-types.js";
 
@@ -20,20 +18,16 @@ export type {
   WorkspaceStoreOptions,
 } from "./store-types.js";
 
-const runtime = ManagedRuntime.make(NodeFileSystem.layer);
-
 /**
- * Open one workspace's durable store under
+ * Open one workspace's durable SQLite store under
  * `$XDG_DATA_HOME/kiln/server/workspaces/<id>/` (fallback `~/.local/share`).
  *
- * The store replays `state.json` (after verifying its checksum) and the
- * `events.jsonl` tail, truncating a partial final line. A corrupt snapshot is
- * moved aside and surfaced as `state.stateError`; it is never silently
- * replaced. Appends are fsynced and snapshotted every `snapshotEvery` events.
- *
- * The caller must hold the server's single-writer lock; this store does not
- * acquire one itself.
+ * The store is the source of truth for dashboard state and orchestration
+ * history. It uses WAL with a busy timeout and applies versioned migrations; a
+ * database that cannot be read is moved aside and surfaced as
+ * `state.stateError`, never silently replaced. The caller must hold the
+ * server's single-writer lock; this store does not acquire one itself.
  */
-export const createWorkspaceStore = (
+export const createWorkspaceStore = async (
   options: WorkspaceStoreOptions,
-): Promise<WorkspaceStore> => runtime.runPromise(openStore(options, runtime));
+): Promise<WorkspaceStore> => openStore(options);

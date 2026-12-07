@@ -6,6 +6,7 @@ import { createDashboardJj } from "./jj.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
 import { createRegistry } from "./registry.js";
 import type { DashboardRegistry } from "./registry-types.js";
+import type { DashboardStatePersistence } from "./state-persistence.js";
 import { createTracker } from "./tracker.js";
 import type { DashboardStartOptions } from "./types.js";
 
@@ -13,6 +14,7 @@ import type { DashboardStartOptions } from "./types.js";
 export interface WorkspaceTarget {
   readonly cwd: string;
   readonly owner: DashboardOwner;
+  readonly persistence: DashboardStatePersistence;
 }
 
 /** A tracked repository workspace. */
@@ -56,9 +58,12 @@ export const makeWorkspace = (
   workspace: WorkspaceTarget,
 ): Effect.Effect<DashboardWorkspace> =>
   Effect.gen(function* () {
-    const { cwd, owner } = workspace;
+    const { cwd, owner, persistence } = workspace;
     const { jjCommandRunner } = options;
-    const registry = yield* createRegistry(cwd, owner);
+    if (persistence.prepare !== undefined) {
+      yield* Effect.promise(() => persistence.prepare?.(cwd) ?? Promise.resolve());
+    }
+    const registry = yield* createRegistry(cwd, owner, persistence);
     const detectedVcs = yield* detectVcs(options, cwd, jjCommandRunner);
     const jj = createDashboardJj(registry, jjCommandRunner, detectedVcs);
     yield* jj.graph;

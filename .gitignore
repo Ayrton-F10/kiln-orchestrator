@@ -8,6 +8,8 @@ dist
 .sandcastle/dashboard-state.json
 .sandcastle/dashboard-state.lock
 .sandcastle/dashboard-state.corrupt-*.json
+.sandcastle/dashboard-state.backup-*.json
+.sandcastle/orchestrate-*.md
 .sandcastle/incidents/
 .sandcastle/reviews/
 .sandcastle/workspaces/

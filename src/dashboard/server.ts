@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Context } from "@deepseek-ai/cordis";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
@@ -14,6 +13,8 @@ import {
 } from "./server-transport.js";
 import { createRequestListener } from "./server-request.js";
 import type { RequestLifecycle } from "./server-request.js";
+import { createMemoryPersistence } from "./state-persistence.js";
+import type { DashboardStatePersistence } from "./state-persistence.js";
 import { DashboardState } from "./state.js";
 import type { DashboardStartOptions, SandcastleDashboard } from "./types.js";
 
@@ -66,6 +67,7 @@ const startStatePlugin = (
   runTask: (
     options: Parameters<DashboardState["trackRun"]>[0],
   ) => ReturnType<DashboardState["trackRun"]>,
+  persistence: DashboardStatePersistence,
 ) =>
   Effect.gen(function* () {
     const { ctx, options, runtime, sessionId } = lifecycle;
@@ -79,6 +81,7 @@ const startStatePlugin = (
           sessionId,
         },
         runtime,
+        persistence,
       }),
     );
     yield* Effect.tryPromise({
@@ -123,9 +126,10 @@ const startPlugins = (
   runTask: (
     options: Parameters<DashboardState["trackRun"]>[0],
   ) => ReturnType<DashboardState["trackRun"]>,
+  persistence: DashboardStatePersistence,
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
-    const state = yield* startStatePlugin(lifecycle, runTask);
+    const state = yield* startStatePlugin(lifecycle, runTask, persistence);
     const orchestration = yield* startOrchestrationPlugin(lifecycle);
     return createDashboard(lifecycle, state, orchestration);
   });
@@ -143,6 +147,8 @@ export interface DashboardStartExtras {
   readonly routes?: RequestLifecycle["extraRoutes"];
   /** Runs after the plugins start, with the live dashboard state. */
   readonly onReady?: (state: DashboardState) => void;
+  /** Where the registry persists its state; defaults to process-local memory. */
+  readonly persistence?: DashboardStatePersistence;
 }
 
 /** The runtime and fork-local extras a dashboard start runs with. */
@@ -162,7 +168,8 @@ export const startDashboardEffect = (
 ): Effect.Effect<SandcastleDashboard, DashboardServerError> =>
   Effect.gen(function* () {
     const { runtime, extras = {} } = context;
-    const sessionId = randomUUID();
+    const persistence = extras.persistence ?? createMemoryPersistence();
+    const sessionId = globalThis.crypto.randomUUID();
     const ctx = new Context();
     const server = extras.server ?? createServer();
     const lifecycle = {
@@ -179,7 +186,7 @@ export const startDashboardEffect = (
     if (extras.server === undefined) {
       yield* listen(server, options.port ?? 0);
     }
-    const dashboard = yield* startPlugins(lifecycle, runTask);
+    const dashboard = yield* startPlugins(lifecycle, runTask, persistence);
     // Run the caller's hook as a typed effect, not a bare call: a hook that
     // throws must not surface as a defect after the dashboard has started, or
     // the caller sees a failure while the server and plugins leak. Close the

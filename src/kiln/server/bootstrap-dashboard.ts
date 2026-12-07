@@ -6,6 +6,7 @@
 
 import type { Server } from "node:http";
 import type { DashboardStartExtras } from "../../dashboard/server.js";
+import type { DashboardStatePersistence } from "../../dashboard/state-persistence.js";
 import type { WorkspaceStore } from "./lifecycle.js";
 import { mergeStateError } from "./bootstrap-support.js";
 import { healthRoute } from "./health.js";
@@ -18,12 +19,14 @@ export const dashboardExtras = (input: {
   readonly generation: number;
   readonly token: string;
   readonly store: WorkspaceStore;
+  readonly persistence: DashboardStatePersistence;
 }): DashboardStartExtras => ({
   server: input.server,
   routes: [
     healthRoute({ version: input.version, generation: input.generation }),
     ...ingestRoutes({ token: input.token }),
   ],
+  persistence: input.persistence,
   onReady: (state) => {
     // A quarantined store is surfaced through the dashboard state the UI
     // reads, so a corrupt store is never silently replaced.
