@@ -58,6 +58,7 @@ interface ClientState {
   >;
   readonly pending: Set<Promise<void>>;
   readonly failures: Error[];
+  warned: boolean;
 }
 
 const createState = (options: RemoteDashboardOptions): ClientState => ({
@@ -69,6 +70,7 @@ const createState = (options: RemoteDashboardOptions): ClientState => ({
   ]),
   pending: new Set(),
   failures: [],
+  warned: false,
 });
 
 const send = (state: ClientState, path: string, body: unknown): void => {
@@ -78,7 +80,13 @@ const send = (state: ClientState, path: string, body: unknown): void => {
     path,
     body,
   }).catch((error: unknown) => {
-    state.failures.push(error instanceof Error ? error : new Error(String(error)));
+    const failure =
+      error instanceof Error ? error : new Error(String(error));
+    state.failures.push(failure);
+    if (!state.warned) {
+      state.warned = true;
+      process.stderr.write(`kiln: ${failure.message}\n`);
+    }
   });
   state.pending.add(started);
   void started.finally(() => {
