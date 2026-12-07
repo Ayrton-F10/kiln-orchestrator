@@ -541,8 +541,8 @@ export const cursorHostChatsDir = (): string =>
 /**
  * OpenCode keeps sessions in its SQLite database (`opencode.db`), so there is
  * no per-session file to copy. Sandcastle moves the session as the JSON of
- * `opencode export <id>` instead, and keeps it on the host here, where
- * `opencode import <file>` also reads it.
+ * `opencode session export <id>` instead, and keeps it on the host here,
+ * where `opencode session import <file>` also reads it.
  */
 export const opencodeHostSessionsDir = (): string =>
   join(homeDir(), ".local", "share", "opencode", "sandcastle-sessions");
