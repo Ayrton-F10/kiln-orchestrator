@@ -15,6 +15,9 @@
       "@ai-hero/sandcastle/kiln/server/bootstrap": [
         "../src/kiln/server/bootstrap.ts"
       ],
+      "@ai-hero/sandcastle/kiln/client/dashboard": [
+        "../src/kiln/client/dashboard.ts"
+      ],
       "@ai-hero/sandcastle/sandboxes/*": ["../src/sandboxes/*.ts"]
     }
   },

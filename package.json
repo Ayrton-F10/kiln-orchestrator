@@ -22,6 +22,10 @@
       "types": "./dist/kiln/server/bootstrap.d.ts",
       "import": "./dist/kiln/server/bootstrap.js"
     },
+    "./kiln/client/dashboard": {
+      "types": "./dist/kiln/client/dashboard.d.ts",
+      "import": "./dist/kiln/client/dashboard.js"
+    },
     "./sandboxes/docker": {
       "import": "./dist/sandboxes/docker.js",
       "types": "./dist/sandboxes/docker.d.ts"

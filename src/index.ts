@@ -93,6 +93,8 @@ export type {
   DashboardRun,
   Issue,
   ListedIssue,
+  OrchestrationPlan,
+  RunMeta,
 } from "./dashboard/types.js";
 export { canonicalIssueRef } from "./issueRef.js";
 export {

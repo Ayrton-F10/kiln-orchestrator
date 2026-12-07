@@ -8,6 +8,7 @@
 
 import { timingSafeEqual } from "node:crypto";
 import { DateTime, Effect, Option } from "effect";
+import { applyEventToRun } from "../../dashboard/apply-event.js";
 import { json, parseJson, readBody } from "../../dashboard/http.js";
 import type { DashboardRegistry } from "../../dashboard/registry-types.js";
 import type { Route, RouteContext } from "../../dashboard/route-types.js";
@@ -93,72 +94,6 @@ const registerRun = (registry: DashboardRegistry, input: RunInput): void => {
   });
 };
 
-const applyAgent = (
-  run: DashboardRun,
-  event: Extract<DashboardEvent, { readonly type: "agent" }>,
-): void => {
-  run.events.push(event.event);
-  if (run.events.length > 2000) {
-    run.events.shift();
-  }
-  run.iteration = event.event.iteration;
-  run.workspaceName = event.workspaceName ?? run.workspaceName;
-};
-
-type LifecycleUpdate = Exclude<DashboardEvent, { readonly type: "agent" }>;
-
-const applyChanges = (
-  run: DashboardRun,
-  event: LifecycleUpdate,
-): void => {
-  if (event.iteration !== undefined) {
-    run.iteration = event.iteration;
-  }
-  run.workspaceName = event.workspaceName ?? run.workspaceName;
-  if (event.changes !== undefined) {
-    run.latestChanges = [...event.changes];
-  }
-};
-
-const finishRun = (
-  run: DashboardRun,
-  status: "completed" | "failed" | "aborted",
-  event: LifecycleUpdate,
-): void => {
-  run.status = status;
-  run.finishedAt = event.timestamp;
-  if (event.type === "run_failed") {
-    run.error = event.error;
-  }
-};
-
-const applyEventToRun = (run: DashboardRun, event: DashboardEvent): void => {
-  if (event.type === "agent") {
-    applyAgent(run, event);
-    return;
-  }
-  if (event.type === "run_completed") {
-    finishRun(run, "completed", event);
-    return;
-  }
-  if (event.type === "run_failed") {
-    finishRun(run, "failed", event);
-    return;
-  }
-  if (event.type === "run_aborted") {
-    finishRun(run, "aborted", event);
-    return;
-  }
-  if (
-    event.type === "iteration_started" ||
-    event.type === "iteration_completed" ||
-    event.type === "jj_updated"
-  ) {
-    applyChanges(run, event);
-  }
-};
-
-/** Fold one ingested event into the run it names, if any. */
 const applyToRun = (registry: DashboardRegistry, event: DashboardEvent): void => {
   const run = registry.runs.get(event.runId);
   if (run !== undefined) {

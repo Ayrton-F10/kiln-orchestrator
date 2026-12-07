@@ -304,7 +304,6 @@ export interface DashboardRun {
     iteration: number;
     readonly label: string;
     latestChanges: VcsChange[];
-    // Warning: (ae-forgotten-export) The symbol "RunMeta" needs to be exported by the entry point index.d.ts
     meta?: RunMeta;
     partial?: boolean;
     // Warning: (ae-forgotten-export) The symbol "RunDiffMetadata" needs to be exported by the entry point index.d.ts
@@ -751,6 +750,24 @@ export interface OrchestrateTask {
 }
 
 // @public
+export interface OrchestrationPlan {
+    readonly createdAt: string;
+    // Warning: (ae-forgotten-export) The symbol "PhaseKind" needs to be exported by the entry point index.d.ts
+    readonly globalPhases: readonly PhaseKind[];
+    readonly issue?: Issue;
+    readonly issueRef?: string;
+    readonly name: string;
+    readonly orchestrationId: string;
+    // Warning: (ae-forgotten-export) The symbol "OrchestrationOutcome" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    outcome?: OrchestrationOutcome;
+    readonly taskPhases: readonly PhaseKind[];
+    // Warning: (ae-forgotten-export) The symbol "OrchestrationPlanTask" needs to be exported by the entry point index.d.ts
+    readonly tasks: readonly OrchestrationPlanTask[];
+}
+
+// @public
 export const Output: {
     readonly object: <Schema extends StandardSchemaV1>(opts: {
         tag: string;
@@ -1121,6 +1138,17 @@ export interface RunDiffSource {
 }
 
 // @public
+export interface RunMeta {
+    readonly orchestrationId: string;
+    readonly orchestrationName: string;
+    readonly phase: PhaseKind;
+    readonly taskIndex?: number;
+    readonly taskKey?: string;
+    readonly taskTitle?: string;
+    readonly wave?: number;
+}
+
+// @public
 export interface RunObserver {
     readonly captureDiff?: (source: RunDiffSource, baseline: string) => CapturedRunDiff | undefined | Promise<CapturedRunDiff | undefined>;
     readonly id: string;
@@ -1323,7 +1351,6 @@ export interface SandcastleDashboard {
     readonly createLoggingBridge: (runId: string, label: string, meta: RunMeta) => LoggingOption;
     readonly createStandaloneBridge: (runId: string, label: string) => LoggingOption;
     readonly declarePlan: (plan: OrchestrationPlan) => void;
-    // Warning: (ae-forgotten-export) The symbol "OrchestrationPlan" needs to be exported by the entry point index.d.ts
     readonly plans: Map<string, OrchestrationPlan>;
     readonly publish: (event: DashboardEvent) => void;
     readonly removeWorkspace: (cwd: string) => Promise<boolean>;
