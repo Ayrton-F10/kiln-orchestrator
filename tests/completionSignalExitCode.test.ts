@@ -10,6 +10,13 @@ import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 // An agent that signals completion and then exits non-zero has finished its
 // work. The exit code is reported; the work is kept. See issue #92.
 
+const errorMessage = (value: unknown): string => {
+  if (!(value instanceof Error)) {
+    throw new TypeError(`expected an Error, got ${String(value)}`);
+  }
+  return value.message;
+};
+
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(
@@ -40,6 +47,17 @@ const signallingAgent: AgentProvider = {
   parseStreamLine: (line) => [{ type: "text", text: line }],
 };
 
+/** Prints a summary of what it did, then exits 1 without the signal. */
+const summaryOnlyAgent: AgentProvider = {
+  name: "summary-fixture",
+  env: {},
+  captureSessions: false,
+  buildPrintCommand: () => ({
+    command: `printf 'I finished the deliverable and its tests pass.\\n' && exit 1`,
+  }),
+  parseStreamLine: (line) => [{ type: "result", result: line }],
+};
+
 describe("a completion signal outranks the exit code", () => {
   it("completes the run and keeps the work when the agent exits 1", async () => {
     const cwd = await repo();
@@ -59,5 +77,26 @@ describe("a completion signal outranks the exit code", () => {
     await expect(readFile(join(cwd, "work.txt"), "utf8")).resolves.toBe(
       "work\n",
     );
+  }, 30_000);
+
+  it("does not quote the agent's summary as the failure reason", async () => {
+    const cwd = await repo();
+
+    const failure = await run({
+      agent: summaryOnlyAgent,
+      sandbox: noSandbox(),
+      cwd,
+      prompt: "Do the work",
+      branchStrategy: { type: "head" },
+      logging: { type: "file", path: join(cwd, "run.log") },
+    }).catch((error: unknown) => error);
+
+    const message = errorMessage(failure);
+    // The exit code is the failure; the agent's own prose is not.
+    expect(message).toContain(
+      "summary-fixture exited with code 1 without signalling completion",
+    );
+    expect(message).toContain("It reported no error");
+    expect(message).not.toContain("I finished the deliverable");
   }, 30_000);
 });

@@ -40,6 +40,12 @@ await run({
 
 Tell the agent to output your chosen string(s) in the prompt, and the orchestrator will stop when it detects any of them. The matched signal is returned as `result.completionSignal`.
 
+## When the agent exits non-zero
+
+An agent normally exits 0. If it exits non-zero **after** emitting the completion signal, the run still succeeds: the signal is the agent's own statement that it is done, and the exit code — usually a failing tool command at the end of its turn — is reported as a warning. The work is kept.
+
+Without the signal, a non-zero exit fails the iteration with `AgentError`. The message names the provider, the exit code, and the error the agent reported on stderr or in its own stream. It does not quote the agent's final summary of its work, which describes the change rather than the failure; that output is still written out for the operator to read.
+
 ## Hanging processes after the completion signal
 
 The agent process is expected to exit shortly after emitting the completion signal. When a child it spawned — a `gh`/git subprocess, a long-lived MCP server, etc. — inherits the agent's stdout pipe and keeps it open, the agent becomes a [hanging process](./glossary.md#hanging-process): it has said it is done, but it never exits. Sandcastle would otherwise wait for the full `idleTimeoutSeconds` and fail with `AgentIdleTimeoutError`, throwing away the commits the agent already made.

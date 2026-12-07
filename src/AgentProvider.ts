@@ -1126,11 +1126,12 @@ const parseCodexStreamLine = (line: string): ParsedStreamEvent[] => {
     }
 
     // Codex emits error events on stdout (not stderr) for auth failures,
-    // rate limits, and API errors. Capture them as result events so the
-    // Orchestrator's stderr-empty fallback can surface them to the user.
+    // rate limits, and API errors. Capture them as error events so they are
+    // reported as the failure reason; the Orchestrator does not quote the
+    // agent's final message as one.
     if (obj.type === "error") {
       const msg = extractErrorMessage(obj);
-      return msg ? [{ type: "result", result: msg }] : [];
+      return msg ? [{ type: "error", message: msg }] : [];
     }
 
     // turn.failed is codex's terminal failure for the turn.
@@ -1468,8 +1469,7 @@ const makeOpenCodeSessionStorage = (
 const opencodeStandaloneFlag = (
   standalone: boolean | undefined,
   nativeSandbox: boolean | undefined,
-): string =>
-  standalone ?? nativeSandbox === true ? " --standalone" : "";
+): string => ((standalone ?? nativeSandbox === true) ? " --standalone" : "");
 
 export const opencode = (
   model: string,
