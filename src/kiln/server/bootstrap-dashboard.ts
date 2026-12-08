@@ -11,6 +11,8 @@ import type { WorkspaceStore } from "./lifecycle.js";
 import { mergeStateError } from "./bootstrap-support.js";
 import { healthRoute } from "./health.js";
 import { ingestRoutes } from "./ingest.js";
+import { jobRoutes } from "./job-routes.js";
+import type { JobService } from "./job-service-types.js";
 
 export const dashboardExtras = (input: {
   readonly server: Server;
@@ -20,11 +22,13 @@ export const dashboardExtras = (input: {
   readonly token: string;
   readonly store: WorkspaceStore;
   readonly persistence: DashboardStatePersistence;
+  readonly jobs: JobService;
 }): DashboardStartExtras => ({
   server: input.server,
   routes: [
     healthRoute({ version: input.version, generation: input.generation }),
     ...ingestRoutes({ token: input.token }),
+    ...jobRoutes({ service: input.jobs, token: input.token }),
   ],
   persistence: input.persistence,
   onReady: (state) => {

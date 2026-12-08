@@ -4,8 +4,11 @@
  */
 
 import type { DashboardServerError } from "../../dashboard/server-transport.js";
+import type { Server } from "node:http";
 import type { ServerBootstrapError } from "./errors.js";
+import type { LossReporter } from "./bootstrap-loss.js";
 import type { HealthProbe, WorkspaceStore } from "./lifecycle.js";
+import type { JobWorkerSpawner } from "./job-service-types.js";
 
 /** Every failure that can stop the bootstrap from owning a server. */
 export type StartError = ServerBootstrapError | DashboardServerError;
@@ -38,6 +41,22 @@ export interface StartServerOptions {
   readonly writer?: string;
   /** Health probe used to decide whether a discovered server is live. */
   readonly healthProbe?: HealthProbe;
+  /** Override how job workers are started; defaults to re-executing the CLI. */
+  readonly jobSpawner?: JobWorkerSpawner;
+}
+
+/** The inputs of one owned server start, shared by its two halves. */
+export interface OwnedStart {
+  readonly options: StartServerOptions;
+  readonly server: Server;
+  readonly port: number;
+  readonly directory: string;
+  readonly dataHome: string;
+  readonly workspaceId: string;
+  readonly version: string;
+  readonly generation: number;
+  readonly token: string;
+  readonly lost: LossReporter;
 }
 
 /** Set when an owned server loses its store to another server. */

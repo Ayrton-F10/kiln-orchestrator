@@ -29,7 +29,7 @@ Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and 
 
 ## `sandcastle orchestrate <task-file.md>`
 
-Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, integrates the finished work, and keeps a live dashboard open until Ctrl+C. It requires an initialized project, so run [init](./glossary.md#init) first. Flags win over `.sandcastle/config.json`, which wins over the defaults: OpenCode and your OS's default provider. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard. The default PR-Agent review writes a patch and `review.md` / `review.json` under `.sandcastle/reviews/<orchestration-id>/`.
+Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, and integrates the finished work. By default it hands the run to the local Kiln server as a job: the CLI follows the job's events and exits with its outcome, and the [orchestration](./glossary.md#orchestration) keeps running if the CLI is closed. With `--local` it runs in this process and keeps a live dashboard open until Ctrl+C. It requires an initialized project, so run [init](./glossary.md#init) first. Flags win over `.sandcastle/config.json`, which wins over the defaults: OpenCode and your OS's default provider. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard. The default PR-Agent review writes a patch and `review.md` / `review.json` under `.sandcastle/reviews/<orchestration-id>/`.
 
 | Option             | Required | Default                       | Description                                                         |
 | ------------------ | -------- | ----------------------------- | ------------------------------------------------------------------- |
@@ -45,6 +45,7 @@ Plans one [task](./glossary.md#task) document into parallel deliverables, gives 
 | `--port`           | No       | Next free port                | Dashboard port                                                      |
 | `--max-iterations` | No       | `10`                          | Maximum agent loops per deliverable before the reviewer checks it   |
 | `--review-agent`   | No       | `pr-agent`                    | Review engine: `pr-agent` or the legacy `builtin` in-sandbox review |
+| `--local`          | No       | `false`                       | Run in this process with the embedded dashboard instead of the local server |
 
 ## `sandcastle dashboard`
 
