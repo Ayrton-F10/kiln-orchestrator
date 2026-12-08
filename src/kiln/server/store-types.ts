@@ -1,5 +1,6 @@
 import type { JjChangeInfo } from "../../JjWorkspaceManager.js";
 import type { DashboardLaunch } from "../../dashboard/registry-types.js";
+import type { JobStore } from "./job-types.js";
 import { emptyPersistedState } from "../../dashboard/state-format.js";
 import type { PersistedState } from "../../dashboard/state-format.js";
 import type { PersistedDashboardState } from "../../dashboard/state-persistence.js";
@@ -91,6 +92,8 @@ export interface WorkspaceStore {
   readonly state: StoreState;
   /** The current manifest, derived from the database. */
   readonly manifest: StoreManifest;
+  /** The coordination tables: jobs, leases, attempts, events and incidents. */
+  readonly jobs: JobStore;
   /** Append one event, durably, and fold it into the stored state. */
   readonly append: (event: StoreEvent) => Promise<void>;
   /** Fold and persist a batch in one write; used by the legacy import. */

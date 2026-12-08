@@ -46,7 +46,9 @@ import type {
 } from "./InitService.js";
 import { detectRepoVcs, ensureRepository } from "./vcs.js";
 import type { Vcs } from "./vcs.js";
-import { orchestrateRepo, openBrowser } from "./OrchestrateService.js";
+import { openBrowser } from "./OrchestrateService.js";
+import { runJobWorker } from "./kiln/client/job-worker.js";
+import { runOrchestrationCommand } from "./kiln/client/jobs-run.js";
 import type { OrchestrateFlags } from "./orchestrate/index.js";
 import { defaultImageName } from "./sandboxes/docker.js";
 import { ConfigDirError, InitError } from "./errors.js";
@@ -1396,13 +1398,26 @@ const orchestrateCommand = Command.make(
       const envLocal = yield* Config.option(Config.string("KILN_LOCAL"));
       const localMode =
         local || (Option.isSome(envLocal) && envLocal.value === "1");
-      return yield* orchestrateRepo({
-        cwd: process.cwd(),
-        taskFile,
-        flags: { ...flags, local: localMode },
-      });
+      return yield* runOrchestrationCommand({ taskFile, flags, local: localMode });
     });
   },
+);
+
+// --- Jobs command ---
+
+const jobsWorkCommand = Command.make(
+  "work",
+  {
+    id: Options.text("id").pipe(
+      Options.withDescription("Job id to run (started by the local server)"),
+    ),
+  },
+  ({ id }) => runJobWorker(id),
+);
+
+const jobsCommand = Command.make("jobs", {}, () => Effect.void).pipe(
+  Command.withDescription("Manage orchestration jobs on the local server"),
+  Command.withSubcommands([jobsWorkCommand]),
 );
 
 // --- Server commands ---
@@ -1661,6 +1676,7 @@ export const kiln = rootCommand.pipe(
   Command.withSubcommands([
     initCommand,
     orchestrateCommand,
+    jobsCommand,
     serveCommand,
     dashboardCommand,
     doctorCommand,

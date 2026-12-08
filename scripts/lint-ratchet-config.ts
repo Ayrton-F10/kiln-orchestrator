@@ -134,6 +134,11 @@ export const EFFECT_EXEMPTIONS: readonly Exemption[] = [
     rules: ["asyncFunction"],
     why: "the SQLite store wraps node:sqlite's synchronous API in a promise-based open/close, and the embedded dashboard entry point is promise-based",
   },
+  {
+    files: ["src/kiln/server/job-service*.ts"],
+    rules: ["globalTimers"],
+    why: "the service is a daemon component: a lease heartbeat and an abort grace period are wall-clock timers, not fibers it can own",
+  },
 ];
 
 /**

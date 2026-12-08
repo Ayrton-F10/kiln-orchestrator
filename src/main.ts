@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { NodeContext, NodeRuntime } from "@effect/platform-node";
+import { FetchHttpClient } from "@effect/platform";
 import { Effect, Layer } from "effect";
 import { cli } from "./cli.js";
 import { ClackDisplay } from "./Display.js";
@@ -13,7 +14,11 @@ import { setupTerminalCleanup } from "./terminalCleanup.js";
 // bypassed, leaving the terminal broken. This exit hook fixes that.
 setupTerminalCleanup();
 
-const mainLayer = Layer.merge(NodeContext.layer, ClackDisplay.layer);
+const mainLayer = Layer.mergeAll(
+  NodeContext.layer,
+  FetchHttpClient.layer,
+  ClackDisplay.layer,
+);
 
 NodeRuntime.runMain(
   cli(process.argv).pipe(withFriendlyErrors, Effect.provide(mainLayer)),

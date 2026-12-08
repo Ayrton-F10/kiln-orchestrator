@@ -4,7 +4,6 @@
  */
 
 import { DateTime, Duration, Effect, Fiber } from "effect";
-import type { Server } from "node:http";
 import { startDashboardEffect } from "../../dashboard/server.js";
 import type { SandcastleDashboard } from "../../dashboard/server.js";
 import { run } from "../../run.js";
@@ -14,7 +13,11 @@ import {
   storeOptions,
   workspaceIdFor,
 } from "./bootstrap-support.js";
-import type { LossReporter, StartError, StartServerOptions } from "./bootstrap-types.js";
+import type {
+  LossReporter,
+  OwnedStart,
+  StartError,
+} from "./bootstrap-types.js";
 import {
   clearDiscoveryIfOwned,
   describeCause,
@@ -25,27 +28,17 @@ import {
   writeDiscovery,
 } from "./lifecycle.js";
 import type { WorkspaceStore } from "./lifecycle.js";
+import { startJobs } from "./bootstrap-jobs.js";
+import type { JobService } from "./bootstrap-jobs.js";
 import { serverRuntime } from "./runtime.js";
 import type { FileSystem } from "./runtime.js";
 import { createStorePersistence } from "./store-persistence.js";
-
-interface OwnedStart {
-  readonly options: StartServerOptions;
-  readonly server: Server;
-  readonly port: number;
-  readonly directory: string;
-  readonly dataHome: string;
-  readonly workspaceId: string;
-  readonly version: string;
-  readonly generation: number;
-  readonly token: string;
-  readonly lost: LossReporter;
-}
 
 /** A dashboard, store and heartbeat this process owns. */
 export interface StartedOwned {
   readonly dashboard: SandcastleDashboard;
   readonly store: WorkspaceStore;
+  readonly jobs: JobService;
   readonly heartbeat: Fiber.RuntimeFiber<void>;
 }
 
@@ -151,12 +144,15 @@ const pollHeartbeat = (input: {
 
 const stopServer = (input: {
   readonly dashboard: StartedOwned["dashboard"];
+  readonly jobs: JobService;
   readonly heartbeat: StartedOwned["heartbeat"];
   readonly directory: string;
   readonly token: string;
 }): Effect.Effect<void, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     yield* Fiber.interrupt(input.heartbeat);
+    // Stop workers before the dashboard and the store they publish to.
+    yield* Effect.promise(() => input.jobs.close());
     yield* closeDashboard(input.dashboard);
     yield* releaseServerLock({
       dataDir: input.directory,
@@ -175,6 +171,7 @@ const prepareOwned = (input: OwnedStart) =>
     const store = yield* openWorkspaceStore(
       storeOptions(options, workspaceId, dataHome),
     );
+    const jobs = yield* startJobs({ options, store });
     const persistence = createStorePersistence({
       initial: { cwd: options.cwd, store },
       open: (cwd) =>
@@ -198,10 +195,11 @@ const prepareOwned = (input: OwnedStart) =>
           token: input.token,
           store,
           persistence,
+          jobs,
         }),
       },
     );
-    return { dashboard, store };
+    return { dashboard, store, jobs };
   });
 
 export const startOwned = (
@@ -209,7 +207,7 @@ export const startOwned = (
 ): Effect.Effect<StartedOwned, StartError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const { directory } = input;
-    const { dashboard, store } = yield* prepareOwned(input);
+    const { dashboard, store, jobs } = yield* prepareOwned(input);
     // The dashboard now owns the HTTP server and its plugins. If registering
     // discovery or forking the heartbeat fails, stop it here, before the
     // caller releases the lock, so no orphaned dashboard believes it still
@@ -233,7 +231,7 @@ export const startOwned = (
         }),
       );
     }).pipe(Effect.onError(() => closeDashboard(dashboard)));
-    return { dashboard, store, heartbeat };
+    return { dashboard, store, jobs, heartbeat };
   });
 
 /**
@@ -252,6 +250,7 @@ export const closeStarted = (input: {
     closing ??= serverRuntime.runPromise(
       stopServer({
         dashboard: input.started.dashboard,
+        jobs: input.started.jobs,
         heartbeat: input.started.heartbeat,
         directory: input.directory,
         token: input.token,

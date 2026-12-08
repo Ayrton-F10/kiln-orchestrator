@@ -7,10 +7,9 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { emptyPersistedState } from "../../dashboard/state-format.js";
 import type { PersistedState } from "../../dashboard/state-format.js";
 import { inImmediateTransaction, nowIso } from "./store-db.js";
-import { readWorkspace } from "./store-sql-rows.js";
+import { ensureWorkspaceRow } from "./store-sql-rows.js";
 
 /** The tables a save replaces, apart from the dashboard event log. */
 const REPLACED_TABLES = [
@@ -62,22 +61,6 @@ const writeWorkspaceRow = (db: DatabaseSync, input: WriteStateInput): void => {
     input.stateReadOnly === true ? 1 : 0,
     nowIso(),
   );
-};
-
-/** Ensure the workspace row exists before an import marker references it. */
-const ensureWorkspace = (
-  db: DatabaseSync,
-  workspaceId: string,
-  path: string | undefined,
-): void => {
-  if (readWorkspace(db, workspaceId) !== undefined) {
-    return;
-  }
-  writeWorkspaceRow(db, {
-    workspaceId,
-    state: emptyPersistedState(),
-    ...(path === undefined ? {} : { path }),
-  });
 };
 
 const clearRows = (db: DatabaseSync, workspaceId: string): void => {
@@ -250,7 +233,7 @@ export const recordImport = (
     // A fresh store records no workspace row until its first write. The marker
     // has a foreign key to that row, so create it first; otherwise marking an
     // empty legacy import as done would fail.
-    ensureWorkspace(db, workspaceId, undefined);
+    ensureWorkspaceRow(db, workspaceId);
     db.prepare(
       `INSERT INTO store_imports (workspace_id, marker, imported_at)
        VALUES (?, ?, ?)

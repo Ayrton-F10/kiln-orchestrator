@@ -9,3 +9,10 @@ export { recordImport, writePersistedState } from "./store-sql-write.js";
 export type { WriteStateInput } from "./store-sql-write.js";
 export { readRevision, readWorkspace } from "./store-sql-rows.js";
 export type { WorkspaceRow } from "./store-sql-rows.js";
+
+export { createJobStore, newJobId } from "./store-jobs.js";
+export type {
+  JobPayload,
+  JobStatus,
+  StoredJob,
+} from "./job-types.js";

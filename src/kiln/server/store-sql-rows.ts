@@ -4,7 +4,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { integerColumn, textColumn } from "./store-db.js";
+import { integerColumn, nowIso, textColumn } from "./store-db.js";
 
 /** The metadata written beside a persisted state. */
 export interface WorkspaceRow {
@@ -78,4 +78,28 @@ export const readRevision = (
     return undefined;
   }
   return String(workspace.generation);
+};
+
+/**
+ * Make sure the workspace row exists. Rows in every other table reference it
+ * by foreign key, and a fresh store records nothing until its first write, so
+ * writers that only touch a child table (an import marker, a job) must create
+ * the parent row first.
+ */
+export const ensureWorkspaceRow = (
+  db: DatabaseSync,
+  workspaceId: string,
+  path?: string,
+): void => {
+  const existing = db
+    .prepare("SELECT 1 AS present FROM workspaces WHERE workspace_id = ?")
+    .get(workspaceId);
+  if (existing !== undefined) {
+    return;
+  }
+  db.prepare(
+    `INSERT INTO workspaces
+       (workspace_id, path, generation, writer, updated_at)
+     VALUES (?, ?, 0, '', ?)`,
+  ).run(workspaceId, path ?? null, nowIso());
 };

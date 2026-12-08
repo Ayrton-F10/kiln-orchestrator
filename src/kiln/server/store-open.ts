@@ -1,15 +1,13 @@
 /**
  * Open one workspace's SQLite store.
  *
- * SQLite is the source of truth for dashboard state and orchestration history.
- * The database lives beside the server's lock file, uses WAL so readers never
- * block the single writer, and records every applied migration in
- * `schema_migrations`. Logs, diffs and reports stay on disk; only their paths
- * are stored.
+ * SQLite is the source of truth for dashboard state and orchestration history:
+ * the database lives beside the server's lock file, uses WAL so readers never
+ * block the single writer, and records every migration. Logs, diffs and
+ * reports stay on disk; only their paths are stored.
  *
  * A database that cannot be read is moved aside as `store.corrupt-<stamp>.db`
- * and surfaced through `state.stateError`; it is never silently deleted or
- * replaced.
+ * and surfaced through `state.stateError`, never silently replaced.
  */
 
 import { mkdir, rename } from "node:fs/promises";
@@ -33,6 +31,7 @@ import {
 } from "./store-db.js";
 import { resolveStoreDirectory } from "./store-paths.js";
 import {
+  createJobStore,
   loadPersistedState,
   readImports,
   readRevision,
@@ -274,6 +273,7 @@ export const openStore = async (
     get manifest() {
       return context.manifest;
     },
+    jobs: createJobStore(db, workspaceId),
     append: (event) => appendEvent(context, event),
     appendMany: (events) => appendEvents(context, events),
     snapshot: async () => {
