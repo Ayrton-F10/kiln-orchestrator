@@ -117,9 +117,9 @@ test("a heartbeat extends the lease", async () => {
 
   store.jobs.acquireLease({ jobId: "job-1", owner, ttlMs: 60_000 });
   const before = leaseExpiry(store);
-  expect(store.jobs.heartbeat({ token: leaseToken(store), ttlMs: 120_000 })).toBe(
-    true,
-  );
+  expect(
+    store.jobs.heartbeat({ token: leaseToken(store), ttlMs: 120_000 }),
+  ).toBe(true);
   expect(Date.parse(leaseExpiry(store))).toBeGreaterThan(Date.parse(before));
   expect(store.jobs.heartbeat({ token: "unknown", ttlMs: 1000 })).toBe(false);
 });
@@ -224,9 +224,34 @@ test("job events are append-only and read after a cursor", async () => {
   expect(all[1]?.data).toStrictEqual({ pid: 7 });
   const tail = store.jobs.readEvents({ jobId: "job-1", afterId: firstId });
   expect(tail.map((event) => event.type)).toStrictEqual(["job_started"]);
-  expect(
-    store.jobs.readEvents({ jobId: "job-2", afterId: 0 }),
-  ).toStrictEqual([]);
+  expect(store.jobs.readEvents({ jobId: "job-2", afterId: 0 })).toStrictEqual(
+    [],
+  );
+});
+
+test("lists open jobs and removes a job that never ran", async () => {
+  const dataHome = await makeHome();
+  const store = await open(dataHome);
+  store.jobs.create({ id: "job-1", kind: "orchestrate", payload });
+  store.jobs.create({
+    id: "job-2",
+    kind: "orchestrate",
+    payload: { ...payload, orchestrationId: "job-2" },
+  });
+  store.jobs.acquireLease({ jobId: "job-1", owner, ttlMs: 60_000 });
+  store.jobs.setStatus("job-1", "running");
+  store.jobs.setStatus("job-2", "succeeded");
+
+  expect(store.jobs.listOpen().map((job) => job.id)).toStrictEqual(["job-1"]);
+
+  // Removing a job drops its job-channel events with it.
+  store.jobs.appendEvent({ jobId: "job-2", type: "job_succeeded" });
+  expect(store.jobs.remove("job-2")).toBe(true);
+  expect(store.jobs.read("job-2")).toBeUndefined();
+  expect(store.jobs.readEvents({ jobId: "job-2", afterId: 0 })).toStrictEqual(
+    [],
+  );
+  expect(store.jobs.remove("job-2")).toBe(false);
 });
 
 test("an incident is recorded once and updated in place", async () => {

@@ -31,9 +31,7 @@ const malformed = (field: string): StoreError =>
 
 /** The current time plus `ms`, as the ISO string the tables compare. */
 export const isoAfter = (ms: number): string =>
-  DateTime.formatIso(
-    DateTime.add(DateTime.unsafeNow(), { millis: ms }),
-  );
+  DateTime.formatIso(DateTime.add(DateTime.unsafeNow(), { millis: ms }));
 
 /** A statement's changed-row count as a number. */
 export const changedRows = (result: {
@@ -115,6 +113,7 @@ export const jobFromRow = (row: Record<string, unknown>): StoredJob => ({
   status: parseStatus(textColumn(row, "status")),
   idempotencyKey: optionalText(row, "idempotency_key"),
   payload: parsePayload(textColumn(row, "payload")),
+  maxAttempts: integerColumn(row, "max_attempts") || 3,
   createdAt: textColumn(row, "created_at"),
   updatedAt: textColumn(row, "updated_at"),
 });

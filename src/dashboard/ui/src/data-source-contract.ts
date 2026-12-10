@@ -2,6 +2,7 @@ import type {
   ConnectionStatus,
   DashboardState,
   IssuesResult,
+  JobView,
   OrchestrationHistory,
   OrchestrationHistoryEdit,
   ProjectConfig,
@@ -36,4 +37,9 @@ export interface DataSource {
     id: string,
     edit: OrchestrationHistoryEdit,
   ) => Promise<OrchestrationHistory>;
+  /** The job behind one orchestration, with its attempts and incidents. */
+  readonly getJob: (
+    orchestrationId: string,
+    signal: AbortSignal,
+  ) => Promise<JobView | undefined>;
 }

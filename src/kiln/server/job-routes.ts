@@ -29,10 +29,22 @@ interface JobRouteInput {
   readonly token: string;
 }
 
-/** The URL-decoded id a pattern captures, or undefined. */
+/**
+ * The URL-decoded id a pattern captures, or undefined. A malformed escape
+ * (`GET /api/jobs/%/events`) must not throw: this runs while routes are
+ * matched, outside the request's Effect, so an exception here would take the
+ * daemon down.
+ */
 const matchId = (url: URL, pattern: RegExp): string | undefined => {
   const id = pattern.exec(url.pathname)?.groups?.["id"];
-  return id === undefined ? undefined : decodeURIComponent(id);
+  if (id === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return undefined;
+  }
 };
 
 const respond = (context: RouteContext, result: JobResult): void => {
@@ -78,9 +90,18 @@ const submitJob = (context: RouteContext, input: JobRouteInput) =>
     );
   });
 
-const listJobs = (context: RouteContext, url: URL, service: JobService): void => {
+/** The most jobs one list request may return. */
+const MAX_LIST_LIMIT = 200;
+
+const listJobs = (
+  context: RouteContext,
+  url: URL,
+  service: JobService,
+): void => {
   const requested = Number(url.searchParams.get("limit") ?? "50");
-  const limit = Number.isFinite(requested) ? Math.max(1, requested) : 50;
+  const limit = Number.isFinite(requested)
+    ? Math.min(MAX_LIST_LIMIT, Math.max(1, Math.floor(requested)))
+    : 50;
   json(context.response, 200, { jobs: service.list(limit) });
 };
 
@@ -143,6 +164,11 @@ const replayEvents = (
   state: TailState,
 ): boolean => {
   for (const event of input.service.events(input.id, state.cursor)) {
+    if (state.closed) {
+      // The client went away mid-replay; stop rather than write to a dead
+      // response.
+      return true;
+    }
     state.cursor = event.id;
     writeEvent(context, JSON.stringify(event));
   }
@@ -150,7 +176,9 @@ const replayEvents = (
   if (detail !== undefined && !isTerminalJobStatus(detail.job.status)) {
     return false;
   }
-  writeDone(context, detail?.job.status ?? "failed");
+  if (!state.closed) {
+    writeDone(context, detail?.job.status ?? "failed");
+  }
   return true;
 };
 
@@ -183,8 +211,16 @@ const streamJobEvents = (
     context.response.on("close", () => {
       state.closed = true;
     });
+    // A write to a response the client already dropped can emit "error"; an
+    // unhandled one would be an uncaught exception in the daemon.
+    context.response.on("error", () => {
+      state.closed = true;
+    });
     for (;;) {
-      if (state.closed || replayEvents(context, { service: input.service, id }, state)) {
+      if (
+        state.closed ||
+        replayEvents(context, { service: input.service, id }, state)
+      ) {
         break;
       }
       yield* Effect.sleep(Duration.millis(EVENT_POLL_MS));
@@ -194,6 +230,16 @@ const streamJobEvents = (
 
 /** The job routes, matched ahead of the dashboard's built-in table. */
 export const jobRoutes = (input: JobRouteInput): readonly Route[] => [
+  {
+    method: "GET",
+    matches: (url) => url.pathname === "/api/metrics",
+    handle: (context) => {
+      if (authorized(context, input.token)) {
+        json(context.response, 200, input.service.metrics());
+      }
+      return Effect.void;
+    },
+  },
   {
     method: "POST",
     matches: (url) => url.pathname === "/api/jobs",

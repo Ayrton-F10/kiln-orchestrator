@@ -29,23 +29,44 @@ Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and 
 
 ## `sandcastle orchestrate <task-file.md>`
 
-Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, and integrates the finished work. By default it hands the run to the local Kiln server as a job: the CLI follows the job's events and exits with its outcome, and the [orchestration](./glossary.md#orchestration) keeps running if the CLI is closed. With `--local` it runs in this process and keeps a live dashboard open until Ctrl+C. It requires an initialized project, so run [init](./glossary.md#init) first. Flags win over `.sandcastle/config.json`, which wins over the defaults: OpenCode and your OS's default provider. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard. The default PR-Agent review writes a patch and `review.md` / `review.json` under `.sandcastle/reviews/<orchestration-id>/`.
+Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, and integrates the finished work. By default it hands the run to the local Kiln server as a [job](./glossary.md#job): the CLI follows the job's events and exits with its outcome, and the [orchestration](./glossary.md#orchestration) keeps running if the CLI is closed. With `--local` it runs in this process and keeps a live dashboard open until Ctrl+C. It requires an initialized project, so run [init](./glossary.md#init) first. Flags win over `.sandcastle/config.json`, which wins over the defaults: OpenCode and your OS's default provider. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard. The default PR-Agent review writes a patch and `review.md` / `review.json` under `.sandcastle/reviews/<orchestration-id>/`.
 
-| Option             | Required | Default                       | Description                                                         |
-| ------------------ | -------- | ----------------------------- | ------------------------------------------------------------------- |
-| `task-file`        | Yes      | —                             | Markdown task document, or a JSON deliverable with `--direct`       |
-| `--direct`         | No       | `false`                       | Read one complete JSON deliverable and skip the planner             |
-| `--bookmark`       | No       | —                             | Bookmark for the integrated revision of one approved Jujutsu task   |
-| `--issue`          | No       | —                             | Issue this run implements, linked from the dashboard                |
-| `--agents`         | No       | `4`                           | Maximum number of concurrent [agents](./glossary.md#agent)          |
-| `--agent`          | No       | `opencode`                    | [Agent](./glossary.md#agent) to use for every phase                 |
-| `--model`          | No       | Agent's default model         | Model id for the chosen agent                                       |
-| `--sandbox`        | No       | Your OS's default provider    | [Sandbox provider](./glossary.md#sandbox-provider) for each phase   |
-| `--vcs`            | No       | Auto-detected (`jj` or `git`) | Version control system for the repo                                 |
-| `--port`           | No       | Next free port                | Dashboard port                                                      |
-| `--max-iterations` | No       | `10`                          | Maximum agent loops per deliverable before the reviewer checks it   |
-| `--review-agent`   | No       | `pr-agent`                    | Review engine: `pr-agent` or the legacy `builtin` in-sandbox review |
+| Option             | Required | Default                       | Description                                                                 |
+| ------------------ | -------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `task-file`        | Yes      | —                             | Markdown task document, or a JSON deliverable with `--direct`               |
+| `--direct`         | No       | `false`                       | Read one complete JSON deliverable and skip the planner                     |
+| `--bookmark`       | No       | —                             | Bookmark for the integrated revision of one approved Jujutsu task           |
+| `--issue`          | No       | —                             | Issue this run implements, linked from the dashboard                        |
+| `--agents`         | No       | `4`                           | Maximum number of concurrent [agents](./glossary.md#agent)                  |
+| `--agent`          | No       | `opencode`                    | [Agent](./glossary.md#agent) to use for every phase                         |
+| `--model`          | No       | Agent's default model         | Model id for the chosen agent                                               |
+| `--sandbox`        | No       | Your OS's default provider    | [Sandbox provider](./glossary.md#sandbox-provider) for each phase           |
+| `--vcs`            | No       | Auto-detected (`jj` or `git`) | Version control system for the repo                                         |
+| `--port`           | No       | Next free port                | Dashboard port                                                              |
+| `--max-iterations` | No       | `10`                          | Maximum agent loops per deliverable before the reviewer checks it           |
+| `--review-agent`   | No       | `pr-agent`                    | Review engine: `pr-agent` or the legacy `builtin` in-sandbox review         |
 | `--local`          | No       | `false`                       | Run in this process with the embedded dashboard instead of the local server |
+
+## `kiln jobs`
+
+Manage the [jobs](./glossary.md#job) the local server owns. These commands talk to the live server for the current workspace and start one when none is running.
+
+```bash
+kiln jobs list
+kiln jobs watch 4f3c2a1e
+kiln jobs abort 4f3c2a1e
+```
+
+| Command                 | Description                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `kiln jobs list`        | The most recent jobs, newest first, with their state and task.                                  |
+| `kiln jobs list --json` | The same list as JSON, for scripts.                                                             |
+| `kiln jobs watch [id]`  | Follow one job's events and exit with its outcome; without an id, the newest job still running. |
+| `kiln jobs abort <id>`  | Kill the job's worker group and mark it cancelled.                                              |
+| `kiln jobs rerun <id>`  | Run a finished job again as a new job with the same task and flags.                             |
+| `kiln jobs retry <id>`  | Run a failed or dead-lettered job again as a new attempt of the same job.                       |
+
+`kiln jobs list` takes `--limit <n>` (default 20). `kiln jobs watch` exits non-zero unless the job succeeds, matching `kiln orchestrate`; closing it does not stop the job.
 
 ## `sandcastle dashboard`
 

@@ -8,16 +8,29 @@
  * closing the CLI never stops the run and a workspace runs one orchestration.
  */
 
-import { hostname } from "node:os";
 import { isTerminalJobStatus } from "./job-types.js";
-import type { JobPayload, JobStatus, StoredJob } from "./job-types.js";
-import { appendEvent, leaseOwner, liveLease } from "./job-service-context.js";
-import type { ActiveJob, ServiceContext } from "./job-service-context.js";
+import type {
+  JobPayload,
+  JobStatus,
+  LeaseRecord,
+  StoredJob,
+} from "./job-types.js";
 import {
-  closeJobs,
-  recoverJobs,
-} from "./job-service-recovery.js";
-import { settle, settleExit, startHeartbeat } from "./job-service-settle.js";
+  appendEvent,
+  createServiceContext,
+  leaseOwner,
+  liveLease,
+} from "./job-service-context.js";
+import type { ActiveJob, ServiceContext } from "./job-service-context.js";
+import { abort } from "./job-service-abort.js";
+import { jobMetrics } from "./job-service-metrics.js";
+import { closeJobs, reapJobs, recoverJobs } from "./job-service-recovery.js";
+import { interruptLease, settle, settleExit } from "./job-service-settle.js";
+import {
+  scheduleRetry,
+  startHeartbeat,
+  startTimeout,
+} from "./job-service-timers.js";
 import type {
   JobDetail,
   JobResult,
@@ -25,6 +38,7 @@ import type {
   JobServiceOptions,
   SubmitJobInput,
 } from "./job-service-types.js";
+import { nowIso } from "./store-db.js";
 import { newJobId } from "./store-jobs.js";
 
 const failure = (status: number, error: string): JobResult => ({
@@ -36,23 +50,49 @@ const failure = (status: number, error: string): JobResult => ({
 const busy = (workspace: string): JobResult =>
   failure(409, `An orchestration is already running in ${workspace}.`);
 
+const wrongWorkspace = (context: ServiceContext, cwd: string): JobResult =>
+  failure(
+    400,
+    `Jobs run in the server's workspace ${context.workspace}, not ${cwd}.`,
+  );
+
 const track = (
   context: ServiceContext,
-  active: Omit<ActiveJob, "cancelled" | "leaseLost" | "settled" | "heartbeat" | "killTimer">,
+  active: Omit<
+    ActiveJob,
+    | "cancelled"
+    | "timedOut"
+    | "leaseLost"
+    | "settled"
+    | "heartbeat"
+    | "killTimer"
+    | "timeoutTimer"
+  >,
 ): void => {
   const tracked: ActiveJob = {
     ...active,
     cancelled: false,
+    timedOut: false,
     leaseLost: false,
     settled: false,
     heartbeat: undefined,
     killTimer: undefined,
+    timeoutTimer: undefined,
   };
   context.active.set(tracked.job.id, tracked);
   startHeartbeat(context, tracked);
+  startTimeout(context, tracked);
   const observed = tracked.worker.handle.exited
     .then((exit) => {
-      settleExit(context, tracked, exit);
+      const retry = settleExit(context, tracked, exit);
+      if (retry !== undefined) {
+        scheduleRetry({
+          context,
+          job: tracked.job,
+          plan: retry,
+          launch,
+        });
+      }
       return undefined;
     })
     .catch(() => {
@@ -66,7 +106,7 @@ const track = (
 const startWorker = (
   context: ServiceContext,
   job: StoredJob,
-  leaseToken: string,
+  lease: LeaseRecord,
 ): JobResult => {
   context.store.jobs.setStatus(job.id, "running");
   const attempt = context.store.jobs.startAttempt({ jobId: job.id });
@@ -86,32 +126,43 @@ const startWorker = (
       status: "failed",
       attemptStatus: "failed",
       eventType: "job_failed",
-      leaseToken,
+      leaseToken: lease.token,
       error: `The worker could not start: ${message}`,
     });
     return { ok: true, job: context.store.jobs.read(job.id) ?? job };
   }
-  const lease = context.store.jobs.readLease();
-  if (lease !== undefined) {
-    context.store.jobs.setLeaseOwner({
-      token: lease.token,
-      owner: leaseOwner(context, worker.handle.pid),
-    });
-    track(context, { job, lease, attempt, worker });
-  }
+  context.store.jobs.setLeaseOwner({
+    token: lease.token,
+    owner: leaseOwner(context, worker.handle.pid),
+  });
+  track(context, {
+    job,
+    lease,
+    attempt,
+    worker,
+    timeoutMs: context.jobTimeoutMs,
+  });
   return { ok: true, job: context.store.jobs.read(job.id) ?? job };
 };
 
 /** Check the workspace, take its lease and start the worker. */
 const launch = (context: ServiceContext, job: StoredJob): JobResult => {
   if (job.payload.cwd !== context.workspace) {
-    return failure(
-      400,
-      `Jobs run in the server's workspace ${context.workspace}, not ${job.payload.cwd}.`,
-    );
+    return wrongWorkspace(context, job.payload.cwd);
   }
-  if (liveLease(context.store) !== undefined) {
-    return busy(context.workspace);
+  const existing = context.store.jobs.readLease();
+  if (existing !== undefined) {
+    if (existing.expiresAt > nowIso()) {
+      return busy(context.workspace);
+    }
+    // An expired lease is debris from a stopped daemon or a stalled worker.
+    // Its worker may still be alive; stop it before this job takes over, so
+    // two orchestrations never share the workspace.
+    interruptLease({
+      store: context.store,
+      lease: existing,
+      reason: "The previous orchestration's workspace lease expired.",
+    });
   }
   const lease = context.store.jobs.acquireLease({
     jobId: job.id,
@@ -121,14 +172,13 @@ const launch = (context: ServiceContext, job: StoredJob): JobResult => {
   if (lease === undefined) {
     return busy(context.workspace);
   }
-  return startWorker(context, job, lease.token);
+  context.store.jobs.setStatus(job.id, "leased");
+  return startWorker(context, job, lease);
 };
 
 const submit = (context: ServiceContext, input: SubmitJobInput): JobResult => {
-  // Refuse before writing a row: a rejected submission must not leave a job
-  // behind that never ran.
-  if (liveLease(context.store) !== undefined) {
-    return busy(context.workspace);
+  if (input.payload.cwd !== context.workspace) {
+    return wrongWorkspace(context, input.payload.cwd);
   }
   const id = newJobId();
   const payload: JobPayload = { ...input.payload, orchestrationId: id };
@@ -136,57 +186,29 @@ const submit = (context: ServiceContext, input: SubmitJobInput): JobResult => {
     id,
     kind: "orchestrate",
     payload,
+    maxAttempts: context.maxAttempts,
     ...(input.idempotencyKey === undefined
       ? {}
       : { idempotencyKey: input.idempotencyKey }),
   });
-  return reused ? { ok: true, job } : launch(context, job);
-};
-
-/** Signal an active job's group, and force it after the grace period. */
-const abortActive = (context: ServiceContext, active: ActiveJob): void => {
-  if (active.cancelled) {
-    return;
+  if (reused) {
+    // A repeated request gets the job it already created, even while that job
+    // still holds the workspace.
+    return { ok: true, job };
   }
-  active.cancelled = true;
-  appendEvent(context.store, {
-    jobId: active.job.id,
-    type: "job_abort_requested",
-  });
-  active.worker.handle.kill("SIGTERM");
-  active.killTimer = setTimeout(() => {
-    active.worker.handle.kill("SIGKILL");
-  }, context.killGraceMs);
-};
-
-/** Cancel a job no worker is running, such as one left by a restart. */
-const abortOrphan = (context: ServiceContext, job: StoredJob): JobResult => {
-  const lease = context.store.jobs.readLease();
-  settle(context.store, {
-    jobId: job.id,
-    attemptId: undefined,
-    status: "cancelled",
-    attemptStatus: "cancelled",
-    eventType: "job_cancelled",
-    leaseToken: lease?.jobId === job.id ? lease.token : "",
-    error: "Aborted while no worker was running.",
-  });
-  return { ok: true, job: context.store.jobs.read(job.id) ?? job };
-};
-
-const abort = (context: ServiceContext, id: string): JobResult => {
-  const job = context.store.jobs.read(id);
-  if (job === undefined) {
-    return failure(404, "Job not found.");
+  if (liveLease(context.store) !== undefined) {
+    // Refuse before the row matters: a rejected submission must not leave a
+    // job behind that never ran.
+    context.store.jobs.remove(job.id);
+    return busy(context.workspace);
   }
-  const active = context.active.get(id);
-  if (active !== undefined) {
-    abortActive(context, active);
-    return { ok: true, job: context.store.jobs.read(id) ?? job };
+  const launched = launch(context, job);
+  if (!launched.ok) {
+    // The lease was taken between the check above and `launch`; the job never
+    // started, so remove it rather than leave a queued row that cannot settle.
+    context.store.jobs.remove(job.id);
   }
-  return isTerminalJobStatus(job.status)
-    ? failure(409, "This job is no longer active.")
-    : abortOrphan(context, job);
+  return launched;
 };
 
 const RETRYABLE: readonly JobStatus[] = ["failed", "dead_letter", "cancelled"];
@@ -202,7 +224,11 @@ const retry = (context: ServiceContext, id: string): JobResult => {
   if (liveLease(context.store) !== undefined) {
     return busy(context.workspace);
   }
-  return launch(context, job);
+  // A person asked for another try. Extend the budget so this attempt is not
+  // dead-lettered the moment it fails for exceeding the automatic limit.
+  const used = context.store.jobs.listAttempts(id).length;
+  context.store.jobs.setMaxAttempts(id, Math.max(job.maxAttempts, used + 1));
+  return launch(context, context.store.jobs.read(id) ?? job);
 };
 
 const rerun = (context: ServiceContext, id: string): JobResult => {
@@ -235,16 +261,25 @@ const get = (context: ServiceContext, id: string): JobDetail | undefined => {
 
 /** Build the job service over one workspace store. */
 export const createJobService = (options: JobServiceOptions): JobService => {
-  const context: ServiceContext = {
-    store: options.store,
-    workspace: options.workspace,
-    spawner: options.spawner,
-    writer: options.writer,
-    host: hostname(),
-    leaseTtlMs: options.leaseTtlMs ?? 60_000,
-    heartbeatMs: options.heartbeatMs ?? 20_000,
-    killGraceMs: options.killGraceMs ?? 5000,
-    active: new Map(),
+  const context = createServiceContext(options);
+  // A lease can expire while this daemon still runs (a missed heartbeat, a
+  // second process). Sweep it periodically, not only at start.
+  if (context.reaperIntervalMs > 0) {
+    context.reaper = setInterval(() => {
+      reapJobs(context);
+    }, context.reaperIntervalMs);
+    context.reaper.unref?.();
+  }
+  const close = (): Promise<void> => {
+    if (context.reaper !== undefined) {
+      clearInterval(context.reaper);
+      context.reaper = undefined;
+    }
+    for (const timer of context.retries.values()) {
+      clearTimeout(timer);
+    }
+    context.retries.clear();
+    return closeJobs(context);
   };
   return {
     submit: (input) => submit(context, input),
@@ -252,10 +287,11 @@ export const createJobService = (options: JobServiceOptions): JobService => {
     get: (id) => get(context, id),
     events: (id, afterId) =>
       context.store.jobs.readEvents({ jobId: id, afterId }),
+    metrics: () => jobMetrics(context),
     abort: (id) => abort(context, id),
     rerun: (id) => rerun(context, id),
     retry: (id) => retry(context, id),
     recover: () => recoverJobs(context),
-    close: () => closeJobs(context),
+    close,
   };
 };

@@ -172,6 +172,7 @@ export const renderShellNavigation = (input: ShellNavigationInput): void => {
 export interface ShellRenderInput {
   readonly root: ShadowRoot;
   readonly state: AppState;
+  readonly source: DataSource;
   readonly selectedOrchestrationId: string | null;
   readonly showingDetail: boolean;
   readonly issuesView: boolean;
@@ -209,6 +210,7 @@ const renderDetail = (input: ShellRenderInput, list: RunList | null): void => {
   const group = selectedGroup(list, input);
   detail.hidden = !input.showingDetail || group !== undefined;
   detail.cwd = input.activeWorkspace;
+  detail.job = (id, signal) => input.source.getJob(id, signal);
   const selected = input.state.runs.find(
     (run) => run.runId === input.state.selectedRunId,
   );

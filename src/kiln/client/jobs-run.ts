@@ -94,9 +94,13 @@ export const runSubmittedOrchestration = (input: {
       // Ctrl-C aborts the job, as it does in the in-process path.
       Effect.onInterrupt(() => abortJob(target, summary.id)),
     );
-    if (end.status === "failed" || end.status === "dead_letter") {
+    if (end.status !== "succeeded") {
       return yield* new JobClientError({
-        message: end.error ?? `The job ${end.status}.`,
+        message:
+          end.error ??
+          (end.status === "cancelled"
+            ? "The job was cancelled."
+            : `The job ${end.status}.`),
       });
     }
   });

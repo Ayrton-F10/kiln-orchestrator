@@ -5,7 +5,12 @@ import {
   diagnosticSummary,
   orchestrationTitle,
 } from "../orchestration-presentation.js";
-import type { DashboardRun } from "../types.js";
+import type {
+  DashboardRun,
+  JobAttempt,
+  JobIncident,
+  JobView,
+} from "../types.js";
 
 export interface OverviewOptions {
   readonly orchestrationTitle: string | undefined;
@@ -94,4 +99,54 @@ export const overviewMarkup = (
       ${errorMarkup(run)}
       ${issueMarkup(run)}
     `;
+};
+
+const attemptRow = (attempt: JobAttempt): string => `
+      <tr>
+        <td>${String(attempt.attempt)}</td>
+        <td>${escapeHtml(attempt.status)}</td>
+        <td><time datetime="${escapeHtml(attempt.startedAt)}">${formatRunDate(attempt.startedAt)}</time></td>
+        <td>${escapeHtml(attempt.error ?? "")}</td>
+      </tr>`;
+
+const incidentRow = (incident: JobIncident): string => `
+      <tr>
+        <td>${escapeHtml(incident.kind)}</td>
+        <td>${escapeHtml(incident.status)}</td>
+        <td>${escapeHtml(incident.detail ?? "")}</td>
+      </tr>`;
+
+/** The job panel: attempts and supervisor incidents for one orchestration. */
+export const jobMarkup = (input: {
+  readonly view: JobView | undefined;
+  readonly loading: boolean;
+  readonly error: string | undefined;
+}): string => {
+  if (input.error !== undefined) {
+    return `<section class="job"><h3>Job</h3><p class="job-error">${escapeHtml(input.error)}</p></section>`;
+  }
+  if (input.view === undefined) {
+    return input.loading
+      ? '<section class="job"><h3>Job</h3><p class="job-note">Loading attempts…</p></section>'
+      : "";
+  }
+  const { job, attempts, incidents } = input.view;
+  const attemptsMarkup =
+    attempts.length === 0
+      ? '<p class="job-note">No attempts yet.</p>'
+      : `<table><thead><tr><th>#</th><th>Status</th><th>Started</th><th>Error</th></tr></thead><tbody>${attempts
+          .map((attempt) => attemptRow(attempt))
+          .join("")}</tbody></table>`;
+  const incidentsMarkup =
+    incidents.length === 0
+      ? ""
+      : `<h4>Incidents</h4><table><thead><tr><th>Kind</th><th>Status</th><th>Detail</th></tr></thead><tbody>${incidents
+          .map((incident) => incidentRow(incident))
+          .join("")}</tbody></table>`;
+  return `<section class="job">
+      <h3>Job <code>${escapeHtml(job.id)}</code> · ${escapeHtml(job.status)}</h3>
+      <h4>Attempts (${String(attempts.length)}/${String(job.maxAttempts)})</h4>
+      ${attemptsMarkup}
+      ${incidentsMarkup}
+    </section>`;
 };

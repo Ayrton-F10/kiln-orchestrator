@@ -48,6 +48,11 @@ import { detectRepoVcs, ensureRepository } from "./vcs.js";
 import type { Vcs } from "./vcs.js";
 import { openBrowser } from "./OrchestrateService.js";
 import { runJobWorker } from "./kiln/client/job-worker.js";
+import {
+  runJobsAction,
+  runJobsList,
+  runJobsWatch,
+} from "./kiln/client/jobs-commands.js";
 import { runOrchestrationCommand } from "./kiln/client/jobs-run.js";
 import type { OrchestrateFlags } from "./orchestrate/index.js";
 import { defaultImageName } from "./sandboxes/docker.js";
@@ -1398,7 +1403,11 @@ const orchestrateCommand = Command.make(
       const envLocal = yield* Config.option(Config.string("KILN_LOCAL"));
       const localMode =
         local || (Option.isSome(envLocal) && envLocal.value === "1");
-      return yield* runOrchestrationCommand({ taskFile, flags, local: localMode });
+      return yield* runOrchestrationCommand({
+        taskFile,
+        flags,
+        local: localMode,
+      });
     });
   },
 );
@@ -1415,9 +1424,69 @@ const jobsWorkCommand = Command.make(
   ({ id }) => runJobWorker(id),
 );
 
+const jobsListCommand = Command.make(
+  "list",
+  {
+    limit: Options.integer("limit").pipe(
+      Options.withDescription("How many jobs to show (default: 20)"),
+      Options.optional,
+    ),
+    json: Options.boolean("json").pipe(
+      Options.withDescription("Print the jobs as JSON"),
+    ),
+  },
+  ({ limit, json }) =>
+    runJobsList({
+      limit: Option.getOrElse(limit, () => 20),
+      json,
+    }),
+);
+
+const jobsWatchCommand = Command.make(
+  "watch",
+  {
+    id: Args.text({ name: "id" }).pipe(
+      Args.withDescription("Job id (default: the newest job still running)"),
+      Args.optional,
+    ),
+  },
+  ({ id }) => runJobsWatch({ id: Option.getOrUndefined(id) }),
+);
+
+const jobsAbortCommand = Command.make(
+  "abort",
+  {
+    id: Args.text({ name: "id" }).pipe(Args.withDescription("Job id")),
+  },
+  ({ id }) => runJobsAction({ action: "abort", id }),
+);
+
+const jobsRerunCommand = Command.make(
+  "rerun",
+  {
+    id: Args.text({ name: "id" }).pipe(Args.withDescription("Job id")),
+  },
+  ({ id }) => runJobsAction({ action: "rerun", id }),
+);
+
+const jobsRetryCommand = Command.make(
+  "retry",
+  {
+    id: Args.text({ name: "id" }).pipe(Args.withDescription("Job id")),
+  },
+  ({ id }) => runJobsAction({ action: "retry", id }),
+);
+
 const jobsCommand = Command.make("jobs", {}, () => Effect.void).pipe(
   Command.withDescription("Manage orchestration jobs on the local server"),
-  Command.withSubcommands([jobsWorkCommand]),
+  Command.withSubcommands([
+    jobsListCommand,
+    jobsWatchCommand,
+    jobsAbortCommand,
+    jobsRerunCommand,
+    jobsRetryCommand,
+    jobsWorkCommand,
+  ]),
 );
 
 // --- Server commands ---

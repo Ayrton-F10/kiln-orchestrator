@@ -2,6 +2,9 @@ import { isOptionalString, isRecord, stringField } from "./dom.js";
 import type {
   DashboardState,
   IssuesResult,
+  JobAttempt,
+  JobIncident,
+  JobView,
   ListedIssue,
   ProjectConfig,
   PublishNodeResult,
@@ -95,3 +98,38 @@ export const isPublishWorkGraphResult = (
   isWorkGraph(value.graph) &&
   Array.isArray(value.results) &&
   value.results.every((entry: unknown) => isPublishNodeResult(entry));
+
+const isJobAttempt = (value: unknown): value is JobAttempt =>
+  isRecord(value) &&
+  typeof value.attempt === "number" &&
+  stringField(value, "status") !== undefined &&
+  stringField(value, "startedAt") !== undefined &&
+  isOptionalString(value.finishedAt) &&
+  isOptionalString(value.error);
+
+const isJobIncident = (value: unknown): value is JobIncident =>
+  isRecord(value) &&
+  stringField(value, "id") !== undefined &&
+  stringField(value, "kind") !== undefined &&
+  stringField(value, "status") !== undefined &&
+  isOptionalString(value.detail) &&
+  stringField(value, "createdAt") !== undefined;
+
+/** A job detail from the dashboard's same-origin job route. */
+export const isJobView = (value: unknown): value is JobView => {
+  if (!isRecord(value) || !isRecord(value.job)) {
+    return false;
+  }
+  const { job } = value;
+  return (
+    stringField(job, "id") !== undefined &&
+    stringField(job, "status") !== undefined &&
+    stringField(job, "createdAt") !== undefined &&
+    stringField(job, "updatedAt") !== undefined &&
+    typeof job.maxAttempts === "number" &&
+    Array.isArray(value.attempts) &&
+    value.attempts.every((attempt: unknown) => isJobAttempt(attempt)) &&
+    Array.isArray(value.incidents) &&
+    value.incidents.every((incident: unknown) => isJobIncident(incident))
+  );
+};

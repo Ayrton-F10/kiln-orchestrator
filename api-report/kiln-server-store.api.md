@@ -55,10 +55,19 @@ export interface StoreState extends PersistedState {
 // @public
 export interface WorkspaceStore {
     readonly append: (event: StoreEvent) => Promise<void>;
+    readonly appendMany: (events: readonly StoreEvent[]) => Promise<void>;
+    readonly backup: (destination: string) => Promise<void>;
+    readonly close: () => Promise<void>;
     readonly directory: string;
     readonly hasImported: (marker: string) => boolean;
+    // Warning: (ae-forgotten-export) The symbol "JobStore" needs to be exported by the entry point store.d.ts
+    readonly jobs: JobStore;
+    // Warning: (ae-forgotten-export) The symbol "PersistedDashboardState" needs to be exported by the entry point store.d.ts
+    readonly loadDashboardState: () => PersistedDashboardState;
     readonly manifest: StoreManifest;
     readonly markImported: (marker: string) => Promise<void>;
+    readonly revision: () => string | undefined;
+    readonly saveDashboardState: (state: PersistedState) => void;
     readonly snapshot: () => Promise<void>;
     readonly state: StoreState;
 }

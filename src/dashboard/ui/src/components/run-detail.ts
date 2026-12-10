@@ -6,7 +6,9 @@ import { AgentStream, defineAgentStream } from "./agent-stream.js";
 import { defineIssueLink } from "./issue-link.js";
 import { defineReviewReport, ReviewReport } from "./review-report.js";
 import { defineRunChanges, RunChanges } from "./run-changes.js";
-import { overviewMarkup } from "./run-detail-markup.js";
+import { initialJobState, JOB_STYLES, loadJob } from "./run-detail-job.js";
+import type { JobLoader } from "./run-detail-job.js";
+import { jobMarkup, overviewMarkup } from "./run-detail-markup.js";
 
 const styles = `
   ${statusIconStyles}
@@ -35,6 +37,7 @@ const styles = `
   .error details { color: var(--fg-muted); margin-top: 6px; }
   .error summary { cursor: pointer; }
   .error pre { color: var(--fg); font: 12px/1.5 var(--mono); margin: 8px 0 0; white-space: pre-wrap; }
+  ${JOB_STYLES}
   agent-stream[hidden] { display: none; }
   review-report { margin: 18px 20px; }
   issue-link { display: inline-block; margin-top: 12px; }
@@ -48,10 +51,12 @@ const styles = `
 
 export class RunDetail extends HTMLElement {
   rerun?: (runId: string) => Promise<void>;
+  job?: JobLoader;
   cwd = "";
   orchestrationTitle: string | undefined;
   private readonly rerunning = new Set<string>();
   private rerunError: { runId: string; message: string } | undefined;
+  private readonly jobState = initialJobState();
   private readonly root: ShadowRoot;
   private _run: DashboardRun | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -68,44 +73,49 @@ export class RunDetail extends HTMLElement {
       <section class="panel empty">Select a run to see its details and activity.</section>
       <section class="panel run" aria-label="Selected run" hidden>
         <div class="overview"></div>
+        <div class="job"></div>
         <div class="report"></div>
         <div class="changes"></div>
         <div class="activity"></div>
       </section>`;
     this.root.addEventListener("click", (event) => {
-      const run = this._run;
-      if (run === null) {
-        return;
-      }
-      const { target } = event;
-      if (!(target instanceof HTMLElement)) {
-        return;
-      }
-      if (target.matches(".back") && run.meta !== undefined) {
-        this.dispatchEvent(
-          new CustomEvent("select-orchestration", {
-            bubbles: true,
-            composed: true,
-            detail: { orchestrationId: run.meta.orchestrationId },
-          }),
-        );
-        return;
-      }
-      if (target.matches(".rerun")) {
-        void this.rerunStep(run);
-        return;
-      }
-      if (!target.matches(".abort")) {
-        return;
-      }
+      this.onClick(event);
+    });
+  }
+
+  private onClick(event: Event): void {
+    const run = this._run;
+    if (run === null) {
+      return;
+    }
+    const { target } = event;
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+    if (target.matches(".back") && run.meta !== undefined) {
       this.dispatchEvent(
-        new CustomEvent("abort-run", {
+        new CustomEvent("select-orchestration", {
           bubbles: true,
           composed: true,
-          detail: { runId: run.runId },
+          detail: { orchestrationId: run.meta.orchestrationId },
         }),
       );
-    });
+      return;
+    }
+    if (target.matches(".rerun")) {
+      void this.rerunStep(run);
+      return;
+    }
+    if (!target.matches(".abort")) {
+      return;
+    }
+    this.dispatchEvent(
+      new CustomEvent("abort-run", {
+        bubbles: true,
+        composed: true,
+        detail: { runId: run.runId },
+      }),
+    );
   }
 
   connectedCallback(): void {
@@ -116,6 +126,7 @@ export class RunDetail extends HTMLElement {
 
   disconnectedCallback(): void {
     clearInterval(this.timer);
+    this.jobState.abort?.abort();
   }
 
   get run(): DashboardRun | null {
@@ -124,7 +135,19 @@ export class RunDetail extends HTMLElement {
 
   set run(value: DashboardRun | null) {
     const changed = value?.runId !== this._run?.runId;
+    const statusChanged = value?.status !== this._run?.status;
     this._run = value;
+    if (changed || statusChanged) {
+      loadJob({
+        state: this.jobState,
+        run: value,
+        loader: this.job,
+        force: changed || statusChanged,
+        onUpdate: () => {
+          this.render(false);
+        },
+      });
+    }
     this.render(changed);
   }
 
@@ -184,15 +207,29 @@ export class RunDetail extends HTMLElement {
     }
     this.renderOverview(run);
     this.updateDuration();
+    this.renderJob();
     this.syncReport(run);
     this.syncChanges(run);
     this.syncActivity(run, changed);
   }
 
   private clearSlots(): void {
+    mustQuery(this.root, ".job", HTMLElement).replaceChildren();
     mustQuery(this.root, ".report", HTMLElement).replaceChildren();
     mustQuery(this.root, ".changes", HTMLElement).replaceChildren();
     mustQuery(this.root, ".activity", HTMLElement).replaceChildren();
+  }
+
+  private renderJob(): void {
+    const slot = mustQuery(this.root, ".job", HTMLElement);
+    const markup = jobMarkup({
+      view: this.jobState.view,
+      loading: this.jobState.loading,
+      error: this.jobState.error,
+    });
+    if (slot.innerHTML !== markup) {
+      slot.innerHTML = markup;
+    }
   }
 
   private renderOverview(run: DashboardRun): void {

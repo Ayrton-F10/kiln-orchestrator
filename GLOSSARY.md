@@ -98,6 +98,10 @@ _Avoid_: "agent runner", "agent caller"
 A single invocation of the **agent** inside the **sandbox**, producing at most one commit against one **task**.
 _Avoid_: "run" (ambiguous with the JS `run()` function), "cycle", "loop"
 
+**Job**:
+One **orchestration** owned by the local Kiln server instead of the CLI that started it: a durable event timeline, a lease that keeps one job per workspace, and a worker process group the server starts and stops. Closing the CLI leaves the job running; `--local` runs the orchestration in the CLI process instead.
+_Avoid_: "task" (a job is not a work item), "session", "run" (ambiguous with `run()`)
+
 **Task**:
 A work item from the **issue tracker** that the **agent** selects and works on during an **iteration**.
 _Avoid_: "job", "work item", "ticket"

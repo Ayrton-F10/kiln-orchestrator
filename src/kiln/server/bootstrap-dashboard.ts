@@ -12,6 +12,7 @@ import { mergeStateError } from "./bootstrap-support.js";
 import { healthRoute } from "./health.js";
 import { ingestRoutes } from "./ingest.js";
 import { jobRoutes } from "./job-routes.js";
+import { jobUiRoutes } from "./job-ui-routes.js";
 import type { JobService } from "./job-service-types.js";
 
 export const dashboardExtras = (input: {
@@ -26,8 +27,14 @@ export const dashboardExtras = (input: {
 }): DashboardStartExtras => ({
   server: input.server,
   routes: [
-    healthRoute({ version: input.version, generation: input.generation }),
+    healthRoute({
+      version: input.version,
+      generation: input.generation,
+      workspace: input.cwd,
+      jobs: input.jobs,
+    }),
     ...ingestRoutes({ token: input.token }),
+    ...jobUiRoutes({ service: input.jobs }),
     ...jobRoutes({ service: input.jobs, token: input.token }),
   ],
   persistence: input.persistence,

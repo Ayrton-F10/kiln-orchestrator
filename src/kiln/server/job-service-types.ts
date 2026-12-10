@@ -12,6 +12,7 @@ import type {
   IncidentRecord,
   JobEventRecord,
   JobPayload,
+  JobStatus,
   LeaseRecord,
   StoredJob,
 } from "./job-types.js";
@@ -53,6 +54,22 @@ export interface JobDetail {
   readonly incidents: readonly IncidentRecord[];
 }
 
+/** Counts the daemon reports about its jobs, for health and metrics. */
+export interface JobMetrics {
+  readonly total: number;
+  readonly byStatus: Readonly<Record<JobStatus, number>>;
+  /** Workers this daemon is running right now. */
+  readonly activeWorkers: number;
+  /** Retries waiting for their backoff to elapse. */
+  readonly pendingRetries: number;
+  readonly lease:
+    | {
+        readonly jobId: string;
+        readonly expiresAt: string;
+      }
+    | undefined;
+}
+
 /** The outcome of a job action, as the route reports it. */
 export type JobResult =
   | { readonly ok: true; readonly job: StoredJob }
@@ -76,6 +93,8 @@ export interface JobService {
   readonly get: (id: string) => JobDetail | undefined;
   /** A job's timeline after a cursor, oldest first. */
   readonly events: (id: string, afterId: number) => JobEventRecord[];
+  /** Counts for health and metrics. */
+  readonly metrics: () => JobMetrics;
   /** Kill a job's worker and mark it cancelled. */
   readonly abort: (id: string) => JobResult;
   /** Run a finished job again as a new job. */
@@ -102,4 +121,14 @@ export interface JobServiceOptions {
   readonly heartbeatMs?: number;
   /** How long an aborted worker gets before SIGKILL. Default: 5s. */
   readonly killGraceMs?: number;
+  /** Wall-clock bound for one job before its worker group is killed. Default: 6h. */
+  readonly jobTimeoutMs?: number;
+  /** Attempts per job, including the first, before it is dead-lettered. Default: 3. */
+  readonly maxAttempts?: number;
+  /** First retry delay; each retry doubles it. Default: 1s. */
+  readonly retryBaseMs?: number;
+  /** Upper bound on a retry delay. Default: 60s. */
+  readonly retryMaxMs?: number;
+  /** How often to look for expired leases and orphaned jobs. Default: 30s. */
+  readonly reaperIntervalMs?: number;
 }

@@ -381,6 +381,50 @@ describe("run-detail", () => {
     detail.run = run({ status: "running", canRerun: true });
     expect(button()).toBeNull();
   });
+
+  it("shows the job's attempts and incidents for the selected orchestration", async () => {
+    const detail = new RunDetail();
+    detail.job = async () => ({
+      job: {
+        id: "job-1",
+        status: "failed",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        maxAttempts: 3,
+      },
+      attempts: [
+        {
+          attempt: 1,
+          status: "failed",
+          startedAt: "2026-01-01T00:00:00.000Z",
+          error: "boom",
+        },
+      ],
+      incidents: [
+        {
+          id: "incident-1",
+          kind: "dead_letter",
+          status: "open",
+          detail: "too many failures",
+          createdAt: "2026-01-01T00:01:00.000Z",
+        },
+      ],
+    });
+    detail.run = run({
+      status: "failed",
+      meta: {
+        orchestrationId: "job-1",
+        orchestrationName: "demo",
+        phase: "implementer",
+      },
+    });
+    await vi.waitFor(() => {
+      const text = detail.shadowRoot?.querySelector(".job")?.textContent;
+      expect(text).toContain("Attempts (1/3)");
+      expect(text).toContain("dead_letter");
+      expect(text).toContain("too many failures");
+    });
+  });
 });
 
 test("shows the exact launch values while waiting and restores the form after failure", async () => {

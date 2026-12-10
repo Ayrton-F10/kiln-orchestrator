@@ -1398,6 +1398,7 @@ export interface ServerEntry {
 // @public
 export interface ServerHealth {
     readonly pid: number;
+    readonly workspace?: string;
 }
 
 // Warning: (ae-forgotten-export) The symbol "DashboardStartOptions" needs to be exported by the entry point index.d.ts

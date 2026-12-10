@@ -120,6 +120,12 @@ One run of the [agent](#agent) inside the [sandbox](#sandbox), making at most on
 
 First explained in [Core concepts](./core-concepts.md).
 
+## Job
+
+One [orchestration](#orchestration) owned by the local Kiln server instead of the CLI that started it. The server records its events, holds a lease so one job runs per workspace, and starts and stops its worker process group; closing the CLI leaves the job running. `--local` runs the orchestration in the CLI process instead. See [Orchestration](./orchestration.md).
+
+First explained in [Orchestration](./orchestration.md).
+
 ## Log-to-file mode
 
 The display mode where Sandcastle writes progress and agent output to a [run log](#run-log) instead of the terminal. See [Run logs](./run-logs.md).
