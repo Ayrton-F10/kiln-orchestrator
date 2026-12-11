@@ -119,12 +119,12 @@ describe("collector failure", () => {
       process.platform === "win32" ? "depcruise.exe" : "depcruise",
     );
     try {
-      await symlink(process.execPath, bin);
-    } catch {
-      // Windows may need a privilege to create a symlink.
-      await copyFile(process.execPath, bin);
-    }
-    try {
+      try {
+        await symlink(process.execPath, bin);
+      } catch {
+        // Windows may need a privilege to create a symlink.
+        await copyFile(process.execPath, bin);
+      }
       const caught = await run(bin, ["-e", script]).then(
         () => undefined,
         (error: unknown) => error,
