@@ -146,6 +146,7 @@ const start = async (
     readonly killGraceMs?: number;
     readonly leaseTtlMs?: number;
     readonly heartbeatMs?: number;
+    readonly jobEventKeepAliveMs?: number;
   } = {},
 ): Promise<KilnServer> => {
   const server = await startServer({
@@ -617,6 +618,27 @@ test("replays job events over SSE and ends the stream when terminal", async () =
   const text = await readBody(response);
   expect(text).toContain('"type":"job_started"');
   expect(text).toContain('"type":"job_succeeded"');
+  expect(text).toContain("event: done");
+});
+
+test("keeps an idle job event stream alive", async () => {
+  const world = await makeWorld();
+  const fake = makeSpawner();
+  const server = await start(world, fake, { jobEventKeepAliveMs: 50 });
+  const job = await submitJob(server, world.cwd);
+
+  const response = await api(server, `/api/jobs/${job.id}/events`);
+  expect(response.status).toBe(200);
+  // The job stays running, so the stream has nothing to send after the
+  // replay. Give the tail time to write an idle comment, then finish the job
+  // so the response body ends and can be read whole.
+  await new Promise((resolve) => {
+    setTimeout(resolve, 1000);
+  });
+  fake.workers[0]?.exit({ code: 0, signal: null });
+  const text = await response.text();
+  expect(text).toContain('"type":"job_started"');
+  expect(text).toContain(": keep-alive");
   expect(text).toContain("event: done");
 });
 

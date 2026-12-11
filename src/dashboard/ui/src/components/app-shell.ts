@@ -19,34 +19,14 @@ import type {
   ListedIssue,
   OrchestrationHistoryEdit,
 } from "../types.js";
-import { defineThemeToggle } from "./theme-toggle.js";
+import {
+  applyTheme,
+  defineThemeToggle,
+  readTheme,
+  storeTheme,
+} from "./theme-toggle.js";
 import type { Workspace } from "./workspace-tabs.js";
 
-const readTheme = (): AppState["theme"] => {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem("sandcastle-theme");
-  } catch {
-    // Persistence is best-effort.
-  }
-  const preferred =
-    stored ??
-    (globalThis.matchMedia?.("(prefers-color-scheme: light)").matches === true
-      ? "light"
-      : "dark");
-  return preferred === "light" ? "light" : "dark";
-};
-const applyTheme = (host: HTMLElement, theme: AppState["theme"]): void => {
-  document.documentElement.dataset.theme = theme;
-  host.setAttribute("theme", theme);
-};
-const storeTheme = (theme: AppState["theme"]): void => {
-  try {
-    localStorage.setItem("sandcastle-theme", theme);
-  } catch {
-    // Persistence is best-effort.
-  }
-};
 export class AppShell extends ShellElement {
   private source: DataSource = createDataSource();
   constructor() {

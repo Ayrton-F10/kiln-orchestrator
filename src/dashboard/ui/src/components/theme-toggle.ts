@@ -1,3 +1,5 @@
+import type { AppState } from "../types.js";
+
 const styles = `
   * { box-sizing: border-box; }
   :host { display: inline-flex; }
@@ -33,5 +35,39 @@ export class ThemeToggle extends HTMLElement {
 export const defineThemeToggle = (): void => {
   if (!customElements.get("theme-toggle")) {
     customElements.define("theme-toggle", ThemeToggle);
+  }
+};
+
+/** The theme stored in the browser, or the system preference. */
+export const readTheme = (): AppState["theme"] => {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem("sandcastle-theme");
+  } catch {
+    // Persistence is best-effort.
+  }
+  const preferred =
+    stored ??
+    (globalThis.matchMedia?.("(prefers-color-scheme: light)").matches === true
+      ? "light"
+      : "dark");
+  return preferred === "light" ? "light" : "dark";
+};
+
+/** Apply a theme to the document and the host element. */
+export const applyTheme = (
+  host: HTMLElement,
+  theme: AppState["theme"],
+): void => {
+  document.documentElement.dataset.theme = theme;
+  host.setAttribute("theme", theme);
+};
+
+/** Persist a theme, best-effort. */
+export const storeTheme = (theme: AppState["theme"]): void => {
+  try {
+    localStorage.setItem("sandcastle-theme", theme);
+  } catch {
+    // Persistence is best-effort.
   }
 };

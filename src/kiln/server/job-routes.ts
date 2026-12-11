@@ -7,27 +7,18 @@
  * nothing.
  */
 
-import { Duration, Effect } from "effect";
+import { Effect } from "effect";
 import { json, parseJson, readBody } from "../../dashboard/http.js";
 import type { Route, RouteContext } from "../../dashboard/route-types.js";
-import { isTerminalJobStatus } from "./job-types.js";
-import type { JobStatus } from "./job-types.js";
 import type { JobResult, JobService } from "./job-service-types.js";
 import { authorized } from "./kiln-auth.js";
 import { submitJobSchema } from "./job-payload.js";
-
-/** How often the SSE tail asks the store for new events. */
-const EVENT_POLL_MS = 500;
+import { streamJobEvents } from "./job-routes-events.js";
+import type { JobRouteInput } from "./job-routes-events.js";
 
 const JOB_EVENTS = /^\/api\/jobs\/(?<id>[^/]+)\/events$/u;
 const JOB_ACTION = /^\/api\/jobs\/(?<id>[^/]+)\/(?<action>abort|rerun|retry)$/u;
 const JOB_ONE = /^\/api\/jobs\/(?<id>[^/]+)$/u;
-
-/** The service and token one job route set closes over. */
-interface JobRouteInput {
-  readonly service: JobService;
-  readonly token: string;
-}
 
 /**
  * The URL-decoded id a pattern captures, or undefined. A malformed escape
@@ -141,92 +132,20 @@ const actOnJob = (
   return Effect.void;
 };
 
-const writeEvent = (context: RouteContext, payload: string): void => {
-  context.response.write(`data: ${payload}\n\n`);
-};
-
-const writeDone = (context: RouteContext, status: JobStatus): void => {
-  context.response.write(
-    `event: done\ndata: ${JSON.stringify({ status })}\n\n`,
-  );
-};
-
-/** What a tail remembers between polls. */
-interface TailState {
-  closed: boolean;
-  cursor: number;
-}
-
-/** Write every new event; true when the job is terminal and the tail is over. */
-const replayEvents = (
-  context: RouteContext,
-  input: { readonly service: JobService; readonly id: string },
-  state: TailState,
-): boolean => {
-  for (const event of input.service.events(input.id, state.cursor)) {
-    if (state.closed) {
-      // The client went away mid-replay; stop rather than write to a dead
-      // response.
-      return true;
-    }
-    state.cursor = event.id;
-    writeEvent(context, JSON.stringify(event));
-  }
-  const detail = input.service.get(input.id);
-  if (detail !== undefined && !isTerminalJobStatus(detail.job.status)) {
-    return false;
-  }
-  if (!state.closed) {
-    writeDone(context, detail?.job.status ?? "failed");
-  }
-  return true;
-};
-
-/** Replay a job's timeline, then tail it until the job is terminal. */
-const streamJobEvents = (
-  context: RouteContext,
-  url: URL,
-  input: JobRouteInput,
-): Effect.Effect<void> =>
-  Effect.gen(function* () {
-    if (!authorized(context, input.token)) {
-      return;
-    }
+/** The route that follows one job's event stream. */
+const eventsRoute = (input: JobRouteInput): Route => ({
+  method: "GET",
+  matches: (url) => matchId(url, JOB_EVENTS) !== undefined,
+  handle: (context, url) => {
     const id = matchId(url, JOB_EVENTS);
-    if (id === undefined || input.service.get(id) === undefined) {
-      json(context.response, 404, { error: "Job not found." });
-      return;
-    }
-    context.response.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    });
-    context.response.write(": connected\n\n");
-    const after = Number(url.searchParams.get("after") ?? "0");
-    const state: TailState = {
-      closed: false,
-      cursor: Number.isFinite(after) ? after : 0,
-    };
-    context.response.on("close", () => {
-      state.closed = true;
-    });
-    // A write to a response the client already dropped can emit "error"; an
-    // unhandled one would be an uncaught exception in the daemon.
-    context.response.on("error", () => {
-      state.closed = true;
-    });
-    for (;;) {
-      if (
-        state.closed ||
-        replayEvents(context, { service: input.service, id }, state)
-      ) {
-        break;
-      }
-      yield* Effect.sleep(Duration.millis(EVENT_POLL_MS));
-    }
-    context.response.end();
-  });
+    return id === undefined
+      ? Effect.void
+      : streamJobEvents(context, input, {
+          id,
+          after: Number(url.searchParams.get("after") ?? "0"),
+        });
+  },
+});
 
 /** The job routes, matched ahead of the dashboard's built-in table. */
 export const jobRoutes = (input: JobRouteInput): readonly Route[] => [
@@ -255,11 +174,7 @@ export const jobRoutes = (input: JobRouteInput): readonly Route[] => [
       return Effect.void;
     },
   },
-  {
-    method: "GET",
-    matches: (url) => matchId(url, JOB_EVENTS) !== undefined,
-    handle: (context, url) => streamJobEvents(context, url, input),
-  },
+  eventsRoute(input),
   {
     method: "POST",
     matches: (url) => matchId(url, JOB_ACTION) !== undefined,
