@@ -3,6 +3,7 @@
 // and the Node version, so scripts/lint-ratchet.ts can report it as a normal
 // ratchet failure instead of letting a raw stack trace escape.
 
+import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import type { Counts, Violation } from "./lint-ratchet-core.ts";
 import { countViolations } from "./lint-ratchet-core.ts";
@@ -23,20 +24,91 @@ export interface CollectorFailure {
 const command = ({ bin, args }: CollectorFailure): string =>
   [bin, ...args].join(" ");
 
+const joinWithOr = (items: readonly string[]): string =>
+  items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} or ${items.at(-1) ?? ""}`;
+
+/**
+ * "22 or 24 LTS, or 26+" for the LTS and newer releases NODE_RANGE names, so
+ * the prose cannot drift from package.json. Undefined for a range this does
+ * not recognise; callers then quote the range alone.
+ */
+const supportedReleases = (range: string): string | undefined => {
+  const lts: string[] = [];
+  let newer: string | undefined;
+  for (const part of range.split("||").map((p) => p.trim())) {
+    const caret = /^\^(?<major>\d+)$/u.exec(part);
+    if (caret !== null) {
+      const { groups } = caret;
+      const major = Number(groups?.["major"]);
+      if (major % 2 !== 0) {
+        return undefined;
+      }
+      lts.push(String(major));
+      continue;
+    }
+    const atLeast = /^>=(?<major>\d+)$/u.exec(part);
+    if (atLeast === null) {
+      return undefined;
+    }
+    const { groups } = atLeast;
+    newer = groups?.["major"];
+  }
+  if (lts.length === 0) {
+    return newer === undefined ? undefined : `${newer}+`;
+  }
+  return newer === undefined
+    ? `${joinWithOr(lts)} LTS`
+    : `${joinWithOr(lts)} LTS, or ${newer}+`;
+};
+
+/** The fix for dependency-cruiser's unsupported-Node error. */
+const nodeFix = (): string => {
+  const releases = supportedReleases(NODE_RANGE);
+  return `${releases === undefined ? "Use a supported Node release" : `Use Node ${releases}`}. package.json engines.node is "${NODE_RANGE}".`;
+};
+
+/** dependency-cruiser, by the name of the binary. */
+const isDepcruise = ({ bin }: CollectorFailure): boolean =>
+  path.basename(bin).replace(/\.(?:cmd|exe)$/u, "") === "depcruise";
+
+const UNSUPPORTED_NODE =
+  /node version.*not supported|runs on these node versions/iu;
+
+/**
+ * Only dependency-cruiser has the unsupported-Node failure, and only when its
+ * stderr says so: another command, or a depcruise error about a config or a
+ * missing binary, must not be blamed on the Node version.
+ */
+const isUnsupportedNode = (failure: CollectorFailure): boolean =>
+  isDepcruise(failure) && UNSUPPORTED_NODE.test(failure.stderr);
+
+/** Why the command failed, and what to do about it. */
+const diagnosis = (failure: CollectorFailure): readonly string[] =>
+  isUnsupportedNode(failure)
+    ? [
+        "dependency-cruiser does not run on odd or non-LTS Node releases such as 25.",
+        nodeFix(),
+      ]
+    : [
+        "The command exited non-zero without writing anything to stdout. Its stderr above is the only diagnostic; a missing binary, a permission error, or a command-line error can all cause this.",
+      ];
+
 /**
  * The text for a collector failure: the command, its stderr verbatim, the
- * Node version the ratchet saw, and both the likely cause and the fix.
+ * Node version the ratchet saw, and the diagnosis. The Node cause is only
+ * stated for dependency-cruiser's unsupported-Node error.
  */
 export const formatCollectorFailure = (failure: CollectorFailure): string =>
   [
     `The collector command failed: ${command(failure)}`,
     "",
     "It wrote this to stderr:",
-    failure.stderr,
+    failure.stderr === "" ? "(nothing)" : failure.stderr,
     "",
     `The ratchet ran on Node ${failure.node}.`,
-    "dependency-cruiser does not run on odd or non-LTS Node releases such as 25.",
-    `Use Node 22 or 24 LTS, or 26+. package.json engines.node is "${NODE_RANGE}".`,
+    ...diagnosis(failure),
   ].join("\n");
 
 /** A collector command that exited non-zero with empty stdout. */

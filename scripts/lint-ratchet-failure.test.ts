@@ -31,6 +31,30 @@ describe("collector failure", () => {
     expect(message).toContain(`"${NODE_RANGE}"`);
   });
 
+  it("does not blame Node for another collector's failure", () => {
+    const message = formatCollectorFailure({
+      ...details,
+      bin: "/repo/node_modules/.bin/oxlint",
+      args: ["--format", "json"],
+      stderr: "",
+    });
+    expect(message).toContain("oxlint --format json");
+    expect(message).toContain("(nothing)");
+    expect(message).not.toContain("dependency-cruiser");
+    expect(message).not.toContain("Use Node");
+    expect(message).not.toContain(NODE_RANGE);
+  });
+
+  it("does not blame Node for a depcruise failure with other stderr", () => {
+    const message = formatCollectorFailure({
+      ...details,
+      stderr: "Cannot find config .dependency-cruiser.mjs",
+    });
+    expect(message).toContain("Cannot find config .dependency-cruiser.mjs");
+    expect(message).not.toContain("does not run on odd or non-LTS");
+    expect(message).not.toContain(NODE_RANGE);
+  });
+
   it("keeps the command and Node version on the error", () => {
     const failure = new CollectorFailureError(details);
     expect(failure).toMatchObject(details);
