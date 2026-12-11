@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { copyFile, mkdtemp, rm, symlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import pkg from "../package.json" with { type: "json" };
 import {
   CollectorFailureError,
   CollectorFailuresError,
   NODE_RANGE,
   collectSources,
   formatCollectorFailure,
+  reportCollectorFailure,
 } from "./lint-ratchet-failure.ts";
 import { run } from "./lint-ratchet-sources.ts";
 
@@ -99,5 +104,80 @@ describe("collector failure", () => {
       node: process.versions.node,
     });
     await expect(result).rejects.toThrow(stderr);
+  });
+
+  it("reports a real command's unsupported-Node failure instead of a pass", async () => {
+    const stderr =
+      "Your node version (25.1.0) is not supported. It runs on these node versions: ^22||^24||>=26";
+    const script = `process.stderr.write(${JSON.stringify(stderr)}); process.exit(2);`;
+    // dependency-cruiser's diagnosis is keyed on the binary's name, so run the
+    // real Node binary (process.execPath) through an executable named
+    // "depcruise". The failure still goes through the real command runner.
+    const directory = await mkdtemp(path.join(os.tmpdir(), "depcruise-"));
+    const bin = path.join(
+      directory,
+      process.platform === "win32" ? "depcruise.exe" : "depcruise",
+    );
+    try {
+      await symlink(process.execPath, bin);
+    } catch {
+      // Windows may need a privilege to create a symlink.
+      await copyFile(process.execPath, bin);
+    }
+    try {
+      const caught = await run(bin, ["-e", script]).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(caught).toBeInstanceOf(CollectorFailureError);
+      const failure = caught as CollectorFailureError;
+      const message = formatCollectorFailure(failure);
+
+      expect(message).toContain(
+        `The collector command failed: ${bin} -e ${script}`,
+      );
+      expect(message).toContain(stderr);
+      expect(message).toContain(
+        `The ratchet ran on Node ${process.versions.node}.`,
+      );
+      expect(message).toContain(
+        "dependency-cruiser does not run on odd or non-LTS Node releases such as 25.",
+      );
+      expect(message).toContain("Use Node 22 or 24 LTS, or 26+.");
+      // The rendered range is package.json#engines.node, so neither drifts.
+      expect(NODE_RANGE).toBe(pkg.engines.node);
+      expect(message).toContain(
+        `package.json engines.node is "${pkg.engines.node}"`,
+      );
+
+      expect(message).not.toContain("0 violations");
+      expect(message).not.toContain("none new");
+
+      const write = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      try {
+        expect(reportCollectorFailure(failure)).toBe(true);
+        const output = write.mock.calls
+          .map(([chunk]) => String(chunk))
+          .join("");
+        expect(output).toContain(stderr);
+        expect(output).not.toContain("0 violations");
+        expect(output).not.toContain("none new");
+      } finally {
+        write.mockRestore();
+      }
+
+      // A failed collector must stay a failure, never an empty violation set.
+      await expect(
+        collectSources("test ratchet", [
+          async () => {
+            throw failure;
+          },
+        ]),
+      ).rejects.toBeInstanceOf(CollectorFailuresError);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
