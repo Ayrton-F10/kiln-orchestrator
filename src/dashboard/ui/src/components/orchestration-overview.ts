@@ -255,7 +255,6 @@ export class OrchestrationOverview extends HTMLElement {
       return;
     }
     const tasks = orderTasks(group.tasks);
-    const merger = group.globalChips.find((chip) => chip.phase === "merger");
     this.titleMarkup = this.patchMarkup({
       selector: ".title-row",
       markup: titleMarkup(group),
@@ -268,7 +267,7 @@ export class OrchestrationOverview extends HTMLElement {
     });
     this.deliverablesMarkup = this.patchMarkup({
       selector: ".deliverables",
-      markup: deliverablesMarkup(group, tasks, merger),
+      markup: deliverablesMarkup(group, tasks),
       previous: this.deliverablesMarkup,
       disclosure: "data-brief",
     });

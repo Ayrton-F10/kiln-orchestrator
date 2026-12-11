@@ -84,9 +84,9 @@ const phaseRow = (chip: PhaseChipModel, label: string): string =>
  */
 const integrationStatus = (
   task: TaskRowModel,
-  merger: PhaseChipModel | undefined,
   group: OrchestrationGroupModel,
 ): { readonly label: string; readonly status: ChipStatus } => {
+  const merger = task.integration;
   if (task.outcome?.noChanges === true) {
     return { label: "No changes", status: "completed" };
   }
@@ -115,10 +115,7 @@ export const taskStatusLine = (task: TaskRowModel): string => {
     return "Blocked";
   }
   if (task.status === "running") {
-    const phase = lastMatching(
-      task.chips,
-      (chip) => chip.status === "running",
-    );
+    const phase = lastMatching(task.chips, (chip) => chip.status === "running");
     return phase === undefined
       ? statusLabels[task.status]
       : `${PHASE_LABEL[phase.phase]} · ${statusLabels[phase.status]}`;
@@ -149,15 +146,12 @@ const phaseLabel = (task: TaskRowModel, chip: PhaseChipModel): string => {
  */
 export const taskPhaseList = (
   task: TaskRowModel,
-  merger: PhaseChipModel | undefined,
   group: OrchestrationGroupModel,
 ): string => {
-  const integration = integrationStatus(task, merger, group);
+  const integration = integrationStatus(task, group);
   const rows = [
-    ...task.chips.map((chip) =>
-      phaseRow(chip, phaseLabel(task, chip)),
-    ),
-    `<li class="phase ${integration.status}">${statusIcon(integration.status)}${phaseLink(merger, `Integration · ${integration.label}`)}</li>`,
+    ...task.chips.map((chip) => phaseRow(chip, phaseLabel(task, chip))),
+    `<li class="phase ${integration.status}">${statusIcon(integration.status)}${phaseLink(task.integration, `Integration · ${integration.label}`)}</li>`,
   ].join("");
   return `<ul class="phases">${rows}</ul>`;
 };
@@ -166,7 +160,10 @@ export const taskPhaseList = (
 export const orchestrationPhases = (group: OrchestrationGroupModel): string => {
   const rows = group.globalChips
     .map((chip) =>
-      phaseRow(chip, `${PHASE_LABEL[chip.phase]} · ${statusLabels[chip.status]}`),
+      phaseRow(
+        chip,
+        `${PHASE_LABEL[chip.phase]} · ${statusLabels[chip.status]}`,
+      ),
     )
     .join("");
   return rows === "" ? "" : `<ul class="phases orchestration">${rows}</ul>`;

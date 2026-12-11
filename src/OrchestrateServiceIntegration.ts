@@ -50,6 +50,8 @@ export interface IntegrationParams {
   readonly makeSandbox: MakeSandbox;
   readonly orchestrationId: string;
   readonly orchestrationName: string;
+  /** The wave being integrated, so each wave's merger has its own run. */
+  readonly wave: number;
   readonly signal: AbortSignal;
   readonly state: OrchestrationState;
   readonly plan: OrchestrationPlan;
@@ -135,6 +137,7 @@ const mergerTracking = (params: IntegrationParams): Tracking =>
     orchestrationId: params.orchestrationId,
     orchestrationName: params.orchestrationName,
     phase: "merger",
+    wave: params.wave,
   });
 
 /**

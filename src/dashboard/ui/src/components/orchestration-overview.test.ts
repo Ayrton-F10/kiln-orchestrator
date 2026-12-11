@@ -64,6 +64,7 @@ const completed: TaskRowModel = {
       runId: "skip",
     },
   ],
+  integration: { phase: "merger", label: "Merger", status: "completed" },
 };
 const failed: TaskRowModel = {
   ...completed,
@@ -148,6 +149,7 @@ test("groups a deliverable's phases under the deliverable, not under a phase", (
           },
           { phase: "fixer", label: "Fixer", status: "queued" },
         ],
+        integration: { phase: "merger", label: "Merger", status: "queued" },
       },
       { ...completed, key: "second", title: "Ship the thing", index: 2 },
     ],
@@ -218,6 +220,7 @@ test("summarizes older PR-Agent failures and titles unnamed orchestrations from 
         ...completed,
         status: "failed",
         outcome: undefined,
+        integration: { phase: "merger", label: "Merger", status: "queued" },
         chips: [
           {
             phase: "reviewer",
