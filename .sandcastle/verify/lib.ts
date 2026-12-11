@@ -59,7 +59,7 @@ const CHEAP_MODELS: Record<Agent, string> = {
   pi: "anthropic/claude-haiku-5-5", // pi takes provider/id
   codex: "gpt-6-luna", // "most efficient" Codex model
   cursor: "composer-2", // init's default; cheapest id unconfirmed
-  opencode: "opencode/big-pickle", // free on OpenCode Zen
+  opencode: "tokenharbor/deepseek-v4.1-flash-1017", // Token Harbor's cheap model
   copilot: "claude-haiku-4.5", // 0.33x premium requests
 };
 
