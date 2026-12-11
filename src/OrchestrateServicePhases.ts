@@ -12,9 +12,10 @@ const runMerger = (params: {
   readonly phases: PhasesParams;
   readonly resolved: ResolvedPlan;
   readonly integratedTasks: Set<string>;
+  readonly wave: number;
 }): Effect.Effect<void, OrchestrateError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    const { phases, resolved, integratedTasks } = params;
+    const { phases, resolved, integratedTasks, wave } = params;
     const completed = phases.state.results.filter(
       (result) =>
         result.status === "completed" && !integratedTasks.has(result.task.key),
@@ -34,6 +35,7 @@ const runMerger = (params: {
       makeSandbox: phases.makeSandbox,
       orchestrationId: phases.orchestrationId,
       orchestrationName: phases.orchestrationName,
+      wave,
       signal: phases.signal,
       state: phases.state,
       plan: resolved.plan,
@@ -87,7 +89,8 @@ export const runOrchestrationPhases = (
       },
       // Integrate each wave before the next one starts, so a dependent
       // deliverable forks from code that contains its dependencies.
-      afterWave: () => runMerger({ phases: params, resolved, integratedTasks }),
+      afterWave: (wave) =>
+        runMerger({ phases: params, resolved, integratedTasks, wave }),
     });
     if (signal.aborted) {
       return;

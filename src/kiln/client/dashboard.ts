@@ -80,8 +80,7 @@ const send = (state: ClientState, path: string, body: unknown): void => {
     path,
     body,
   }).catch((error: unknown) => {
-    const failure =
-      error instanceof Error ? error : new Error(String(error));
+    const failure = error instanceof Error ? error : new Error(String(error));
     state.failures.push(failure);
     if (!state.warned) {
       state.warned = true;
@@ -114,16 +113,23 @@ interface BridgeInput {
 const ensureRun = (state: ClientState, input: BridgeInput): DashboardRun => {
   const { runId, label, meta } = input;
   const existing = state.runs.get(runId);
-  if (existing !== undefined) {
+  if (existing !== undefined && existing.status === "running") {
     if (meta !== undefined) {
       existing.meta = meta;
     }
     return existing;
   }
+  // A terminal run id can start again: a phase that reruns, or a phase shared
+  // by every wave, like the merger. Reopen it as a fresh run, keeping what
+  // the dashboard already showed for it.
   const run = makeRun(runId, label, {
     ...(meta === undefined ? {} : { meta }),
     ...(state.options.vcs === undefined ? {} : { vcs: state.options.vcs }),
   });
+  if (existing !== undefined) {
+    run.events.push(...existing.events);
+    run.checkpoint = existing.checkpoint;
+  }
   state.runs.set(runId, run);
   send(state, "/api/ingest/run", {
     runId,
@@ -203,10 +209,7 @@ const addWorkspace = (state: ClientState, cwd: string): Promise<void> =>
     return undefined;
   });
 
-const removeWorkspace = (
-  state: ClientState,
-  cwd: string,
-): Promise<boolean> =>
+const removeWorkspace = (state: ClientState, cwd: string): Promise<boolean> =>
   sendRequest({
     target: state.options,
     method: "DELETE",

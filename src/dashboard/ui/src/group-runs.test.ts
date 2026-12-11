@@ -256,6 +256,65 @@ describe("groupRuns", () => {
     expect(reviewer?.partial).toBe(true);
   });
 
+  it("matches a deliverable's integration to its own wave", () => {
+    const mergeOf = (wave: number, status: DashboardRun["status"]) => ({
+      overrides: {
+        status,
+        meta: {
+          orchestrationId: "orch-1",
+          orchestrationName: "phase chips",
+          phase: "merger" as const,
+          wave,
+        },
+      },
+    });
+    const grouped = groupRuns(
+      [
+        run("impl-1", "implementer", { taskKey: "first" }),
+        run("merge-1", "merger", mergeOf(1, "completed")),
+        run("impl-2", "implementer", {
+          taskKey: "second",
+          overrides: { status: "running" },
+        }),
+      ],
+      [
+        plan({
+          globalPhases: ["planner", "merger"],
+          tasks: [
+            plan().tasks[0],
+            {
+              key: "second",
+              title: "Second",
+              body: "",
+              branch: "second",
+              acceptance: [],
+              dependsOn: ["data-layer"],
+              index: 2,
+              wave: 2,
+            },
+          ],
+        }),
+      ],
+    );
+    const first = grouped.orchestrations[0].tasks.find(
+      (task) => task.key === "data-layer",
+    );
+    const second = grouped.orchestrations[0].tasks.find(
+      (task) => task.key === "second",
+    );
+    // The first wave is integrated; the second has not been yet.
+    expect(first?.integration).toMatchObject({
+      status: "completed",
+      runId: "merge-1",
+    });
+    expect(second?.integration).toStrictEqual({
+      phase: "merger",
+      label: "Merger",
+      status: "queued",
+      error: undefined,
+    });
+  });
+
   it("orders deliverables by wave, then plan position", () => {
     const grouped = groupRuns(
       [],

@@ -91,16 +91,23 @@ export const trackPhase = (
     readonly orchestrationName: string;
     readonly phase: PhaseKind;
     readonly task?: PhaseTask;
+    /** The wave an orchestration-wide phase belongs to, like the merger. */
+    readonly wave?: number;
   },
 ): Tracking => {
   if (dashboard === undefined) {
     return { runId: "", bridge: undefined };
   }
-  const { orchestrationId, orchestrationName, phase, task } = params;
-  const runId =
-    task === undefined
+  const { orchestrationId, orchestrationName, phase, task, wave } = params;
+  const runIdFor = (): string => {
+    if (task !== undefined) {
+      return `${orchestrationId}:${phase}:${task.key}`;
+    }
+    return wave === undefined
       ? `${orchestrationId}:${phase}`
-      : `${orchestrationId}:${phase}:${task.key}`;
+      : `${orchestrationId}:${phase}:${wave}`;
+  };
+  const runId = runIdFor();
   const meta: RunMeta = {
     orchestrationId,
     orchestrationName,
@@ -113,6 +120,7 @@ export const trackPhase = (
           wave: task.wave,
           taskIndex: task.index,
         }),
+    ...(task === undefined && wave !== undefined ? { wave } : {}),
   };
   const bridge = dashboard.createLoggingBridge(
     runId,

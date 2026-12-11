@@ -76,16 +76,23 @@ const makeRunEntry = (input: RunInput): DashboardRun => ({
   events: [],
 });
 
-/** Create the run if the server has not seen it, then announce it once. */
+/** Create the run if the server has not seen it, or reopen it if it stopped. */
 const registerRun = (registry: DashboardRegistry, input: RunInput): void => {
   const existing = registry.runs.get(input.runId);
-  if (existing !== undefined) {
+  if (existing !== undefined && existing.status === "running") {
     if (input.meta !== undefined) {
       existing.meta = input.meta;
     }
     return;
   }
+  // A run that already finished can start again — a rerun, or a phase shared
+  // by every wave, like the merger. Reopen it rather than folding the new
+  // events into a terminal record.
   const run = makeRunEntry(input);
+  if (existing !== undefined) {
+    run.events.push(...existing.events);
+    run.checkpoint = existing.checkpoint;
+  }
   registry.runs.set(run.runId, run);
   registry.publish({
     type: "run_started",
@@ -94,7 +101,10 @@ const registerRun = (registry: DashboardRegistry, input: RunInput): void => {
   });
 };
 
-const applyToRun = (registry: DashboardRegistry, event: DashboardEvent): void => {
+const applyToRun = (
+  registry: DashboardRegistry,
+  event: DashboardEvent,
+): void => {
   const run = registry.runs.get(event.runId);
   if (run !== undefined) {
     applyEventToRun(run, event);
