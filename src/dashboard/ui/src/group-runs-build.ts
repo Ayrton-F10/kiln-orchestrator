@@ -58,6 +58,8 @@ export interface TaskRowModel {
   readonly outcome?: OrchestrationTaskOutcome;
   readonly status: RunStatus;
   readonly chips: readonly PhaseChipModel[];
+  /** Where this deliverable's own wave's integration stands. */
+  readonly integration: PhaseChipModel;
 }
 
 /** One orchestration: a parent row with global phases and deliverable rows. */
@@ -135,18 +137,51 @@ const chipFor = (
   error: run?.error,
 });
 
+/** The last run that ran a phase, so a retried phase shows its latest try. */
+const lastRunForPhase = (
+  phase: PhaseKind,
+  runs: readonly DashboardRun[],
+): DashboardRun | undefined => {
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const run = runs[index];
+    if (run?.meta?.phase === phase) {
+      return run;
+    }
+  }
+  return undefined;
+};
+
 export const chipsFor = (
   phases: readonly PhaseKind[],
   runs: readonly DashboardRun[],
   task: OrchestrationPlanTask | undefined,
 ): PhaseChipModel[] =>
   orderPhases(phases).map((phase) =>
-    chipFor(
-      phase,
-      runs.find((run) => run.meta?.phase === phase),
-      task,
-    ),
+    chipFor(phase, lastRunForPhase(phase, runs), task),
   );
+
+/**
+ * The merger that integrated a wave. Each wave has its own, so a deliverable
+ * is matched to the wave it belongs to. Older state has one merger for the
+ * whole orchestration, which is still the right row for every deliverable.
+ */
+const integrationRun = (
+  wave: number,
+  runs: readonly DashboardRun[],
+): DashboardRun | undefined => {
+  const mergers = runs.filter((run) => run.meta?.phase === "merger");
+  const waveTagged = mergers.some((run) => run.meta?.wave !== undefined);
+  if (!waveTagged) {
+    return mergers.at(-1);
+  }
+  for (let index = mergers.length - 1; index >= 0; index -= 1) {
+    const run = mergers[index];
+    if (run?.meta?.wave === wave) {
+      return run;
+    }
+  }
+  return undefined;
+};
 
 const doneAt = (runs: readonly DashboardRun[]): Date | undefined => {
   const times = runs
@@ -197,6 +232,7 @@ const buildTaskRow = (
         ? aggregate(chips.map((chip) => asRunStatus(chip.status)))
         : asRunStatus(task.outcome.status),
     chips,
+    integration: chipFor("merger", integrationRun(task.wave, runs), undefined),
   };
 };
 

@@ -72,6 +72,8 @@ const stateSchema = z.object({
     z.object({
       runId: z.string(),
       status: z.string(),
+      startedAt: z.string(),
+      finishedAt: z.string().optional(),
       iteration: z.number(),
       latestChanges: z.array(z.unknown()),
       events: z.array(z.unknown()),
@@ -254,6 +256,40 @@ describe("kiln server ingest", () => {
     expect(entry?.iteration).toBe(3);
     expect(entry?.latestChanges).toHaveLength(1);
     expect(entry?.events).toHaveLength(1);
+  });
+
+  it("reopens a finished run when the same id starts again", async () => {
+    const world = await makeWorld();
+    const server = await start(world);
+    const { token } = await readEntry();
+
+    await post(server, { path: "/api/ingest/run", body: run, token });
+    await post(server, {
+      path: "/api/ingest/event",
+      body: {
+        type: "run_completed",
+        runId: "run-a",
+        timestamp: "2026-12-01T00:03:00.000Z",
+      },
+      token,
+    });
+    const restartedAt = "2026-12-01T01:00:00.000Z";
+    const restarted = await post(server, {
+      path: "/api/ingest/run",
+      body: {
+        ...run,
+        startedAt: restartedAt,
+        meta: { ...run.meta, phase: "merger", taskKey: undefined },
+      },
+      token,
+    });
+
+    expect(restarted.status).toBe(200);
+    const state = await stateOf(server);
+    const entry = state.runs.find((candidate) => candidate.runId === "run-a");
+    expect(entry?.status).toBe("running");
+    expect(entry?.startedAt).toBe(restartedAt);
+    expect(entry?.finishedAt).toBeUndefined();
   });
 
   it("broadcasts an ingested run over the SSE stream", async () => {

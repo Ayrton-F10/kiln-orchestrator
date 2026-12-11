@@ -195,18 +195,16 @@ export const runWaves = (params: {
   readonly phases: PhasesParams;
   readonly resolved: ResolvedPlan;
   readonly retry: RetrySelection;
-  readonly afterWave: () => Effect.Effect<
-    void,
-    OrchestrateError,
-    FileSystem.FileSystem
-  >;
+  readonly afterWave: (
+    wave: number,
+  ) => Effect.Effect<void, OrchestrateError, FileSystem.FileSystem>;
 }): Effect.Effect<void, OrchestrateError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const { phases, resolved, retry, afterWave } = params;
     const { baseRef: startBaseRef } = phases;
     const failed = new Set<string>();
     let baseRef = startBaseRef;
-    for (const wave of resolved.waves) {
+    for (const [index, wave] of resolved.waves.entries()) {
       if (
         phases.signal.aborted ||
         phases.state.integrationError !== undefined ||
@@ -215,13 +213,10 @@ export const runWaves = (params: {
         return;
       }
       yield* runWave({ phases, resolved, wave, retry, failed, baseRef });
-      if (
-        phases.signal.aborted ||
-        phases.state.supervisionHalt !== undefined
-      ) {
+      if (phases.signal.aborted || phases.state.supervisionHalt !== undefined) {
         return;
       }
-      yield* afterWave();
+      yield* afterWave(index + 1);
       if (
         phases.signal.aborted ||
         phases.state.integrationError !== undefined ||

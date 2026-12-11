@@ -83,14 +83,13 @@ const taskBrief = (task: TaskRowModel): string =>
 export const taskRow = (
   task: TaskRowModel,
   group: OrchestrationGroupModel,
-  merger: PhaseChipModel | undefined,
 ): string => {
   const attention = taskNeedsAttention(task);
   const dependency = blockedDependency(task, group);
   const relevant = latestPhase(dependency ?? task);
   const reason = attentionReason(task, dependency, relevant);
   return `${taskRowHead(task, attention)}
-    ${taskPhaseList(task, merger, group)}
+    ${taskPhaseList(task, group)}
     ${attention ? taskRowNote(reason, relevant) : ""}
     ${taskBrief(task)}
   </article>`;
@@ -160,7 +159,6 @@ export const headMarkup = (
 export const deliverablesMarkup = (
   group: OrchestrationGroupModel,
   tasks: readonly TaskRowModel[],
-  merger: PhaseChipModel | undefined,
 ): string => {
   const attention = tasks.filter((task) => taskNeedsAttention(task)).length;
   const planner = group.globalChips.find((chip) => chip.phase === "planner");
@@ -171,7 +169,7 @@ export const deliverablesMarkup = (
   const body =
     tasks.length === 0
       ? `<p class="empty">${planner?.status === "running" ? "Waiting for the planner." : "No deliverables recorded."}</p>`
-      : `<div class="tasks">${tasks.map((task) => taskRow(task, group, merger)).join("")}</div>`;
+      : `<div class="tasks">${tasks.map((task) => taskRow(task, group)).join("")}</div>`;
   const orchestration = orchestrationPhases(group);
   return `
         ${
