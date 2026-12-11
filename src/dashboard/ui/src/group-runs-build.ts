@@ -9,6 +9,13 @@ import type {
   PhaseKind,
   RunStatus,
 } from "./types.js";
+import {
+  aggregate,
+  byWaveThenIndex,
+  doneAt,
+  earliestStart,
+  isTerminal,
+} from "./group-runs-status.js";
 
 /** Chip states. `blocked` is a plan state, never a live run state. */
 export type ChipStatus = RunStatus | "blocked";
@@ -80,34 +87,9 @@ export interface OrchestrationGroupModel {
   readonly runIds: readonly string[];
 }
 
-/**
- * Aggregate precedence: a failure anywhere wins, then something still running,
- * then work that has not started, and only then a finished orchestration.
- */
-const STATUS_RANK: Record<RunStatus, number> = {
-  failed: 0,
-  running: 1,
-  aborted: 2,
-  queued: 3,
-  completed: 4,
-};
-
-export const aggregate = (statuses: readonly RunStatus[]): RunStatus => {
-  if (statuses.length === 0) {
-    return "queued";
-  }
-  return statuses.reduce<RunStatus>(
-    (best, status) => (STATUS_RANK[status] < STATUS_RANK[best] ? status : best),
-    "completed",
-  );
-};
-
 /** Blocked chips use the aborted colour when aggregated into a run status. */
 export const asRunStatus = (status: ChipStatus): RunStatus =>
   status === "blocked" ? "aborted" : status;
-
-const isTerminal = (status: RunStatus): boolean =>
-  status === "completed" || status === "failed" || status === "aborted";
 
 export const orderPhases = (
   phases: readonly PhaseKind[],
@@ -183,28 +165,6 @@ const integrationRun = (
   return undefined;
 };
 
-const doneAt = (runs: readonly DashboardRun[]): Date | undefined => {
-  const times = runs
-    .map((run) => run.finishedAt)
-    .filter((value): value is string => value !== undefined)
-    .map((value) => new Date(value).getTime());
-  return times.length === 0 ? undefined : new Date(Math.max(...times));
-};
-
-export const earliestStart = (
-  runs: readonly DashboardRun[],
-): string | undefined => {
-  const starts = runs.map((run) => run.startedAt);
-  starts.sort((left, right) => left.localeCompare(right));
-  return starts[0];
-};
-
-export const byWaveThenIndex = (
-  left: { readonly wave: number; readonly index: number },
-  right: { readonly wave: number; readonly index: number },
-): number =>
-  left.wave === right.wave ? left.index - right.index : left.wave - right.wave;
-
 const buildTaskRow = (
   task: OrchestrationPlanTask,
   taskPhases: readonly PhaseKind[],
@@ -236,17 +196,55 @@ const buildTaskRow = (
   };
 };
 
+/**
+ * The orchestration's own phases. Integration is per wave now, so a plan with
+ * several waves gets a merger row for each one; older state with a single
+ * merger keeps its single row.
+ */
+const globalChipsFor = (
+  plan: OrchestrationPlan,
+  runs: readonly DashboardRun[],
+  tasks: readonly TaskRowModel[],
+): PhaseChipModel[] => {
+  const chips = chipsFor(
+    plan.globalPhases.filter((phase) => phase !== "merger"),
+    runs,
+    undefined,
+  );
+  if (!plan.globalPhases.includes("merger")) {
+    return chips;
+  }
+  const mergerRuns = runs.filter((run) => run.meta?.phase === "merger");
+  // The tasks arrive ordered by wave, so their distinct waves are ascending.
+  const waves = [...new Set(tasks.map((task) => task.wave))];
+  const waveTagged = mergerRuns.some((run) => run.meta?.wave !== undefined);
+  if (!waveTagged || waves.length <= 1) {
+    chips.push(chipFor("merger", mergerRuns.at(-1), undefined));
+    return chips;
+  }
+  for (const wave of waves) {
+    const run = mergerRuns.findLast(
+      (candidate) => candidate.meta?.wave === wave,
+    );
+    chips.push({
+      ...chipFor("merger", run, undefined),
+      label: `Merger · Wave ${wave}`,
+    });
+  }
+  return chips;
+};
+
 export const buildGroup = (
   plan: OrchestrationPlan,
   runs: readonly DashboardRun[],
 ): OrchestrationGroupModel => {
   const globalRuns = runs.filter((run) => run.meta?.taskKey === undefined);
-  const globalChips = chipsFor(plan.globalPhases, globalRuns, undefined);
   const ordered = [...plan.tasks];
   ordered.sort(byWaveThenIndex);
   const tasks = ordered.map((task) =>
     buildTaskRow(task, plan.taskPhases, runs),
   );
+  const globalChips = globalChipsFor(plan, globalRuns, tasks);
   const status =
     plan.outcome?.status ??
     aggregate([
