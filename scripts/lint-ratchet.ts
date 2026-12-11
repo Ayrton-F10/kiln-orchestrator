@@ -51,11 +51,14 @@ import type { Counts, Violation } from "./lint-ratchet-core.ts";
 import {
   baselineGrowth,
   compare,
-  countViolations,
   driftReport,
   report,
   shrink,
 } from "./lint-ratchet-core.ts";
+import {
+  collectSources,
+  reportCollectorFailure,
+} from "./lint-ratchet-failure.ts";
 import {
   ROOT,
   collectDepcruise,
@@ -169,10 +172,8 @@ const checkOverrides = async (): Promise<string[]> => {
     );
 };
 
-const collect = async (ratchet: Ratchet): Promise<Counts> => {
-  const sources = await Promise.all(ratchet.sources.map(async (c) => c()));
-  return countViolations(sources.flat());
-};
+const collect = async (ratchet: Ratchet): Promise<Counts> =>
+  collectSources(ratchet.name, ratchet.sources);
 
 const section = (title: string, lines: readonly string[]): string =>
   lines.length === 0
@@ -289,4 +290,11 @@ const MODES: Readonly<Record<string, () => Promise<void>>> = {
   "--shrink": async () => verify(true),
 };
 
-await (MODES[process.argv[2] ?? ""] ?? (async () => verify(false)))();
+try {
+  await (MODES[process.argv[2] ?? ""] ?? (async () => verify(false)))();
+} catch (error) {
+  if (!reportCollectorFailure(error)) {
+    throw error;
+  }
+  process.exitCode = 1;
+}
