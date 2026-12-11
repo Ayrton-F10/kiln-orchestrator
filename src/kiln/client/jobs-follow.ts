@@ -125,8 +125,15 @@ export const followJob = (
     const lines: Stream.Stream<string, JobClientError> = Stream.splitLines(
       Stream.decodeText(bytes),
     );
-    yield* Stream.runForEach(lines, (line) =>
-      handleLine(state, line, onEvent),
-    );
-    return { status: state.finalStatus ?? "failed", error: state.lastError };
+    yield* Stream.runForEach(lines, (line) => handleLine(state, line, onEvent));
+    if (state.finalStatus === undefined) {
+      // The server closed the stream without a `done` event: the daemon died or
+      // the connection dropped. The job may still be running, so do not report
+      // it as failed.
+      return yield* new JobClientError({
+        message:
+          "The job's event stream ended before the job finished. The Kiln server may have stopped; the job is still recorded in its store.",
+      });
+    }
+    return { status: state.finalStatus, error: state.lastError };
   });

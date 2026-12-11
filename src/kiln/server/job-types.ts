@@ -54,6 +54,8 @@ export interface StoredJob {
   readonly status: JobStatus;
   readonly idempotencyKey: string | undefined;
   readonly payload: JobPayload;
+  /** How many attempts the supervisor may make, including the first. */
+  readonly maxAttempts: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -133,6 +135,8 @@ export interface CreateJobInput {
   readonly kind: string;
   readonly payload: JobPayload;
   readonly idempotencyKey?: string;
+  /** How many attempts the supervisor may make. Defaults to the store's. */
+  readonly maxAttempts?: number;
 }
 
 /** The result of creating a job: the row, and whether it already existed. */
@@ -213,8 +217,16 @@ export interface JobStore {
   readonly read: (id: string) => StoredJob | undefined;
   /** The most recent jobs, newest first. */
   readonly list: (limit: number) => StoredJob[];
+  /** Jobs that are still running or leased, for startup recovery. */
+  readonly listOpen: () => StoredJob[];
+  /** How many jobs are in each state, for health and metrics. */
+  readonly statusCounts: () => Readonly<Record<JobStatus, number>>;
+  /** Delete a job and its job-channel events. Returns whether it existed. */
+  readonly remove: (id: string) => boolean;
   /** Move a job to a new status. Returns undefined when it does not exist. */
   readonly setStatus: (id: string, status: JobStatus) => StoredJob | undefined;
+  /** Raise the attempt budget after a person asks for another try. */
+  readonly setMaxAttempts: (id: string, maxAttempts: number) => boolean;
   /** Take the workspace lease for a job; undefined when a live one exists. */
   readonly acquireLease: (input: AcquireLeaseInput) => LeaseRecord | undefined;
   /** The workspace's lease, live or expired. */

@@ -12,10 +12,7 @@ import { Duration, Effect } from "effect";
 import { spawn } from "node:child_process";
 import { env } from "node:process";
 import { z } from "zod";
-import {
-  probeServerHealth,
-  readServerDiscovery,
-} from "../server/discovery.js";
+import { probeServerHealth, readServerDiscovery } from "../server/discovery.js";
 import type { ServerEntry } from "../server/discovery.js";
 import type { SubmitJobRequest } from "../server/job-payload.js";
 import { selfCommand } from "../server/job-worker-process.js";
@@ -44,6 +41,9 @@ const summarySchema = z.object({
 const remoteJobSchema = z.object({
   id: z.string(),
   status: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  maxAttempts: z.number(),
   payload: z.object({
     cwd: z.string(),
     taskFile: z.string(),
@@ -58,6 +58,8 @@ export type RemoteJob = z.infer<typeof remoteJobSchema>;
 
 const jobDetailSchema = z.object({ job: remoteJobSchema });
 
+const jobListSchema = z.object({ jobs: z.array(remoteJobSchema) });
+
 /**
  * The discovery entry of a server that answers its health probe. A stale entry
  * (a server that was killed) is not reused: a new one is started instead.
@@ -71,6 +73,34 @@ const readEntry = (): Effect.Effect<ServerEntry | undefined, JobClientError> =>
       discovery.status === "live" ? discovery.server : undefined,
     ),
   );
+
+/** The workspace a live server reports, when it reports one. */
+const serverWorkspace = (
+  url: string,
+): Effect.Effect<string | undefined, JobClientError> =>
+  Effect.tryPromise({
+    try: () => probeServerHealth(url),
+    catch: (cause) => new JobClientError({ message: String(cause) }),
+  }).pipe(Effect.map((health) => health?.workspace));
+
+/**
+ * Refuse a server that owns another workspace before submitting: jobs run in
+ * the server's workspace, so a live server for a different project cannot run
+ * this one's orchestration.
+ */
+const checkWorkspace = (
+  cwd: string,
+  entry: ServerEntry,
+): Effect.Effect<ServerEntry, JobClientError> =>
+  Effect.gen(function* () {
+    const workspace = yield* serverWorkspace(entry.url);
+    if (workspace === undefined || workspace === cwd) {
+      return entry;
+    }
+    return yield* new JobClientError({
+      message: `A Kiln server for ${workspace} is running, and it only runs jobs in its own workspace. Stop that server, or rerun with --local to run in this process.`,
+    });
+  });
 
 const spawnDetachedServer = (input: {
   readonly cwd: string;
@@ -121,7 +151,7 @@ export const ensureJobsServer = (input: {
   Effect.gen(function* () {
     const entry = yield* readEntry();
     if (entry !== undefined) {
-      return entry;
+      return yield* checkWorkspace(input.cwd, entry);
     }
     yield* Effect.try({
       try: () => {
@@ -134,7 +164,8 @@ export const ensureJobsServer = (input: {
           }`,
         }),
     });
-    return yield* waitForEntry(SERVER_WAIT_POLLS);
+    const started = yield* waitForEntry(SERVER_WAIT_POLLS);
+    return yield* checkWorkspace(input.cwd, started);
   });
 
 /** Submit a job and return its id. */
@@ -167,11 +198,47 @@ export const readJob = (
   Effect.gen(function* () {
     const response = yield* send(
       target,
-      HttpClientRequest.get(new URL(`/api/jobs/${encodeURIComponent(id)}`, target.url)),
+      HttpClientRequest.get(
+        new URL(`/api/jobs/${encodeURIComponent(id)}`, target.url),
+      ),
     );
     const body = yield* readJson(yield* ensureOk(response));
     const detail = yield* decode(jobDetailSchema, body, "job");
     return detail.job;
+  });
+
+/** List the most recent jobs, newest first. */
+export const listJobs = (
+  target: JobsTarget,
+  limit: number,
+): Effect.Effect<readonly RemoteJob[], JobClientError, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const response = yield* send(
+      target,
+      HttpClientRequest.get(
+        new URL(`/api/jobs?limit=${String(limit)}`, target.url),
+      ),
+    );
+    const body = yield* readJson(yield* ensureOk(response));
+    const list = yield* decode(jobListSchema, body, "job list");
+    return list.jobs;
+  });
+
+/** Ask the server to act on a job and return its new summary. */
+export const actOnJob = (
+  target: JobsTarget,
+  id: string,
+  action: "abort" | "rerun" | "retry",
+): Effect.Effect<JobSummary, JobClientError, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const response = yield* send(
+      target,
+      HttpClientRequest.post(
+        new URL(`/api/jobs/${encodeURIComponent(id)}/${action}`, target.url),
+      ),
+    );
+    const body = yield* readJson(yield* ensureOk(response));
+    return yield* decode(summarySchema, body, "job response");
   });
 
 /** Abort a job. A failure here is ignored: the request may race the exit. */
@@ -184,4 +251,7 @@ export const abortJob = (
     HttpClientRequest.post(
       new URL(`/api/jobs/${encodeURIComponent(id)}/abort`, target.url),
     ),
-  ).pipe(Effect.flatMap((response) => ensureOk(response)), Effect.ignore);
+  ).pipe(
+    Effect.flatMap((response) => ensureOk(response)),
+    Effect.ignore,
+  );

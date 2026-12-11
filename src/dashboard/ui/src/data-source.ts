@@ -1,4 +1,5 @@
 import { dashboardApi } from "./dashboard-url.js";
+import { fetchJob } from "./data-source-job.js";
 import {
   isDashboardState,
   isIssuesResult,
@@ -8,16 +9,15 @@ import {
 } from "./data-source-guards.js";
 import { isRecord, readJson, stringField } from "./dom.js";
 import type { DataSource, DataSourceHandlers } from "./data-source-contract.js";
-import { mockIssues, mockRuns } from "./data-source-mock.js";
+import { MockDataSource } from "./data-source-mock-source.js";
 import type {
-  DashboardRun,
   DashboardState,
   IssuesResult,
+  JobView,
   OrchestrationHistory,
   OrchestrationHistoryEdit,
   ProjectConfig,
   PublishWorkGraphResult,
-  StreamEvent,
   WorkGraphResult,
 } from "./types.js";
 
@@ -48,90 +48,6 @@ const messageFrom = async (
     ? (stringField(payload, "error") ?? fallback)
     : fallback;
 };
-
-/** In-memory data source that simulates SSE updates on a timer. */
-export class MockDataSource implements DataSource {
-  private readonly runs: DashboardRun[];
-  private timer: ReturnType<typeof setInterval> | null = null;
-
-  constructor(runs: DashboardRun[] = mockRuns()) {
-    this.runs = runs.map((run) => ({ ...run }));
-  }
-
-  private snapshot(): DashboardState {
-    return { runs: this.runs.map((run) => ({ ...run })), graph: [] };
-  }
-
-  async getState(): Promise<DashboardState> {
-    return this.snapshot();
-  }
-
-  subscribe(handlers: DataSourceHandlers): () => void {
-    handlers.onStatus("live");
-    handlers.onState(this.snapshot());
-    let iteration = 4;
-    this.timer = setInterval(() => {
-      const running = this.runs.find((run) => run.status === "running");
-      if (running === undefined) {
-        return;
-      }
-      running.iteration = iteration++;
-      const message = `Iteration ${String(running.iteration)} started`;
-      running.events = [
-        ...running.events,
-        {
-          type: "iteration_started",
-          iteration: running.iteration,
-          timestamp: new Date().toISOString(),
-          message,
-        } satisfies StreamEvent,
-      ];
-      handlers.onState(this.snapshot());
-    }, 4000);
-    return () => {
-      if (this.timer !== null) {
-        clearInterval(this.timer);
-      }
-      this.timer = null;
-    };
-  }
-
-  async rerun(): Promise<void> {
-    throw new Error("Rerunning a step requires a live dashboard.");
-  }
-
-  async getProjectConfig(): Promise<ProjectConfig> {
-    return {};
-  }
-
-  async getIssues(): Promise<IssuesResult> {
-    return {
-      tracker: "github-issues",
-      issues: mockIssues(),
-      canPublish: false,
-    };
-  }
-
-  async getWorkGraph(): Promise<WorkGraphResult> {
-    return { graph: { version: 1, revision: 0, nodes: [] } };
-  }
-
-  async publishWorkGraph(): Promise<PublishWorkGraphResult> {
-    throw new Error("Publishing sub-issues requires a live dashboard.");
-  }
-
-  async editHistory(): Promise<OrchestrationHistory> {
-    throw new Error("Editing history requires a live dashboard.");
-  }
-
-  async abort(runId: string): Promise<void> {
-    const run = this.runs.find((candidate) => candidate.runId === runId);
-    if (run !== undefined) {
-      run.status = "aborted";
-      run.finishedAt = new Date().toISOString();
-    }
-  }
-}
 
 /** Data source backed by the local Sandcastle dashboard server. */
 export class RealDataSource implements DataSource {
@@ -271,6 +187,13 @@ export class RealDataSource implements DataSource {
       (status) => `Unable to update orchestration (HTTP ${String(status)}).`,
     );
     return readJson(response, isOrchestrationHistory);
+  }
+
+  async getJob(
+    orchestrationId: string,
+    signal: AbortSignal,
+  ): Promise<JobView | undefined> {
+    return fetchJob(this.cwd, orchestrationId, signal);
   }
 
   async rerun(runId: string): Promise<void> {

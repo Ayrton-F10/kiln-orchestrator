@@ -3,6 +3,7 @@
  * it shares: one map of active workers, keyed by job id.
  */
 
+import { hostname } from "node:os";
 import type {
   AttemptRecord,
   AttemptStatus,
@@ -10,7 +11,11 @@ import type {
   LeaseRecord,
   StoredJob,
 } from "./job-types.js";
-import type { JobWorker, JobWorkerSpawner } from "./job-service-types.js";
+import type {
+  JobServiceOptions,
+  JobWorker,
+  JobWorkerSpawner,
+} from "./job-service-types.js";
 import { nowIso } from "./store-db.js";
 import type { WorkspaceStore } from "./store-types.js";
 
@@ -20,11 +25,16 @@ export interface ActiveJob {
   readonly lease: LeaseRecord;
   readonly attempt: AttemptRecord;
   readonly worker: JobWorker;
+  /** The wall-clock bound this worker runs under. */
+  readonly timeoutMs: number;
   cancelled: boolean;
+  /** The job's wall-clock bound passed; the exit settles it as a timeout. */
+  timedOut: boolean;
   leaseLost: boolean;
   settled: boolean;
   heartbeat: ReturnType<typeof setInterval> | undefined;
   killTimer: ReturnType<typeof setTimeout> | undefined;
+  timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** Everything one job service instance owns. */
@@ -37,7 +47,16 @@ export interface ServiceContext {
   readonly leaseTtlMs: number;
   readonly heartbeatMs: number;
   readonly killGraceMs: number;
+  readonly jobTimeoutMs: number;
+  readonly maxAttempts: number;
+  readonly retryBaseMs: number;
+  readonly retryMaxMs: number;
+  readonly reaperIntervalMs: number;
   readonly active: Map<string, ActiveJob>;
+  /** Retries waiting for their backoff timer, keyed by job id. */
+  readonly retries: Map<string, ReturnType<typeof setTimeout>>;
+  /** The periodic lease reaper, while the service is open. */
+  reaper: ReturnType<typeof setInterval> | undefined;
 }
 
 /** The lease owner for this daemon, with the worker's pid once known. */
@@ -109,7 +128,7 @@ export const liveLease = (store: WorkspaceStore): LeaseRecord | undefined => {
   return lease !== undefined && lease.expiresAt > nowIso() ? lease : undefined;
 };
 
-/** Stop a worker's heartbeat and kill timer. */
+/** Stop a worker's heartbeat, kill timer and timeout. */
 export const clearTimers = (active: ActiveJob): void => {
   if (active.heartbeat !== undefined) {
     clearInterval(active.heartbeat);
@@ -117,4 +136,29 @@ export const clearTimers = (active: ActiveJob): void => {
   if (active.killTimer !== undefined) {
     clearTimeout(active.killTimer);
   }
+  if (active.timeoutTimer !== undefined) {
+    clearTimeout(active.timeoutTimer);
+  }
 };
+
+/** The service's mutable state, built from its public options. */
+export const createServiceContext = (
+  options: JobServiceOptions,
+): ServiceContext => ({
+  store: options.store,
+  workspace: options.workspace,
+  spawner: options.spawner,
+  writer: options.writer,
+  host: hostname(),
+  leaseTtlMs: options.leaseTtlMs ?? 60_000,
+  heartbeatMs: options.heartbeatMs ?? 20_000,
+  killGraceMs: options.killGraceMs ?? 5000,
+  jobTimeoutMs: options.jobTimeoutMs ?? 6 * 60 * 60 * 1000,
+  maxAttempts: options.maxAttempts ?? 3,
+  retryBaseMs: options.retryBaseMs ?? 1000,
+  retryMaxMs: options.retryMaxMs ?? 60_000,
+  reaperIntervalMs: options.reaperIntervalMs ?? 30_000,
+  active: new Map(),
+  retries: new Map(),
+  reaper: undefined,
+});

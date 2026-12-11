@@ -168,6 +168,11 @@ export const ALLOWED_DIRECTIVES: readonly Exemption[] = [
     why: "A native sandbox's private dirs must go when SIGINT/SIGTERM interrupts a run, and the shutdown registry's teardowns are synchronous (the process exits as soon as they return), so the removal is rmSync. One file-level node/no-sync disable, nothing else.",
   },
   {
+    files: ["src/kiln/server/job-worker-reap.ts"],
+    rules: ["oxlint-disable"],
+    why: "Startup recovery stops a worker a crashed daemon left running before the server serves: it verifies the group through /proc or ps and signals it synchronously. One file-level node/no-sync disable, nothing else.",
+  },
+  {
     files: ["src/dashboard/registry.ts", "src/dashboard/registry-state.ts"],
     rules: ["oxlint-disable"],
     why: "Dashboard state and its persistence are best-effort file IO around registry creation and publish/flush; the ratchet would otherwise flag every sync call.",

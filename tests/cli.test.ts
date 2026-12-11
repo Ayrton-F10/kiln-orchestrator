@@ -107,7 +107,7 @@ describe("sandcastle --help", () => {
     ({ output: help } = await sandcastle(["--help"]));
   }, 30_000);
 
-  it("lists init, orchestrate and the docker and podman image commands", () => {
+  it("lists init, orchestrate, jobs and the docker and podman image commands", () => {
     expect(help).toContain("kiln");
     expect(help).toContain("init");
     expect(help).toContain("orchestrate");
@@ -116,6 +116,7 @@ describe("sandcastle --help", () => {
     expect(help).toContain("docker remove-image");
     expect(help).toContain("podman build-image");
     expect(help).toContain("podman remove-image");
+    expect(help).toContain("jobs");
   });
 
   it("has no run or interactive command, nor any old command name", () => {
@@ -127,7 +128,9 @@ describe("sandcastle --help", () => {
       "sync-in",
       "sync-out",
     ]) {
-      expect(help).not.toContain(gone);
+      // Whole words only: `jobs rerun` is a new command and must not read as
+      // the removed top-level `run`.
+      expect(help).not.toMatch(new RegExp(`\\b${gone}\\b`, "u"));
     }
   });
 });

@@ -184,4 +184,11 @@ CREATE TABLE IF NOT EXISTS store_imports (
 /** Every migration, in application order. */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: "initial", sql: INITIAL_SCHEMA },
+  {
+    version: 2,
+    name: "job-attempt-budget",
+    // The supervisor bounds automatic retries per job. Existing rows get the
+    // same default a new job does.
+    sql: "ALTER TABLE jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3;",
+  },
 ];

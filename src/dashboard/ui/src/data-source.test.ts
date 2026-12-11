@@ -97,6 +97,50 @@ test("reads the work graph for the workspace", async () => {
   expect(init?.signal).toBeInstanceOf(AbortSignal);
 });
 
+test("reads one job's attempts and incidents by orchestration id", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      job: {
+        id: "job-1",
+        status: "failed",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:01:00.000Z",
+        maxAttempts: 3,
+      },
+      attempts: [
+        {
+          attempt: 1,
+          status: "failed",
+          startedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      incidents: [],
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await new RealDataSource("/project").getJob(
+    "job-1",
+    new AbortController().signal,
+  );
+  expect(result?.attempts.map((attempt) => attempt.status)).toStrictEqual([
+    "failed",
+  ]);
+  const [url] = firstCall(fetcher.mock.calls);
+  expect(url).toBe("/api/jobs/by-orchestration/job-1?cwd=%2Fproject");
+});
+
+test("treats a missing job as no job", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => new Response(null, { status: 404 })),
+  );
+  const result = await new RealDataSource().getJob(
+    "missing",
+    new AbortController().signal,
+  );
+  expect(result).toBeUndefined();
+});
+
 test("reopens the prefixed event stream after Kiln returns a 503", async () => {
   vi.useFakeTimers();
   const originalUrl = location.href;

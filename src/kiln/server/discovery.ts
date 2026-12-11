@@ -56,6 +56,8 @@ const encodeEntry = Schema.encodeUnknown(
 export interface ServerHealth {
   /** The pid the server process reports. */
   readonly pid: number;
+  /** Workspace root the server owns, when it reports one. */
+  readonly workspace?: string;
 }
 
 /**
@@ -71,7 +73,10 @@ export type ServerDiscovery =
   | { readonly status: "stale" }
   | { readonly status: "live"; readonly server: ServerEntry };
 
-const healthSchema = Schema.Struct({ pid: Schema.Number });
+const healthSchema = Schema.Struct({
+  pid: Schema.Number,
+  workspace: Schema.optional(Schema.String),
+});
 const decodeHealth = Schema.decodeUnknown(healthSchema);
 
 const NONE: ServerDiscovery = { status: "none" };
@@ -132,7 +137,15 @@ const defaultProbeEffect: EffectHealthProbe = (url) =>
       Effect.orElseSucceed(() => undefined),
     );
     const health = yield* decodeHealth(body).pipe(Effect.option);
-    return Option.isNone(health) ? undefined : { pid: health.value.pid };
+    if (Option.isNone(health)) {
+      return undefined;
+    }
+    return {
+      pid: health.value.pid,
+      ...(health.value.workspace === undefined
+        ? {}
+        : { workspace: health.value.workspace }),
+    };
   });
 
 /** The production health probe: `GET <url>/api/health`, reading the pid. */
@@ -140,7 +153,8 @@ export const probeServerHealth: HealthProbe = (url) =>
   runtime.runPromise(defaultProbeEffect(url));
 
 const injectProbe =
-  (probe: HealthProbe): EffectHealthProbe => (url: string) =>
+  (probe: HealthProbe): EffectHealthProbe =>
+  (url: string) =>
     Effect.tryPromise({
       try: () => probe(url),
       catch: (cause) =>

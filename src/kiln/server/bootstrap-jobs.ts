@@ -24,7 +24,8 @@ export const startJobs = (input: {
 }): Effect.Effect<JobService> =>
   Effect.gen(function* () {
     yield* Effect.tryPromise({
-      try: () => mkdir(workerLogDirectory(input.options.cwd), { recursive: true }),
+      try: () =>
+        mkdir(workerLogDirectory(input.options.cwd), { recursive: true }),
       catch: () => undefined,
     }).pipe(Effect.ignore);
     const jobs = createJobService({
@@ -37,9 +38,31 @@ export const startJobs = (input: {
       ...(input.options.heartbeatMs === undefined
         ? {}
         : { heartbeatMs: input.options.heartbeatMs }),
+      ...(input.options.leaseTtlMs === undefined
+        ? {}
+        : { leaseTtlMs: input.options.leaseTtlMs }),
+      ...(input.options.killGraceMs === undefined
+        ? {}
+        : { killGraceMs: input.options.killGraceMs }),
+      ...(input.options.jobTimeoutMs === undefined
+        ? {}
+        : { jobTimeoutMs: input.options.jobTimeoutMs }),
+      ...(input.options.maxAttempts === undefined
+        ? {}
+        : { maxAttempts: input.options.maxAttempts }),
+      ...(input.options.retryBaseMs === undefined
+        ? {}
+        : { retryBaseMs: input.options.retryBaseMs }),
+      ...(input.options.retryMaxMs === undefined
+        ? {}
+        : { retryMaxMs: input.options.retryMaxMs }),
+      ...(input.options.reaperIntervalMs === undefined
+        ? {}
+        : { reaperIntervalMs: input.options.reaperIntervalMs }),
     });
     // A lease from a previous daemon can never be live: this process now owns
-    // the workspace's store lock, so its worker is gone.
+    // the workspace's store lock. Its worker is a detached process group, so
+    // recovery signals it before freeing the workspace.
     yield* Effect.sync(() => {
       jobs.recover();
     });

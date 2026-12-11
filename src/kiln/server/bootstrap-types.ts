@@ -37,6 +37,20 @@ export interface StartServerOptions {
   readonly staleMs?: number;
   /** How often to refresh the lock heartbeat. */
   readonly heartbeatMs?: number;
+  /** How long a job's workspace lease stays valid without a heartbeat. */
+  readonly leaseTtlMs?: number;
+  /** How long an aborted worker gets before SIGKILL. */
+  readonly killGraceMs?: number;
+  /** Wall-clock bound for one job before its worker group is killed. */
+  readonly jobTimeoutMs?: number;
+  /** Attempts per job, including the first, before it is dead-lettered. */
+  readonly maxAttempts?: number;
+  /** First retry delay; each retry doubles it. */
+  readonly retryBaseMs?: number;
+  /** Upper bound on a retry delay. */
+  readonly retryMaxMs?: number;
+  /** How often the supervisor looks for expired leases and orphans. */
+  readonly reaperIntervalMs?: number;
   /** Store writer identity; defaults to a per-process name. */
   readonly writer?: string;
   /** Health probe used to decide whether a discovered server is live. */

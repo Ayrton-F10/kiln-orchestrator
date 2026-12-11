@@ -175,7 +175,10 @@ test("runs in WAL mode and records the applied migrations", async () => {
       .all()
       .map((row) => ({ version: row["version"], name: row["name"] })),
   );
-  expect(migrations).toStrictEqual([{ version: 1, name: "initial" }]);
+  expect(migrations).toStrictEqual([
+    { version: 1, name: "initial" },
+    { version: 2, name: "job-attempt-budget" },
+  ]);
 });
 
 test("exposes a revision that advances with each write", async () => {

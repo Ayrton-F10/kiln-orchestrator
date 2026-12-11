@@ -223,6 +223,37 @@ export interface DashboardState {
   readonly stateError?: string;
 }
 
+/** One supervisor attempt at a job, as the run detail shows it. */
+export interface JobAttempt {
+  readonly attempt: number;
+  readonly status: string;
+  readonly startedAt: string;
+  readonly finishedAt?: string;
+  readonly error?: string;
+}
+
+/** One supervisor case attached to a job, as the run detail shows it. */
+export interface JobIncident {
+  readonly id: string;
+  readonly kind: string;
+  readonly status: string;
+  readonly detail?: string;
+  readonly createdAt: string;
+}
+
+/** The job behind one orchestration, with its attempts and incidents. */
+export interface JobView {
+  readonly job: {
+    readonly id: string;
+    readonly status: string;
+    readonly createdAt: string;
+    readonly updatedAt: string;
+    readonly maxAttempts: number;
+  };
+  readonly attempts: readonly JobAttempt[];
+  readonly incidents: readonly JobIncident[];
+}
+
 export type ConnectionStatus = "connecting" | "live" | "reconnecting" | "error";
 
 export interface AppState {

@@ -13,7 +13,12 @@ import { createDataSource } from "../data-source.js";
 import type { DataSource } from "../data-source.js";
 import type { IssueList } from "./issue-list.js";
 import type { OrchestrateForm } from "./orchestrate-form.js";
-import type { AppState, DashboardState, ListedIssue, OrchestrationHistoryEdit } from "../types.js";
+import type {
+  AppState,
+  DashboardState,
+  ListedIssue,
+  OrchestrationHistoryEdit,
+} from "../types.js";
 import { defineThemeToggle } from "./theme-toggle.js";
 import type { Workspace } from "./workspace-tabs.js";
 
@@ -259,6 +264,7 @@ export class AppShell extends ShellElement {
     renderShell({
       root: this.root,
       state: this.state,
+      source: this.source,
       selectedOrchestrationId: this.selectedOrchestrationId,
       showingDetail: this.showingDetail,
       issuesView: this.issuesView,

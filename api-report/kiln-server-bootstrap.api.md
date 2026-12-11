@@ -35,7 +35,16 @@ export interface StartServerOptions {
     readonly healthProbe?: HealthProbe;
     readonly heartbeatMs?: number;
     readonly home?: string;
+    // Warning: (ae-forgotten-export) The symbol "JobWorkerSpawner" needs to be exported by the entry point bootstrap.d.ts
+    readonly jobSpawner?: JobWorkerSpawner;
+    readonly jobTimeoutMs?: number;
+    readonly killGraceMs?: number;
+    readonly leaseTtlMs?: number;
+    readonly maxAttempts?: number;
     readonly port?: number;
+    readonly reaperIntervalMs?: number;
+    readonly retryBaseMs?: number;
+    readonly retryMaxMs?: number;
     readonly snapshotEvery?: number;
     readonly staleMs?: number;
     readonly vcs?: "git" | "jj";
