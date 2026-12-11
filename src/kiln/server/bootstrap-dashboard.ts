@@ -24,6 +24,8 @@ export const dashboardExtras = (input: {
   readonly store: WorkspaceStore;
   readonly persistence: DashboardStatePersistence;
   readonly jobs: JobService;
+  /** Idle interval before the job event stream writes an SSE comment. */
+  readonly jobEventKeepAliveMs?: number;
 }): DashboardStartExtras => ({
   server: input.server,
   routes: [
@@ -35,7 +37,13 @@ export const dashboardExtras = (input: {
     }),
     ...ingestRoutes({ token: input.token }),
     ...jobUiRoutes({ service: input.jobs }),
-    ...jobRoutes({ service: input.jobs, token: input.token }),
+    ...jobRoutes({
+      service: input.jobs,
+      token: input.token,
+      ...(input.jobEventKeepAliveMs === undefined
+        ? {}
+        : { keepAliveMs: input.jobEventKeepAliveMs }),
+    }),
   ],
   persistence: input.persistence,
   onReady: (state) => {

@@ -51,6 +51,11 @@ export interface StartServerOptions {
   readonly retryMaxMs?: number;
   /** How often the supervisor looks for expired leases and orphans. */
   readonly reaperIntervalMs?: number;
+  /**
+   * Idle interval before a job's SSE stream writes a keep-alive comment.
+   * Defaults to 15s, below the 300s body timeout of Node's HTTP client.
+   */
+  readonly jobEventKeepAliveMs?: number;
   /** Store writer identity; defaults to a per-process name. */
   readonly writer?: string;
   /** Health probe used to decide whether a discovered server is live. */

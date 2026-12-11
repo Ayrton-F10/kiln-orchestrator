@@ -47,9 +47,7 @@ export interface StartedOwned {
  * dashboard owns the pre-bound HTTP server, so closing it also unbinds the
  * socket the caller bound; the store shares no handle of its own.
  */
-const closeDashboard = (
-  dashboard: SandcastleDashboard,
-): Effect.Effect<void> =>
+const closeDashboard = (dashboard: SandcastleDashboard): Effect.Effect<void> =>
   Effect.tryPromise({
     try: () => dashboard.close(),
     catch: (cause) =>
@@ -83,15 +81,9 @@ const refreshHeartbeat = (input: {
 }): Effect.Effect<HeartbeatOutcome, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     let failure: string | undefined;
-    for (
-      let attempt = 0;
-      attempt < HEARTBEAT_REFRESH_ATTEMPTS;
-      attempt += 1
-    ) {
+    for (let attempt = 0; attempt < HEARTBEAT_REFRESH_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
-        yield* Effect.sleep(
-          Duration.millis(HEARTBEAT_RETRY_BASE_MS * attempt),
-        );
+        yield* Effect.sleep(Duration.millis(HEARTBEAT_RETRY_BASE_MS * attempt));
       }
       const result = yield* refreshServerLock({
         dataDir: input.directory,
@@ -196,6 +188,9 @@ const prepareOwned = (input: OwnedStart) =>
           store,
           persistence,
           jobs,
+          ...(options.jobEventKeepAliveMs === undefined
+            ? {}
+            : { jobEventKeepAliveMs: options.jobEventKeepAliveMs }),
         }),
       },
     );
