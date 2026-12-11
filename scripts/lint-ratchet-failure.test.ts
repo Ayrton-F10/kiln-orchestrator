@@ -21,6 +21,18 @@ const details = {
   node: "25.1.0",
 };
 
+/** dependency-cruiser's name, with the extension Windows needs to execute it. */
+const depcruiseName =
+  process.platform === "win32" ? "depcruise.exe" : "depcruise";
+
+/** Narrow an unknown rejection to the collector failure it must be. */
+const asCollectorFailure = (value: unknown): CollectorFailureError => {
+  if (!(value instanceof CollectorFailureError)) {
+    throw new TypeError("expected a CollectorFailureError");
+  }
+  return value;
+};
+
 describe("collector failure", () => {
   it("names the command, quotes stderr, and explains the cause and fix", () => {
     const message = formatCollectorFailure(details);
@@ -114,10 +126,7 @@ describe("collector failure", () => {
     // real Node binary (process.execPath) through an executable named
     // "depcruise". The failure still goes through the real command runner.
     const directory = await mkdtemp(path.join(os.tmpdir(), "depcruise-"));
-    const bin = path.join(
-      directory,
-      process.platform === "win32" ? "depcruise.exe" : "depcruise",
-    );
+    const bin = path.join(directory, depcruiseName);
     try {
       try {
         await symlink(process.execPath, bin);
@@ -130,7 +139,7 @@ describe("collector failure", () => {
         (error: unknown) => error,
       );
       expect(caught).toBeInstanceOf(CollectorFailureError);
-      const failure = caught as CollectorFailureError;
+      const failure = asCollectorFailure(caught);
       const message = formatCollectorFailure(failure);
 
       expect(message).toContain(
@@ -155,7 +164,7 @@ describe("collector failure", () => {
 
       const write = vi
         .spyOn(process.stderr, "write")
-        .mockImplementation(() => true);
+        .mockReturnValue(true);
       try {
         expect(reportCollectorFailure(failure)).toBe(true);
         const output = write.mock.calls
