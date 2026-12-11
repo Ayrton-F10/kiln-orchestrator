@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { isRawGitScanned, spawnsGitDirectly } from "./lint-ratchet-raw-git.ts";
 import { typeAssertionCount } from "./lint-ratchet-test-casts.ts";
+import { CollectorFailureError } from "./lint-ratchet-failure.ts";
 import type { Exemption } from "./lint-ratchet-config.ts";
 import {
   ALLOWED_DIRECTIVES,
@@ -33,7 +34,8 @@ const MAX_BUFFER = 256 * 1024 * 1024;
 /**
  * Runs a command and resolves its stdout whatever its exit code: oxlint and
  * the Effect language service both exit non-zero when they find something.
- * Rejects only when the command printed nothing to stdout.
+ * Rejects with a CollectorFailure only when the command printed nothing to
+ * stdout.
  */
 export const run: (bin: string, args: readonly string[]) => Promise<string> =
   promisify(
@@ -48,7 +50,15 @@ export const run: (bin: string, args: readonly string[]) => Promise<string> =
         { cwd: ROOT, maxBuffer: MAX_BUFFER },
         (error, stdout, stderr) => {
           if (error !== null && stdout === "") {
-            callback(new Error(`${bin} failed: ${stderr}`), "");
+            callback(
+              new CollectorFailureError({
+                bin,
+                args,
+                stderr,
+                node: process.versions.node,
+              }),
+              "",
+            );
             return;
           }
           callback(null, stdout);
