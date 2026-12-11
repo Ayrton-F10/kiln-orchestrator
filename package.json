@@ -110,6 +110,9 @@
     "agent"
   ],
   "packageManager": "npm@10.9.2",
+  "engines": {
+    "node": "^22 || ^24 || >=26"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/mattpocock/sandcastle"
