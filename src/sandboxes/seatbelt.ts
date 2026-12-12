@@ -4,7 +4,6 @@
  * Usage:
  *   import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: seatbelt() });
- *
  * Each `exec` runs under the system `sandbox-exec` with a deny-by-default
  * profile: the system toolchain read-only, the worktree and git dirs
  * read/write at their host paths, a private home and temp dir, the host
@@ -18,6 +17,7 @@ import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect } from "effect";
 import {
+  CLOSE_GRACE_MS,
   SANDBOX_EXEC,
   SANDBOX_HOME,
   assertSeatbeltUsable,
@@ -29,7 +29,9 @@ import {
   sandboxExecArgs,
   sandboxSetup,
   seatbeltMounts,
+  settleWithin,
   toHostPath,
+  waitForProcessClose,
 } from "../seatbeltSandbox.js";
 import type {
   IdentityMount,
@@ -159,7 +161,7 @@ const runInSeatbelt = async (
   proc.stdin.on("error", () => undefined);
   proc.stdin.end(opts.stdin ?? "");
   try {
-    await once(proc, "close");
+    await waitForProcessClose(proc);
     return { ...output(), exitCode: proc.exitCode ?? 1 };
   } finally {
     live.delete(proc);
@@ -242,7 +244,7 @@ const createHandle = async (
       closed = true;
       const exits = [...live].map(async (proc) => once(proc, "close"));
       killAll();
-      await Promise.allSettled(exits);
+      await settleWithin(exits, CLOSE_GRACE_MS);
       unregisterShutdown();
       await removePrivateDirs(dirs).pipe(runOnHost);
     },

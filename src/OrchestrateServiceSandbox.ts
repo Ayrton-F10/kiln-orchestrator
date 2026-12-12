@@ -1,5 +1,5 @@
 import type { FileSystem } from "@effect/platform";
-import { Effect } from "effect";
+import { Duration, Effect, Option } from "effect";
 import type { createSandbox } from "./createSandbox.js";
 import type {
   DashboardRun,
@@ -67,14 +67,44 @@ export interface TaskContext {
   readonly retryRun?: DashboardRun;
 }
 
-export const closeSandbox = (sandbox: SandboxHandle): Effect.Effect<void> =>
+/** How long a phase may spend tearing its workspace down before moving on. */
+const CLOSE_TIMEOUT_MS = 15_000;
+
+/**
+ * Close a phase's workspace, and never let its teardown wedge the next phase.
+ *
+ * A provider can leave a process or a pipe behind, and `close()` then waits
+ * for something that will never arrive. The deliverable has already produced
+ * its result by this point, so the bound only decides how long the run waits
+ * before moving on; the wait is reported with the phase it was in.
+ */
+export const closeSandbox = (
+  sandbox: SandboxHandle,
+  report?: {
+    readonly display: DisplayService;
+    readonly phase: string;
+    readonly task: string;
+  },
+): Effect.Effect<void> =>
   Effect.tryPromise({
     try: () => sandbox.close(),
     catch: (error) =>
       new OrchestrateError({
         message: `Could not close workspace: ${describeError(error)}`,
       }),
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.ignore,
+    Effect.timeoutOption(Duration.millis(CLOSE_TIMEOUT_MS)),
+    Effect.flatMap((closed) => {
+      if (Option.isSome(closed) || report === undefined) {
+        return Effect.void;
+      }
+      return report.display.status(
+        `Timed out closing the workspace after ${report.phase} for ${report.task} (${CLOSE_TIMEOUT_MS / 1000}s); continuing.`,
+        "warn",
+      );
+    }),
+  );
 
 const acceptanceList = (task: OrchestrateTask): string =>
   task.acceptance.length === 0

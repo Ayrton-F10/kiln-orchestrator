@@ -908,6 +908,94 @@ esac
     20_000,
   );
 
+  it.skipIf(process.platform === "win32")(
+    "advances past an agent that exits without the completion signal while a child holds its output",
+    async () => {
+      const root = gitRepo();
+      const bin = mkdtempSync(join(tmpdir(), "dashboard-wedged-agent-bin-"));
+      dirs.push(root, bin);
+      mkdirSync(join(root, ".sandcastle"));
+      writeFileSync(
+        join(root, ".sandcastle", "config.json"),
+        JSON.stringify({
+          agent: "opencode",
+          sandboxProvider: "no-sandbox",
+          reviewAgent: "builtin",
+          supervisor: false,
+        }),
+      );
+      const holderPid = join(bin, "holder-pid");
+      writeFileSync(
+        join(bin, "opencode"),
+        `#!/bin/sh
+for arg do prompt="$arg"; done
+case "$prompt" in
+  *'Key: wedged-after-work'*)
+    printf 'work\\n' > result.txt
+    # The agent exits, but its child keeps the exec's stdout open. A phase
+    # transition must not wait for that pipe to reach EOF (#86).
+    sh -c 'echo $$ > "${holderPid}"; exec sleep 300' &
+    exit 1 ;;
+  *) exit 0 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
+      const dashboard = await startDashboard({ cwd: root, vcs: "git" });
+      try {
+        const task = {
+          key: "wedged-after-work",
+          title: "Work then exit without the signal",
+          body: "Write result.txt and stop.",
+          acceptance: ["result.txt exists"],
+        };
+        const launch = await postJson(
+          new URL("/api/orchestrate", dashboard.url),
+          {
+            task,
+            agent: "opencode",
+            sandbox: "no-sandbox",
+            reviewAgent: "builtin",
+            maxIterations: 1,
+          },
+        );
+        expect(launch.status).toBe(202);
+        // Reaching a terminal state, rather than sitting idle, is the fix.
+        await expect
+          .poll(() => [...dashboard.plans.values()][0]?.outcome?.status, {
+            timeout: 10_000,
+          })
+          .toBe("failed");
+
+        const [plan] = dashboard.plans.values();
+        expect(plan?.tasks[0]?.outcome?.status).toBe("failed");
+        const implementer = [...dashboard.runs.values()].find(
+          (run) => run.meta?.phase === "implementer",
+        );
+        expect(implementer?.status).toBe("failed");
+        expect(implementer?.error).toContain(
+          "opencode exited with code 1 without signalling completion",
+        );
+        // The failing phase's uncommitted work is kept for salvage.
+        const detail = present(plan?.tasks[0]?.outcome?.detail);
+        const kept = present(
+          /kept in (?<path>.+?)\.$/mu.exec(detail)?.groups?.["path"],
+        );
+        expect(readFileSync(join(kept, "result.txt"), "utf8")).toBe("work\n");
+      } finally {
+        await dashboard.close();
+        vi.unstubAllEnvs();
+        try {
+          process.kill(Number(readFileSync(holderPid, "utf8")), "SIGKILL");
+        } catch {
+          // The holder already exited.
+        }
+      }
+    },
+    20_000,
+  );
+
   it.skipIf(skipDirectJj)(
     "starts a dependent Jujutsu deliverable from its dependency's code",
     async () => {

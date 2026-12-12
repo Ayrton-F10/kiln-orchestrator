@@ -25,8 +25,15 @@ export { preparePackageCaches } from "./nativeSandboxMounts.js";
 /** The construction check, from its own module (it runs a process, synchronously). */
 export { SANDBOX_EXEC, assertSeatbeltUsable } from "./seatbeltPreflight.js";
 export type { IdentityMount, MountConfig } from "./identityMounts.js";
-/** Output collection and file copies, shared by the native sandbox providers. */
-export { collectOutput, copyCreatingParents } from "./nativeSandboxIo.js";
+/** Output collection, process lifetime and file copies, shared by the native sandbox providers. */
+export {
+  CLOSE_GRACE_MS,
+  collectOutput,
+  copyCreatingParents,
+  settleWithin,
+  waitForProcessClose,
+} from "./nativeSandboxIo.js";
+export type { CloseOutcome } from "./nativeSandboxIo.js";
 
 /**
  * The private home's logical path. Seatbelt can't remap paths, so `HOME` in

@@ -32,8 +32,15 @@ export {
   watchedCommand,
 } from "./bwrapProcess.js";
 export type { SandboxProcess } from "./bwrapProcess.js";
-/** Output collection and file copies, shared by the native sandbox providers. */
-export { collectOutput, copyCreatingParents } from "./nativeSandboxIo.js";
+/** Output collection, process lifetime and file copies, shared by the native sandbox providers. */
+export {
+  CLOSE_GRACE_MS,
+  collectOutput,
+  copyCreatingParents,
+  settleWithin,
+  waitForProcessClose,
+} from "./nativeSandboxIo.js";
+export type { CloseOutcome } from "./nativeSandboxIo.js";
 
 /** The private home's path inside the sandbox. */
 export const SANDBOX_HOME = "/home/agent";

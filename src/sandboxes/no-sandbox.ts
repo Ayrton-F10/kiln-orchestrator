@@ -22,6 +22,7 @@ import type {
   InteractiveExecOptions,
 } from "../SandboxProvider.js";
 import { BoundedTail, MAX_TAIL_CHARS } from "../boundedTail.js";
+import { waitForProcessResult } from "../nativeSandboxIo.js";
 import { registerShutdown } from "../shutdownRegistry.js";
 import { planWindowsExec, planWindowsSpawn } from "./windowsCommand.js";
 import type { SpawnPlan } from "./windowsCommand.js";
@@ -153,23 +154,19 @@ const bufferAll: OutputCollector = (proc) => {
   });
 };
 
-const waitForExec = async (
+const waitForExec = (
   proc: ExecProcess,
   collect: OutputCollector,
-): Promise<ExecResult> =>
-  new Promise((resolve, reject) => {
-    proc.on("error", (error: Error) => {
-      reject(new Error(`exec failed: ${error.message}`));
-    });
-    // Decode as UTF-8 streams, so a multi-byte character split across two
-    // chunks is joined back up instead of becoming replacement characters.
-    proc.stdout.setEncoding("utf8");
-    proc.stderr.setEncoding("utf8");
-    const output = collect(proc);
-    proc.on("close", (code: number | null) => {
-      resolve({ ...output(), exitCode: code ?? 0 });
-    });
-  });
+  onAbandoned: (() => void) | undefined,
+): Promise<ExecResult> => {
+  // Decode as UTF-8 streams, so a multi-byte character split across two
+  // chunks is joined back up instead of becoming replacement characters.
+  proc.stdout.setEncoding("utf8");
+  proc.stderr.setEncoding("utf8");
+  // A descendant can hold stdout open after the command exits, so `close`
+  // alone is not enough to know the exec is over (#86).
+  return waitForProcessResult(proc, collect(proc), onAbandoned);
+};
 
 const runExec = async (
   command: string,
@@ -183,15 +180,7 @@ const runExec = async (
   signal?.throwIfAborted();
   const detached = signal !== undefined && process.platform !== "win32";
   const proc = spawnExec(plan, opts, cwd);
-  const collect = opts?.onLine
-    ? streamLines(opts.onLine, context.maxOutputTailChars)
-    : bufferAll;
-  const result = waitForExec(proc, collect);
-  if (signal === undefined) {
-    return result;
-  }
-
-  const cancel = (): void => {
+  const killProcess = (): void => {
     if (proc.pid === undefined) {
       return;
     }
@@ -205,14 +194,24 @@ const runExec = async (
       // The process already exited.
     }
   };
-  const unregister = registerShutdown(cancel);
-  signal.addEventListener("abort", cancel, { once: true });
+  const collect = opts?.onLine
+    ? streamLines(opts.onLine, context.maxOutputTailChars)
+    : bufferAll;
+  // A dangling descendant can keep the stdio pipes open after the command
+  // exits. When that happens, kill the group it left behind.
+  const result = waitForExec(proc, collect, detached ? killProcess : undefined);
+  if (signal === undefined) {
+    return result;
+  }
+
+  const unregister = registerShutdown(killProcess);
+  signal.addEventListener("abort", killProcess, { once: true });
   try {
     const output = await result;
     signal.throwIfAborted();
     return output;
   } finally {
-    signal.removeEventListener("abort", cancel);
+    signal.removeEventListener("abort", killProcess);
     unregister();
   }
 };
