@@ -9,28 +9,23 @@
 
 import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
-import { SupervisionError } from "./kiln/supervision/errors.js";
-import {
-  defaultSupervisorModel,
-  parseModel,
-} from "./kiln/supervision/model.js";
-import type { SupervisorModel } from "./kiln/supervision/model.js";
+import * as Kiln from "@f10-io/kiln";
 import { describeError, makeAgentProvider } from "./orchestrate/index.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";
 
 /** The supervisor must not wedge the run it is diagnosing. */
 const SUPERVISOR_TIMEOUT_SECONDS = 300;
 
-const modelId = (model: SupervisorModel): string =>
+const modelId = (model: Kiln.SupervisorModel): string =>
   model.variant === undefined ? model.model : `${model.model}#${model.variant}`;
 
 const resolveModel = (params: {
   readonly supervisorModel: string;
   readonly workerModel: string;
-}): SupervisorModel =>
+}): Kiln.SupervisorModel =>
   params.supervisorModel === ""
-    ? defaultSupervisorModel(params.workerModel)
-    : parseModel(params.supervisorModel);
+    ? Kiln.defaultSupervisorModel(params.workerModel)
+    : Kiln.parseModel(params.supervisorModel);
 
 const textOf = (
   provider: ReturnType<typeof makeAgentProvider>,
@@ -58,17 +53,17 @@ export const runSupervisorInSandbox =
     readonly supervisorModel: string;
     readonly workerModel: string;
   }) =>
-  (prompt: string): Effect.Effect<string, SupervisionError> =>
+  (prompt: string): Effect.Effect<string, Kiln.SupervisionError> =>
     Effect.gen(function* () {
       const model = yield* Effect.try({
         try: () => resolveModel(params),
         catch: (cause) =>
-          new SupervisionError({ message: describeError(cause) }),
+          new Kiln.SupervisionError({ message: describeError(cause) }),
       });
       const provider = yield* Effect.try({
         try: () => makeAgentProvider(params.agentName, modelId(model)),
         catch: (cause) =>
-          new SupervisionError({ message: describeError(cause) }),
+          new Kiln.SupervisionError({ message: describeError(cause) }),
       });
       const command = provider.buildPrintCommand({
         prompt,
@@ -84,12 +79,12 @@ export const runSupervisorInSandbox =
             ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
           }),
         catch: (cause) =>
-          new SupervisionError({
+          new Kiln.SupervisionError({
             message: `The supervisor could not start: ${describeError(cause)}`,
           }),
       });
       if (result.exitCode !== 0) {
-        return yield* new SupervisionError({
+        return yield* new Kiln.SupervisionError({
           message: `The supervisor model exited with ${result.exitCode}: ${(result.stderr || result.stdout).slice(-800)}`,
         });
       }

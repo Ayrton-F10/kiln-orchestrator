@@ -21,7 +21,6 @@ import {
   buildAgentStreamHandler,
   buildCompletionMessage,
   buildLogFilename,
-  buildRunProvisioners,
   buildRunSummaryRows,
   buildStructuredOutputRetryFeedback,
   DEFAULT_MAX_ITERATIONS,
@@ -30,8 +29,6 @@ import {
   sanitizeBranchForFilename,
 } from "./run.js";
 import type { RunOptions, RunResult } from "./run.js";
-import type { SandboxProvisioner } from "./extensions/SandboxProvisioner.js";
-import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 import { claudeCode, copilot, cursor } from "./AgentProvider.js";
 import type { AgentProvider } from "./AgentProvider.js";
 import { ForkNotSupportedError } from "./errors.js";
@@ -346,29 +343,6 @@ describe("RunResult", () => {
 describe("DEFAULT_MAX_ITERATIONS", () => {
   it("is 1", () => {
     expect(DEFAULT_MAX_ITERATIONS).toBe(1);
-  });
-});
-
-describe("buildRunProvisioners", () => {
-  it("puts the built-in pi provisioner before the caller's provisioners", () => {
-    const caller: SandboxProvisioner = { id: "caller" };
-    expect(buildRunProvisioners({ provisioners: [caller] })).toStrictEqual([
-      piProvisioner,
-      caller,
-    ]);
-  });
-
-  it("carries only the built-in pi provisioner when the caller supplies none", () => {
-    expect(buildRunProvisioners(undefined)).toStrictEqual([piProvisioner]);
-    expect(buildRunProvisioners({})).toStrictEqual([piProvisioner]);
-  });
-
-  it("preserves the caller's provisioner order after the built-in one", () => {
-    const first: SandboxProvisioner = { id: "first" };
-    const second: SandboxProvisioner = { id: "second" };
-    expect(
-      buildRunProvisioners({ provisioners: [first, second] }),
-    ).toStrictEqual([piProvisioner, first, second]);
   });
 });
 

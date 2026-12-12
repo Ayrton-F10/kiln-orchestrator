@@ -4,7 +4,7 @@ import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
 import type { BranchStrategy } from "./SandboxProvider.js";
 import type { SandboxService } from "./SandboxFactory.js";
 import type { Timeouts } from "./run.js";
-import type { RunDiffSource } from "./extensions/RunObserver.js";
+import type { RunDiffSource } from "./RunDiff.js";
 import type { VcsChange } from "./extensions/types.js";
 
 export interface SandboxHooks {

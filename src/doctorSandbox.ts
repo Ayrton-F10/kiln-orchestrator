@@ -232,14 +232,13 @@ const runChecksInSandbox = (
     exec([command, ...args.map((arg) => shellEscape(arg))].join(" "));
   return Effect.gen(function* () {
     try {
-      // The pi provisioner prepares the sandbox exactly as a run does: the
-      // host's pi catalog is copied into the sandbox's pi config dir. A
-      // failure is swallowed, but surfaced first, so a later catalog failure
-      // isn't blamed on a missing credential.
+      // Prepare the sandbox exactly as a run does: the host's pi catalog is
+      // copied into the sandbox's pi config dir. A failure is swallowed, but
+      // surfaced first, so a later catalog failure isn't blamed on a missing
+      // credential.
       const provisioning = yield* provisionSandbox({
         sandbox: service,
         agent,
-        repoDir: started.worktreePath,
         sandboxHomedir:
           "sandboxHomedir" in handle ? handle.sandboxHomedir : undefined,
       });

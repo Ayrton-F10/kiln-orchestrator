@@ -39,20 +39,25 @@ separation in the existing Kiln repository, not necessarily a new GitHub repo.
    - Map Kiln imports and runtime assumptions against Sandcastle's public
      exports. Current coupling includes run/orchestration helpers, dashboard
      state and routes, event types, and agent/sandbox facilities.
-   - Define the smallest supported Sandcastle interface Kiln needs, centered
-     on running work, reporting events, and integrating its dashboard/job
-     supervisor.
-   - Do not expose Sandcastle's internal Effect entry points, mutable
-     registries, or SQLite schema as a shortcut. Prefer promise-based
-     operations and stable event/persistence contracts.
-   - Prefer upstream public extension points or contributions over private
-     imports, duplicated Sandcastle implementations, or a long-lived adapter.
+   - Keep Sandcastle's interface focused on reusable execution: `run()`,
+     agent and sandbox providers, and the direct run/iteration callbacks
+     Kiln already consumes.
+   - Move Kiln's orchestration policy, dashboard, job APIs, persistence,
+     supervision, and CLI into the Kiln package. Do not make Kiln's dashboard
+     routes or SQLite schema a Sandcastle public contract.
+   - Replace Kiln's imports of Sandcastle internals with imports from the
+     published `@ai-hero/sandcastle` package. If a capability is missing from
+     its public interface, propose a narrow upstream addition rather than
+     copying that Sandcastle implementation into Kiln.
    - Keep Sandcastle names and contracts intact; put Kiln policy and UX in
      Kiln-owned modules.
 
 3. **Create and validate the Sandcastle seam**
-   - Add any missing stable public hooks to Sandcastle, with focused tests and
-     documentation, and submit/coordinate those changes upstream.
+   - Check the current published package's public declarations against every
+     Sandcastle capability the extracted Kiln package uses.
+   - Add and coordinate upstream public API changes only for genuine gaps;
+     do not expose internal dashboard, registry, Effect, or persistence
+     implementation details.
    - Establish a version of Sandcastle that Kiln can consume without private
      imports. Do not start the package cutover while required upstream
      contracts are unresolved.
@@ -95,19 +100,89 @@ separation in the existing Kiln repository, not necessarily a new GitHub repo.
     `DashboardStartExtras`;
   - dashboard route/context/registry types and durable persistence types used
     by job ingest, UI, and SQLite store integration.
-- The likely Sandcastle contribution should be a narrow public dashboard
-  integration contract (custom routes plus persistence/lifecycle hooks) and a
-  supported orchestration invocation/event contract. Exact types should be
-  designed with upstream rather than exporting private implementation modules.
+- **Correction after inspecting the API report:** the local
+  `api-report/index.api.md` already includes `run()`, `RunObserver`,
+  `SandboxProvisioner`, and their related public types. The earlier suggestion
+  that Kiln needs a new Sandcastle orchestration invocation API was premature.
+  Inspection of the published `@ai-hero/sandcastle@0.19.0` declaration archive
+  confirms that `RunObserver` and `SandboxProvisioner` are not in its public
+  declarations, and it has no dashboard/server API. The local fork has added
+  these extensions, so a standalone Kiln cannot yet depend on the published
+  package for the live run-observation and provisioning hooks it uses.
+  Treat orchestration and dashboard as Kiln-owned implementation to extract;
+  add Sandcastle API only for those specific missing capabilities. In
+  particular, do not port Kiln's dashboard into Sandcastle just to avoid
+  extracting its current private imports.
 - The local checkout package version was `0.15.0`, while npm reported
   `@ai-hero/sandcastle@0.19.0`. Cutover should target a released package
   version that contains the agreed public contracts, not assume the local
   fork's version is the dependency version.
-- The exact treatment of shared dashboard components, jj support, and
-  provider-specific additions must be resolved during the dependency inventory.
+- The exact treatment of shared jj support and provider-specific additions
+  must be resolved during the dependency inventory.
 - `@f10-io/kiln` was not published when this plan was prepared. npm scope
   ownership and publishing access will need to be configured during execution.
+- **Dependency gate (verified 2026-12-12).** The published
+  `@ai-hero/sandcastle@0.19.0`, and its `1.0.0-v1-next` channel, has no
+  Jujutsu support at all: no `vcs` option, no `jjCommandRunner`, no workspace
+  or change fields on `RunResult`, and no `JjWorkspaceManager`. Those are
+  fork-only additions, and `src/jjWorkspaceCore.ts` creates workspaces with
+  `--no-colocate`, so the published package's git-only `createSandbox()` cannot
+  own them. Kiln orchestration defaults to `vcs: "jj"` for undetected repos
+  (`src/orchestrate/config.ts`) and documents Jujutsu mode, so this — not the
+  two hooks — is the actual cutover blocker.
+- The two hooks are **not** must-preserve contracts on their own. `0.19.0`
+  publicly exposes `createSandbox()` (returning a `Sandbox` with `run`,
+  `exec`, `close`, `worktreePath`, `branch`), `SandboxHooks`, `copyToWorktree`,
+  and `logging.onAgentStreamEvent`. That is enough to stream live agent output
+  (already the dashboard bridge's path in `src/dashboard/tracker.ts`), to write
+  pi's catalog with `Sandbox.exec(..., { stdin })` between `createSandbox()`
+  and the first `sandbox.run()`, and to capture the Git or Jujutsu diff at the
+  Kiln-controlled call boundary. `RunObserver` and `SandboxProvisioner` only add
+  per-iteration diff callbacks and a generic setup hook; neither is required by
+  Kiln's only setup use (`src/kiln/provision/pi/agentSandboxConfig.ts`).
+- **Decision (2026-12-12):** depend on a published fork (for example
+  `@f10-io/sandcastle`) that keeps Jujutsu. Both hooks are retired instead of
+  being carried into that contract; upstream jj support remains a possible
+  later path.
 
 This is a staged public-contract change. Removing Kiln entry points from the
 Sandcastle package is a breaking change and requires coordinating the Sandcastle
 and Kiln releases.
+
+## Implementation progress
+
+- The first extraction slice is the deterministic, source-agnostic supervision
+  core. It now lives in a private `@f10-io/kiln` workspace package with an
+  explicit public entry point and its own build/typecheck configuration.
+- Sandcastle's live dashboard adapter remains in `src/kiln/supervision/live.ts`
+  and now imports only the Kiln package contract for supervision types.
+- The offline supervisor, orchestration adapter, and retry/stand-down policy
+  consume the workspace package rather than importing its source files.
+- The offline supervisor CLI and its host-model and persisted-state adapters
+  now live in the workspace package. The root `supervise` script and its tests
+  point at that package-owned CLI.
+- The package remains private and the root package identity remains
+  `@ai-hero/sandcastle`; the published 0.19.0 package is not yet a sufficient
+  dependency for Kiln's live observation/provisioning hooks.
+- The root Sandcastle package name, exports, and CLI remain unchanged. The
+  workspace package stays private until the remaining CLI/server/dashboard
+  ownership and published Sandcastle contract are resolved.
+- **Decision (2026-12-12):** the dependency is a published fork, not upstream
+  `@ai-hero/sandcastle`. Upstream has no Jujutsu support at all, and jj is a
+  documented Kiln feature, so Kiln will consume a published fork (for example
+  `@f10-io/sandcastle`) that keeps jj. Upstream jj support remains a possible
+  later path.
+- Both non-upstream hooks are retired. `RunObserver` and `SandboxProvisioner`
+  are gone from the public API: live agent output already flows through the
+  public `logging.onAgentStreamEvent`, pi's catalog is prepared internally at
+  the sandbox boundary (`prepareAgentConfigInSandbox`), and per-iteration diff
+  capture is a direct `captureRunDiff` option rather than an observer. The
+  `observers`, `extensions`, and `piProvisioner` exports are removed, so the
+  published fork needs only jj plus the direct callbacks Kiln already owns.
+- Verified after the retirement: a real pi agent on
+  `pi("tokenharbor/deepseek-v4.1-flash-1017")` in a bwrap sandbox via `run()`
+  produced the requested file and completed, with a CLEAN ledger. Pi's cheapest
+  Anthropic model has no key on this machine, so the Token Harbor model was the
+  available real-agent combination.
+- This is a foundation, not the package cutover: orchestration, dashboard,
+  jobs, and CLI are still part of the combined Sandcastle package.

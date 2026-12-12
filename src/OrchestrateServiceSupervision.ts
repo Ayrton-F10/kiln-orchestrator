@@ -16,14 +16,14 @@ import type {
   OrchestrationPlanTask,
   SandcastleDashboard,
 } from "./dashboard/types.js";
-import type { SupervisionError } from "./kiln/supervision/errors.js";
-import { latest, runsFor, toRun } from "./kiln/supervision/live.js";
-import { superviseFailure } from "./kiln/supervision/supervise.js";
 import type {
+  SupervisionError,
   SupervisionInput,
   SupervisionOutcome,
   SupervisionTask,
-} from "./kiln/supervision/types.js";
+} from "@f10-io/kiln";
+import { latest, runsFor, toRun } from "./kiln/supervision/live.js";
+import { superviseFailure } from "@f10-io/kiln";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
 import { runSupervisorInSandbox } from "./OrchestrateServiceSupervisionModel.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";

@@ -13,7 +13,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { isRawGitScanned, spawnsGitDirectly } from "./lint-ratchet-raw-git.ts";
-import { typeAssertionCount } from "./lint-ratchet-test-casts.ts";
+import {
+  existingFiles,
+  testTypeAssertionViolations,
+} from "./lint-ratchet-file-tools.ts";
 import { CollectorFailureError } from "./lint-ratchet-failure.ts";
 import type { Exemption } from "./lint-ratchet-config.ts";
 import {
@@ -111,17 +114,23 @@ const EffectOutput = z.object({
   diagnostics: z.array(z.object({ file: z.string(), name: z.string() })),
 });
 
-/** Effect's language service, configured by the tsconfig.json plugin. */
+/** Effect's language service, configured by each package tsconfig plugin. */
 export const collectEffect = async (): Promise<Violation[]> => {
-  const out = await run(path.join(BIN, "effect-language-service"), [
-    "diagnostics",
-    "--project",
-    path.join(ROOT, "tsconfig.json"),
-    "--format",
-    "json",
-  ]);
-  const { diagnostics } = EffectOutput.parse(JSON.parse(out));
+  const projects = ["tsconfig.json", "packages/kiln/tsconfig.json"];
+  const diagnostics = await Promise.all(
+    projects.map(async (project) => {
+      const out = await run(path.join(BIN, "effect-language-service"), [
+        "diagnostics",
+        "--project",
+        path.join(ROOT, project),
+        "--format",
+        "json",
+      ]);
+      return EffectOutput.parse(JSON.parse(out)).diagnostics;
+    }),
+  );
   return diagnostics
+    .flat()
     .map((d) => ({ file: path.relative(ROOT, d.file), rule: d.name }))
     .filter((v) => !isExempt(EFFECT_EXEMPTIONS, v))
     .map((v) => ({ file: v.file, rule: `effect/${v.rule}` }));
@@ -159,7 +168,10 @@ const listFiles = async (): Promise<string[]> => {
     "--others",
     "--exclude-standard",
   ]);
-  return listed.split("\n").filter((f) => f !== "");
+  return existingFiles(
+    ROOT,
+    listed.split("\n").filter((file) => file !== ""),
+  );
 };
 
 /** Inline disable comments outside ALLOWED_DIRECTIVES. */
@@ -224,6 +236,7 @@ const DepcruiseOutput = z.object({
 export const collectDepcruise = async (): Promise<Violation[]> => {
   const out = await run(path.join(BIN, "depcruise"), [
     "src",
+    "packages/kiln",
     "tests",
     "--output-type",
     "json",
@@ -254,27 +267,16 @@ export const collectRawGitSpawns = async (): Promise<Violation[]> => {
   return perFile.flat();
 };
 
-const E2E_DIR_FILE = /^tests\/.*\.[cm]?ts$/u;
-
 /**
  * A type assertion other than `as const` in tests/, each counted. The rule
  * is in scripts/lint-ratchet-test-casts.ts.
  */
-export const collectTestTypeAssertions = async (): Promise<Violation[]> => {
-  const listed = await listFiles();
-  const perFile = await Promise.all(
-    listed
-      .filter((f) => E2E_DIR_FILE.test(f))
-      .map(async (file) => {
-        const source = await readFile(path.join(ROOT, file), "utf8");
-        return Array.from({ length: typeAssertionCount(source, file) }, () => ({
-          file,
-          rule: "ratchet/test-type-assertion",
-        }));
-      }),
-  );
-  return perFile.flat();
-};
+export const collectTestTypeAssertions =
+  async (): Promise<Violation[]> =>
+    testTypeAssertionViolations({
+    files: await listFiles(),
+    read: async (file) => readFile(path.join(ROOT, file), "utf8"),
+    });
 
 /**
  * Compiler errors in the repo's own tooling (.sandcastle/tsconfig.typecheck.json).

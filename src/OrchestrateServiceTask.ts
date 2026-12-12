@@ -1,7 +1,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { createSandbox } from "./createSandbox.js";
-import { shouldResume, shouldStandDown } from "./kiln/supervision/policy.js";
+import { shouldResume, shouldStandDown } from "@f10-io/kiln";
 import { loadAndRenderPrompt } from "./orchestrate/index.js";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
 import { OrchestrateError } from "./orchestrate/config.js";

@@ -309,7 +309,7 @@
     {
       // The package source. Keep in sync with SOURCE_FILES in
       // scripts/lint-ratchet-config.ts (it checks).
-      "files": ["src/**"],
+      "files": ["src/**", "packages/kiln/src/**"],
       "rules": {
         // Most hits here are Effect thunks (`Effect.tryPromise({ try: () =>
         // ... })`, `Effect.promise(() => ...)`). Making one `async` trades it

@@ -484,30 +484,11 @@ export interface IssueTracker {
 }
 
 // @public
-export interface IterationCompletedEvent {
-    readonly changes?: readonly VcsChange[];
-    readonly iteration: number;
-    // (undocumented)
-    readonly type: "iteration_completed";
-    readonly workspaceName?: string;
-}
-
-// @public (undocumented)
-export type IterationEvent = IterationStartedEvent | IterationCompletedEvent;
-
-// @public
 export interface IterationResult {
     readonly contextWindow?: ContextWindow;
     readonly sessionFilePath?: string;
     readonly sessionId?: string;
     readonly usage?: IterationUsage;
-}
-
-// @public
-export interface IterationStartedEvent {
-    readonly iteration: number;
-    // (undocumented)
-    readonly type: "iteration_started";
 }
 
 // @public
@@ -851,9 +832,6 @@ export interface PiOptions {
 }
 
 // @public
-export const piProvisioner: SandboxProvisioner;
-
-// @public
 export interface PlanNode {
     // (undocumented)
     readonly acceptance: readonly string[];
@@ -1131,6 +1109,9 @@ export function run<A extends AgentProvider>(options: RunOptions<A> & {
 export function run<A extends AgentProvider>(options: RunOptions<A>): Promise<RunResult>;
 
 // @public
+export type RunDiffCapture = (source: RunDiffSource, baseline: string) => Promise<CapturedRunDiff | undefined>;
+
+// @public
 export type RunDiffObserver = (diff: CapturedRunDiff) => Promise<void>;
 
 // @public
@@ -1151,16 +1132,6 @@ export interface RunMeta {
     readonly wave?: number;
 }
 
-// @public
-export interface RunObserver {
-    readonly captureDiff?: (source: RunDiffSource, baseline: string) => CapturedRunDiff | undefined | Promise<CapturedRunDiff | undefined>;
-    readonly id: string;
-    readonly onIterationCompleted?: (event: IterationCompletedEvent) => void | Promise<void>;
-    readonly onIterationStarted?: (event: IterationStartedEvent) => void | Promise<void>;
-    readonly onRunDiff?: (diff: CapturedRunDiff) => void | Promise<void>;
-    readonly onWorkspaceCreated?: (workspace: WorkspaceInfo) => void | Promise<void>;
-}
-
 // @public (undocumented)
 export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly agent: A;
@@ -1169,7 +1140,6 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly completionTimeoutSeconds?: number;
     readonly copyToWorktree?: string[];
     readonly cwd?: string;
-    readonly extensions?: SandcastleExtensions;
     readonly hooks?: SandboxHooks;
     readonly idleTimeoutSeconds?: number;
     readonly issueRef?: string;
@@ -1178,7 +1148,6 @@ export interface RunOptions<A extends AgentProvider = AgentProvider> {
     readonly logging?: LoggingOption;
     readonly maxIterations?: number;
     readonly name?: string;
-    readonly observers?: readonly RunObserver[];
     readonly onIterationEvent?: (event: {
         readonly type: "iteration_started" | "iteration_completed";
         readonly iteration: number;
@@ -1297,28 +1266,6 @@ export interface SandboxInteractiveResult {
 // @public
 export type SandboxProvider = BindMountSandboxProvider | IsolatedSandboxProvider | NoSandboxProvider;
 
-// @public
-export interface SandboxProvisioner {
-    readonly beforeAgentRun?: (input: SandboxProvisionerInput) => void | Promise<void>;
-    readonly id: string;
-}
-
-// @public
-export interface SandboxProvisionerInput {
-    readonly agent: AgentProvider;
-    readonly repoDir: string;
-    readonly sandbox: SandboxProvisionerSandbox;
-    readonly sandboxHomedir?: string;
-}
-
-// @public
-export interface SandboxProvisionerSandbox {
-    readonly copyIn: (hostPath: string, sandboxPath: string) => Promise<void>;
-    readonly exec: (command: string) => Promise<{
-        readonly stdout: string;
-    }>;
-}
-
 // @public (undocumented)
 export interface SandboxRunOptions extends ResumeSandboxRunResultOptions {
     readonly agent: AgentProvider;
@@ -1364,12 +1311,6 @@ export interface SandcastleDashboard {
         readonly cwd: string;
         readonly label: string;
     }>;
-}
-
-// @public
-export interface SandcastleExtensions {
-    readonly observers?: readonly RunObserver[];
-    readonly provisioners?: readonly SandboxProvisioner[];
 }
 
 // @public
@@ -1473,25 +1414,6 @@ export interface VcsChange {
 
 // @public
 export const withCache: (tracker: IssueTracker) => IssueTracker;
-
-// @public
-export interface WorkspaceInfo {
-    readonly baseRev?: string;
-    readonly name: string;
-    readonly path?: string;
-}
-
-// @public
-export interface WorkspaceRunResult {
-    readonly bookmark?: string;
-    readonly branch: string;
-    readonly changes?: readonly VcsChange[];
-    readonly commits: readonly {
-        readonly sha: string;
-    }[];
-    readonly hasConflicts?: boolean;
-    readonly workspaceName?: string;
-}
 
 // @public (undocumented)
 export interface Worktree {

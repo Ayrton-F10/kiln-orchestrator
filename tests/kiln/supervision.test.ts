@@ -10,7 +10,7 @@ import { z } from "zod";
 // verdict keeps the test deterministic; the model call is the one part that
 // cannot be pinned down here.
 
-const CLI = "scripts/supervise.ts";
+const CLI = "packages/kiln/src/cli/supervise.ts";
 const TSX = join(process.cwd(), "node_modules", ".bin", "tsx");
 const EXEC_OPTIONS = {
   cwd: process.cwd(),

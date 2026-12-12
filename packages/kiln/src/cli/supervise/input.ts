@@ -9,7 +9,7 @@ import type {
   SupervisionEvent,
   SupervisionInput,
   SupervisionRun,
-} from "../../src/kiln/supervision/types.js";
+} from "../../index.js";
 import type {
   PersistedEvent,
   PersistedRun,

@@ -14,8 +14,7 @@ import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";
 import { orchestrate } from "./Orchestrator.js";
 import type { IterationResult } from "./Orchestrator.js";
-import { createRunDiffObserver } from "./kiln/observability/runDiff.js";
-import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
+import { createRunDiffCapture } from "./kiln/observability/runDiff.js";
 import { agentStreamEmitterLayer } from "./AgentStreamEmitter.js";
 import type { PromptArgs } from "./PromptArgumentSubstitution.js";
 import { resolveSandboxPrompt } from "./resolveSandboxPrompt.js";
@@ -653,10 +652,10 @@ const buildSandboxHandle = (
       // In merge-to-head mode the lifecycle records and merges back to the
       // host's current branch, so no branch is forwarded.
       const lifecycleBranch = isJj || mergeToHead ? undefined : branch;
-      const captureObserver =
+      const captureRunDiff =
         resolvedLogging.type === "file" &&
         resolvedLogging.onRunDiff !== undefined
-          ? createRunDiffObserver({ jjCommandRunner: ctx.jjCommandRunner })
+          ? createRunDiffCapture({ jjCommandRunner: ctx.jjCommandRunner })
           : undefined;
 
       let result;
@@ -690,10 +689,8 @@ const buildSandboxHandle = (
                 resolvedLogging.type === "file"
                   ? resolvedLogging.onRunDiff
                   : undefined,
-              observers:
-                captureObserver === undefined ? undefined : [captureObserver],
+              captureRunDiff,
               branchStrategy: isJj ? { type: "head" } : ctx.branchStrategy,
-              provisioners: [piProvisioner],
             });
 
             const completion = buildCompletionMessage(

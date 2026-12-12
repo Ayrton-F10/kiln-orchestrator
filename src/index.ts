@@ -115,19 +115,10 @@ export type {
 } from "./JjWorkspaceManager.js";
 export type {
   CapturedRunDiff,
-  IterationCompletedEvent,
-  IterationEvent,
-  IterationStartedEvent,
+  RunDiffCapture,
   RunDiffObserver,
   RunDiffSource,
-  RunObserver,
-} from "./extensions/RunObserver.js";
-export type {
-  SandboxProvisioner,
-  SandboxProvisionerInput,
-  SandboxProvisionerSandbox,
-} from "./extensions/SandboxProvisioner.js";
-export { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
+} from "./RunDiff.js";
 export {
   clearServerDiscovery,
   probeServerHealth,
@@ -141,12 +132,7 @@ export type {
   ServerEntry,
   ServerHealth,
 } from "./kiln/server/discovery.js";
-export type {
-  SandcastleExtensions,
-  VcsChange,
-  WorkspaceInfo,
-  WorkspaceRunResult,
-} from "./extensions/types.js";
+export type { VcsChange } from "./extensions/types.js";
 export {
   transferClaudeSession,
   transferCodexSession,
