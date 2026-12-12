@@ -136,7 +136,7 @@ export const headMarkup = (
 ): string => {
   const completed = tasks.filter((task) => task.status === "completed").length;
   const planner = group.globalChips.find((chip) => chip.phase === "planner");
-  const merger = group.globalChips.find((chip) => chip.phase === "merger");
+  const merger = group.globalChips.findLast((chip) => chip.phase === "merger");
   const reason = group.outcome?.detail ?? planner?.error ?? merger?.error ?? "";
   const progress =
     tasks.length === 0

@@ -315,6 +315,74 @@ describe("groupRuns", () => {
     });
   });
 
+  it("shows a merger row for every wave", () => {
+    const mergerRun = (
+      runId: string,
+      wave: number,
+      status: DashboardRun["status"],
+    ) =>
+      run(runId, "merger", {
+        overrides: {
+          status,
+          meta: {
+            orchestrationId: "orch-1",
+            orchestrationName: "phase chips",
+            phase: "merger",
+            wave,
+          },
+        },
+      });
+    const grouped = groupRuns(
+      [
+        run("plan", "planner"),
+        mergerRun("merge-1", 1, "completed"),
+        mergerRun("merge-2", 2, "completed"),
+        run("impl-3", "implementer", {
+          taskKey: "third",
+          overrides: { status: "running" },
+        }),
+      ],
+      [
+        plan({
+          globalPhases: ["planner", "merger"],
+          tasks: [
+            plan().tasks[0],
+            {
+              key: "second",
+              title: "Second",
+              body: "",
+              branch: "second",
+              acceptance: [],
+              dependsOn: ["data-layer"],
+              index: 2,
+              wave: 2,
+            },
+            {
+              key: "third",
+              title: "Third",
+              body: "",
+              branch: "third",
+              acceptance: [],
+              dependsOn: ["second"],
+              index: 3,
+              wave: 3,
+            },
+          ],
+        }),
+      ],
+    );
+    expect(
+      grouped.orchestrations[0].globalChips.map(
+        (chip) => `${chip.label} ${chip.status}`,
+      ),
+    ).toStrictEqual([
+      "Planner completed",
+      "Merger · Wave 1 completed",
+      "Merger · Wave 2 completed",
+      "Merger · Wave 3 queued",
+    ]);
+  });
+
   it("orders deliverables by wave, then plan position", () => {
     const grouped = groupRuns(
       [],

@@ -160,10 +160,7 @@ export const taskPhaseList = (
 export const orchestrationPhases = (group: OrchestrationGroupModel): string => {
   const rows = group.globalChips
     .map((chip) =>
-      phaseRow(
-        chip,
-        `${PHASE_LABEL[chip.phase]} · ${statusLabels[chip.status]}`,
-      ),
+      phaseRow(chip, `${chip.label} · ${statusLabels[chip.status]}`),
     )
     .join("");
   return rows === "" ? "" : `<ul class="phases orchestration">${rows}</ul>`;
