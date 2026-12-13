@@ -18,6 +18,7 @@ import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect } from "effect";
 import {
+  CLOSE_GRACE_MS,
   INFO_FD,
   SANDBOX_HOME,
   assertBwrapUsable,
@@ -30,7 +31,9 @@ import {
   removePrivateDirs,
   sandboxArgs,
   parseChildPid,
+  settleWithin,
   toHostPath,
+  waitForProcessClose,
   watchedCommand,
 } from "../bwrapSandbox.js";
 import type {
@@ -124,7 +127,7 @@ const runInBwrap = async (
   proc.stdin.on("error", () => undefined);
   proc.stdin.end(opts?.stdin ?? "");
   try {
-    await once(proc, "close");
+    await waitForProcessClose(proc);
     return { ...output(), exitCode: proc.exitCode ?? 1 };
   } finally {
     live.delete(tracked);
@@ -193,9 +196,14 @@ const createHandle = async (
       const running = [...live];
       const exits = running.map(async ({ proc }) => once(proc, "close"));
       // Wait for each sandbox's PID 1, so a just-started exec is killed too.
-      await Promise.all(running.map(async ({ reported }) => reported));
+      // The report is quick, but a wedged setup can withhold it forever: give
+      // it a deadline and kill anyway, so teardown never blocks the next phase.
+      await settleWithin(
+        running.map(async ({ reported }) => reported),
+        CLOSE_GRACE_MS,
+      );
       killAll();
-      await Promise.allSettled(exits);
+      await settleWithin(exits, CLOSE_GRACE_MS);
       unregisterShutdown();
       await removePrivateDirs(dirs).pipe(runOnHost);
     },

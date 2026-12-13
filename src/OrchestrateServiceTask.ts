@@ -105,6 +105,16 @@ const failedResult = (
 });
 
 /**
+ * The phase the deliverable stopped in, for a teardown that runs past its
+ * bound. Runs are inserted in phase order, so the last one for this task is
+ * the phase the transition is leaving.
+ */
+const lastPhase = (context: TaskContext): string =>
+  [...(context.dashboard?.runs.values() ?? [])].findLast(
+    (run) => run.meta?.taskKey === context.task.key,
+  )?.meta?.phase ?? "review loop";
+
+/**
  * Hand a failed deliverable to the supervisor while its sandbox is still open.
  *
  * The verdict does two things: it arms the retry by writing the resume
@@ -172,11 +182,7 @@ const superviseResult = (
 
 const executeTask = (
   context: TaskContext,
-): Effect.Effect<
-  TaskOutcome,
-  OrchestrateError,
-  FileSystem.FileSystem
-> =>
+): Effect.Effect<TaskOutcome, OrchestrateError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const provider = yield* context.makeSandbox();
     const sandbox = yield* attempt(
@@ -209,7 +215,15 @@ const executeTask = (
       );
       return yield* superviseResult(context, sandbox, result);
     });
-    return yield* work.pipe(Effect.ensuring(closeSandbox(sandbox)));
+    return yield* work.pipe(
+      Effect.ensuring(
+        closeSandbox(sandbox, {
+          display: context.display,
+          phase: lastPhase(context),
+          task: context.task.key,
+        }),
+      ),
+    );
   });
 
 export const executeTaskSafely = (
