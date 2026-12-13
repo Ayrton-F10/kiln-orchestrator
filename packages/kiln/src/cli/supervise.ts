@@ -1,5 +1,5 @@
 /**
- * `tsx scripts/supervise.ts` — supervise one failed run, offline.
+ * `tsx packages/kiln/src/cli/supervise.ts` — supervise one failed run, offline.
  *
  * The orchestration runs the same core automatically while the task's sandbox
  * is open. This CLI is for a case that outlived the run: a wedged process, a
@@ -10,16 +10,7 @@
 import { resolve } from "node:path";
 import { NodeFileSystem, NodeRuntime } from "@effect/platform-node";
 import { Effect } from "effect";
-import { SupervisionError } from "../src/kiln/supervision/errors.js";
-import type { SupervisorModel } from "../src/kiln/supervision/model.js";
-import {
-  preparePrompt,
-  superviseFailure,
-} from "../src/kiln/supervision/supervise.js";
-import type {
-  SupervisionInput,
-  SupervisionOutcome,
-} from "../src/kiln/supervision/types.js";
+import * as Kiln from "../index.js";
 import {
   cannedModel,
   hostModel,
@@ -43,7 +34,7 @@ interface Args {
   help: boolean;
 }
 
-const HELP = `Usage: tsx scripts/supervise.ts (--run <id> | --latest-failed) [options]
+const HELP = `Usage: tsx packages/kiln/src/cli/supervise.ts (--run <id> | --latest-failed) [options]
 
 Reads the failed deliverable's task, state and log, asks a higher-order model
 what happened, and writes a case under .sandcastle/incidents/.
@@ -148,8 +139,8 @@ const parseArgs = (argv: readonly string[]): Args => {
   return parsed;
 };
 
-const fail = (message: string): SupervisionError =>
-  new SupervisionError({ message });
+const fail = (message: string): Kiln.SupervisionError =>
+  new Kiln.SupervisionError({ message });
 
 const messageOf = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -161,8 +152,8 @@ const indent = (text: string, prefix = "  "): string =>
     .join("\n");
 
 const printCase = (
-  outcome: SupervisionOutcome,
-  model: SupervisorModel,
+  outcome: Kiln.SupervisionOutcome,
+  model: Kiln.SupervisorModel,
 ): void => {
   const { verdict } = outcome;
   process.stdout.write(
@@ -191,10 +182,10 @@ const setup = (
   args: Args,
 ): Effect.Effect<
   {
-    readonly input: SupervisionInput;
-    readonly model: SupervisorModel;
+    readonly input: Kiln.SupervisionInput;
+    readonly model: Kiln.SupervisorModel;
   },
-  SupervisionError
+  Kiln.SupervisionError
 > =>
   Effect.gen(function* () {
     const state = yield* Effect.tryPromise({
@@ -206,8 +197,8 @@ const setup = (
         ? latestFailedSubject(state)
         : subjectForRun(state, args.runId);
     if (subject === undefined) {
-      return yield* Effect.fail(
-        fail(`No failed deliverable in ${args.root}. Pass --run <runId>.`),
+      return yield* fail(
+        `No failed deliverable in ${args.root}. Pass --run <runId>.`,
       );
     }
     const model = yield* Effect.try({
@@ -224,11 +215,13 @@ const setup = (
         root: args.root,
         state,
         subject,
-        now: new Date(),
+        now: cliStartedAt,
         runModel,
       }),
     };
   });
+
+const cliStartedAt = new Date();
 
 const program = Effect.gen(function* () {
   const args = yield* Effect.try({
@@ -243,13 +236,13 @@ const program = Effect.gen(function* () {
   }
   const { input, model } = yield* setup(args);
   if (args.promptOnly) {
-    const prepared = yield* preparePrompt(input);
+    const prepared = yield* Kiln.preparePrompt(input);
     yield* Effect.sync(() => {
       process.stdout.write(`${prepared.prompt}\n`);
     });
     return;
   }
-  const outcome = yield* superviseFailure(input);
+  const outcome = yield* Kiln.superviseFailure(input);
   yield* Effect.sync(() => {
     if (args.json) {
       process.stdout.write(

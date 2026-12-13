@@ -14,6 +14,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { SupervisionError } from "../../supervision/errors.js";
 
 const eventSchema = z.object({
   type: z.string(),
@@ -111,10 +112,6 @@ export interface Subject {
   readonly task: PersistedTask | undefined;
 }
 
-export class SupervisionError extends Error {
-  override readonly name = "SupervisionError";
-}
-
 /** Read the dashboard state from `<root>/.sandcastle/dashboard-state.json`. */
 export const loadState = async (root: string): Promise<PersistedState> => {
   const path = join(root, ".sandcastle", "dashboard-state.json");
@@ -122,19 +119,19 @@ export const loadState = async (root: string): Promise<PersistedState> => {
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    throw new SupervisionError(
-      `Could not read ${path}. Run an orchestration first, or pass --root.\n${
+    throw new SupervisionError({
+      message: `Could not read ${path}. Run an orchestration first, or pass --root.\n${
         error instanceof Error ? error.message : String(error)
       }`,
-    );
+    });
   }
   const parsed = stateSchema.safeParse(JSON.parse(text));
   if (!parsed.success) {
-    throw new SupervisionError(
-      `${path} is not a dashboard state file:\n${parsed.error.issues
+    throw new SupervisionError({
+      message: `${path} is not a dashboard state file:\n${parsed.error.issues
         .map((issue) => `- ${issue.path.join(".") || "<root>"}: ${issue.message}`)
         .join("\n")}`,
-    );
+    });
   }
   return parsed.data;
 };
@@ -162,7 +159,9 @@ export const subjectForRun = (
 ): Subject => {
   const run = state.runs.find((candidate) => candidate.runId === runId);
   if (run === undefined) {
-    throw new SupervisionError(`No run "${runId}" in the dashboard state.`);
+    throw new SupervisionError({
+      message: `No run "${runId}" in the dashboard state.`,
+    });
   }
   const plan = planOf(state, run.meta?.orchestrationId);
   return { run, plan, task: taskOf(plan, run.meta?.taskKey) };
@@ -246,4 +245,3 @@ export const siblingRuns = (
       run.meta?.taskKey === taskKey,
   );
 };
-

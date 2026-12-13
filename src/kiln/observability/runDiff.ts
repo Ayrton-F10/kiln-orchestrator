@@ -4,9 +4,9 @@ import { jjCommandRunnerService } from "../../JjWorkspaceManager.js";
 import type { JjCommandRunnerOption } from "../../JjWorkspaceManager.js";
 import type {
   CapturedRunDiff,
+  RunDiffCapture,
   RunDiffSource,
-  RunObserver,
-} from "../../extensions/RunObserver.js";
+} from "../../RunDiff.js";
 
 export const MAX_RUN_DIFF_BYTES = 1024 * 1024;
 
@@ -66,19 +66,15 @@ export const captureRunDiff = (
   );
 };
 
-/** The observer contract is promise-based; the capture itself stays an Effect. */
-const runPromise = Runtime.runPromise(Runtime.defaultRuntime);
-
 /**
- * The Kiln capture observer. It owns the jj command runner, so the core-side
- * source can stay VCS-agnostic.
+ * Build the engine's promise-based capture from Kiln's Effect-based one. It
+ * owns the jj command runner, so the core-side source can stay VCS-agnostic.
  */
-export const createRunDiffObserver = (options?: {
-  readonly id?: string;
+export const createRunDiffCapture = (options?: {
   readonly jjCommandRunner?: JjCommandRunnerOption;
-}): RunObserver => ({
-  id: options?.id ?? "kiln-run-diff",
-  captureDiff: (source, baseline) =>
+}): RunDiffCapture => {
+  const runPromise = Runtime.runPromise(Runtime.defaultRuntime);
+  return (source, baseline) =>
     runPromise(
       captureRunDiff(
         {
@@ -87,5 +83,5 @@ export const createRunDiffObserver = (options?: {
         },
         baseline,
       ),
-    ),
-});
+    );
+};

@@ -33,7 +33,10 @@ export const TOOLING_SCRIPTS: readonly string[] = [
 ];
 
 /** Mirrors the fourth override in .oxlintrc.json: the package source. */
-export const SOURCE_FILES: readonly string[] = ["src/**"];
+export const SOURCE_FILES: readonly string[] = [
+  "src/**",
+  "packages/kiln/src/**",
+];
 
 /** Mirrors the fifth override in .oxlintrc.json: the init templates. */
 export const TEMPLATE_FILES: readonly string[] = ["src/templates/**"];
@@ -138,6 +141,25 @@ export const EFFECT_EXEMPTIONS: readonly Exemption[] = [
     files: ["src/kiln/server/job-service*.ts"],
     rules: ["globalTimers"],
     why: "the service is a daemon component: a lease heartbeat and an abort grace period are wall-clock timers, not fibers it can own",
+  },
+  {
+    files: [
+      "packages/kiln/src/cli/supervise.ts",
+      "packages/kiln/src/cli/supervise/hostModel.ts",
+      "packages/kiln/src/cli/supervise/state.ts",
+    ],
+    rules: ["asyncFunction"],
+    why: "the offline CLI adapts Node promises for child processes and persisted state",
+  },
+  {
+    files: ["packages/kiln/src/cli/supervise.ts"],
+    rules: ["globalDate", "preferSchemaOverJson", "strictEffectProvide"],
+    why: "the CLI timestamps its own invocation, emits JSON output, and provides its runtime layer",
+  },
+  {
+    files: ["packages/kiln/src/cli/supervise/state.ts"],
+    rules: ["preferSchemaOverJson"],
+    why: "persisted dashboard state is validated by its Zod schema",
   },
 ];
 

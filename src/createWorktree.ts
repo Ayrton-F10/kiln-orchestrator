@@ -38,7 +38,6 @@ import {
 import type { LoggingOption, Timeouts } from "./run.js";
 import { orchestrate } from "./Orchestrator.js";
 import type { IterationResult } from "./Orchestrator.js";
-import { piProvisioner } from "./kiln/provision/pi/piProvisioner.js";
 import { agentStreamEmitterLayer } from "./AgentStreamEmitter.js";
 import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";
@@ -829,7 +828,6 @@ export const createWorktree = async (
           skipPromptExpansion: isInlinePrompt,
           timeouts: options.timeouts,
           keepSourceBranch: isMergeToHead,
-          provisioners: [piProvisioner],
         });
 
         const completion = buildCompletionMessage(

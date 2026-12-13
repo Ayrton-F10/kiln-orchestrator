@@ -19,6 +19,7 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 /** What the build reads: a change to any of these makes dist/ stale. */
 const INPUTS = [
   "src",
+  "packages/kiln",
   "package.json",
   "package-lock.json",
   "tsup.config.ts",
@@ -32,6 +33,7 @@ const INPUTS = [
 /** What the build writes that the tests and lint need. */
 const OUTPUTS = [
   "dist/main.js",
+  "packages/kiln/dist/index.js",
   "dist/index.js",
   "dist/index.d.ts",
   "dist/dashboard/ui/index.html",

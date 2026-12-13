@@ -9,18 +9,12 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
-import { SupervisionError } from "../../src/kiln/supervision/errors.js";
-import {
-  DEFAULT_SUPERVISOR_MODEL,
-  parseModel,
-} from "../../src/kiln/supervision/model.js";
-import type { SupervisorModel } from "../../src/kiln/supervision/model.js";
+import * as Kiln from "../../index.js";
 
 const MAX_OUTPUT_CHARS = 2 * 1024 * 1024;
 const TIMEOUT_MS = 5 * 60 * 1000;
@@ -42,7 +36,7 @@ const collector = (): Collector => {
   };
 };
 
-const modelId = (model: SupervisorModel): string =>
+const modelId = (model: Kiln.SupervisorModel): string =>
   model.variant === undefined ? model.model : `${model.model}#${model.variant}`;
 
 const failure = (params: {
@@ -50,13 +44,13 @@ const failure = (params: {
   readonly signal: string | undefined;
   readonly stdout: string;
   readonly stderr: string;
-}): SupervisionError => {
+}): Kiln.SupervisionError => {
   const { code, signal, stdout, stderr } = params;
   const reason =
     signal === undefined
       ? `exited with code ${String(code ?? "?")}`
       : `was stopped by ${signal}`;
-  return new SupervisionError({
+  return new Kiln.SupervisionError({
     message: `The supervisor model ${reason}.${
       stdout === "" ? "" : `\nOutput:\n${stdout.slice(-800)}`
     }${stderr === "" ? "" : `\nStderr:\n${stderr.slice(-800)}`}`,
@@ -65,7 +59,7 @@ const failure = (params: {
 
 const runOnce = async (
   prompt: string,
-  model: SupervisorModel,
+  model: Kiln.SupervisorModel,
 ): Promise<string> => {
   const dir = await mkdtemp(join(tmpdir(), "kiln-supervise-"));
   try {
@@ -92,7 +86,7 @@ const runOnce = async (
     try {
       closed = await once(child, "close");
     } catch (error) {
-      throw new SupervisionError({
+      throw new Kiln.SupervisionError({
         message: `Could not start opencode: ${
           error instanceof Error ? error.message : String(error)
         }. Is it on PATH?`,
@@ -116,16 +110,17 @@ const runOnce = async (
 /** The model the offline CLI should use, from `--model` or the default. */
 export const resolveSupervisorModel = (
   spec: string | undefined,
-): SupervisorModel => parseModel(spec ?? DEFAULT_SUPERVISOR_MODEL);
+): Kiln.SupervisorModel =>
+  Kiln.parseModel(spec ?? Kiln.DEFAULT_SUPERVISOR_MODEL);
 
 /** A canned verdict, read once per call, for tests and dry runs. */
 export const cannedModel =
   (file: string) =>
-  (): Effect.Effect<string, SupervisionError> =>
-    Effect.try({
-      try: () => readFileSync(file, "utf8"),
+  (): Effect.Effect<string, Kiln.SupervisionError> =>
+    Effect.tryPromise({
+      try: () => readFile(file, "utf8"),
       catch: (cause) =>
-        new SupervisionError({
+        new Kiln.SupervisionError({
           message: `Could not read ${file}: ${
             cause instanceof Error ? cause.message : String(cause)
           }`,
@@ -134,14 +129,14 @@ export const cannedModel =
 
 /** A model call for the offline CLI. */
 export const hostModel =
-  (model: SupervisorModel) =>
-  (prompt: string): Effect.Effect<string, SupervisionError> =>
+  (model: Kiln.SupervisorModel) =>
+  (prompt: string): Effect.Effect<string, Kiln.SupervisionError> =>
     Effect.tryPromise({
       try: async () => runOnce(prompt, model),
       catch: (cause) =>
-        cause instanceof SupervisionError
+        cause instanceof Kiln.SupervisionError
           ? cause
-          : new SupervisionError({
+          : new Kiln.SupervisionError({
               message: cause instanceof Error ? cause.message : String(cause),
             }),
     });

@@ -100,7 +100,7 @@ const RATCHETS: readonly Ratchet[] = [
     baselinePath: "scripts/test-baseline.json",
     sources: [collectLegacyTests, collectDepcruise, collectTestTypeAssertions],
     grownTitle:
-      "New test files outside tests/, import-boundary violations or type assertions in tests/ (file: rule baseline -> found). Write new tests in tests/, importing only @ai-hero/sandcastle and its subpaths; `npx depcruise src tests` shows where. For `ratchet/test-type-assertion`, drop the `as T` / `<T>x`: build a value of the real type, or narrow with `expect` or a type guard (`as const` is fine):",
+      "New test files outside tests/, import-boundary violations or type assertions in tests/ (file: rule baseline -> found). Write new tests in tests/, importing only @ai-hero/sandcastle and its subpaths; `npx depcruise src packages/kiln tests` shows where. For `ratchet/test-type-assertion`, drop the `as T` / `<T>x`: build a value of the real type, or narrow with `expect` or a type guard (`as const` is fine):",
   },
   {
     name: "typecheck ratchet",

@@ -306,7 +306,7 @@ describe("kiln doctor", { timeout: CLI_TIMEOUT }, () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "warns, and keeps checking, when the pi provisioner can't prepare the sandbox",
+    "warns, and keeps checking, when the pi catalog can't be prepared",
     async () => {
       const dir = project({
         config: JSON.stringify({
@@ -315,15 +315,15 @@ describe("kiln doctor", { timeout: CLI_TIMEOUT }, () => {
         }),
         env: "TOKENHARBOR_API_KEY=secret\n",
       });
-      // A private home for the started sandbox, so the provisioner's copy
-      // never touches the machine running the test.
+      // A private home for the started sandbox, so the catalog copy never
+      // touches the machine running the test.
       const home = mkdtempSync(path.join(tmpdir(), "e2e-pi-home-"));
       onTestFinished(() => {
         rmSync(home, { recursive: true, force: true });
       });
 
-      // `no-sandbox` has no `copyIn`, so the pi provisioner fails to carry the
-      // catalog in. The doctor must warn and name the cause, not hide it.
+      // `no-sandbox` has no `copyIn`, so the catalog cannot be carried in. The
+      // doctor must warn and name the cause, not hide it.
       const result = await doctor(["--sandbox", "no-sandbox"], dir, {
         ...process.env,
         HOME: home,
@@ -332,9 +332,9 @@ describe("kiln doctor", { timeout: CLI_TIMEOUT }, () => {
       });
 
       expect(result.output).toContain("sandbox provisioning");
-      expect(result.output).toContain("provisioner failed");
+      expect(result.output).toContain("pi catalog could not be prepared");
       // The doctor kept going: the catalog check still runs, so its failure
-      // isn't mistaken for the provisioner never having prepared the sandbox.
+      // isn't mistaken for the catalog never having been prepared.
       expect(result.output).toContain("pi catalog in the sandbox");
     },
   );

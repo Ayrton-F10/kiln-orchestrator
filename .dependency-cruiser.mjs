@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
  */
 export const ENTRY_POINTS =
   "^src/(index|dsh-dashboard|kiln/(server/(store|bootstrap)|client/dashboard)|sandboxes/(docker|vercel|podman|daytona|e2b|modal|no-sandbox|bwrap|seatbelt|sprites))[.]ts$";
+const KILN_ENTRY_POINT =
+  "^packages/kiln/(src/index[.]ts|dist/index[.]d[.]ts)$";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 const config = {
@@ -17,7 +19,7 @@ const config = {
     {
       name: "tests-only-public-api",
       comment:
-        "tests/ sees Sandcastle the way a user does: through the package entry points, imported by package name (@ai-hero/sandcastle, @ai-hero/sandcastle/sandboxes/*), and other files under tests/.",
+        "Tests see each package through its public entry points, imported by package name (@ai-hero/sandcastle, @f10-io/kiln, and @ai-hero/sandcastle/sandboxes/*), and other files under tests/.",
       severity: "error",
       from: { path: "^tests/" },
       to: {
@@ -28,7 +30,7 @@ const config = {
           "npm-peer",
           "core",
         ],
-        pathNot: [ENTRY_POINTS, "^tests/"],
+        pathNot: [ENTRY_POINTS, KILN_ENTRY_POINT, "^tests/"],
       },
     },
     {
@@ -38,7 +40,7 @@ const config = {
       severity: "error",
       from: { path: "^tests/" },
       to: {
-        path: ENTRY_POINTS,
+        path: [ENTRY_POINTS, KILN_ENTRY_POINT],
         dependencyTypesNot: ["aliased-tsconfig-paths"],
       },
     },

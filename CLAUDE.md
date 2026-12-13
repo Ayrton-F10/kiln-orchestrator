@@ -10,15 +10,37 @@ For user-facing changes, add a changeset to `.changeset`. Check all changesets t
 
 When changing public-facing behavior, check the user docs in `docs/guide/` to see if they need updating.
 
+## Output language
+
+All output must use ASD-STE100 Simplified Technical English.
+
+This rule applies to chat responses, plans, reports, documentation, commit messages, code comments, and pull request text. Code identifiers, file paths, commands, and test names are names, not prose. Do not change them to follow the rule.
+
+Use short sentences. Use the active voice. Use one idea per sentence. Use approved words. Do not use metaphors, slang, or long noun groups.
+
 ## Fork maintenance
 
-This repository is a fork of upstream Sandcastle. Keep its upstream-owned code as close to upstream as possible, so upstream changes remain cheap to absorb.
+`@ai-hero/sandcastle` is the upstream package. This repository is a fork of it.
 
-**Keep upstream names.** Do not rename, move, remove, reorganize, or broadly rewrite upstream-owned files, directories, exported symbols, routes, SSE event names, CLI commands, config keys, or public types. If our domain vocabulary differs, translate it at the edge: user-facing copy, docs, or a dedicated presentation/adapter module. Code identifiers stay aligned with upstream. Renaming upstream code to match our vocabulary is not worth the merge cost.
+The goal is to absorb upstream changes with little conflict. Thus, keep the diff to upstream small.
+
+**Do not change upstream code by default.** Do not rename, move, remove, reorganize, or broadly rewrite upstream-owned files, directories, exported symbols, routes, SSE event names, CLI commands, config keys, or public types. Do not change an upstream public contract. Each such change makes the next upstream merge more difficult.
+
+**Keep upstream names.** If our vocabulary is different, put it in user-facing copy, docs, or a dedicated presentation or adapter module. Keep code identifiers aligned with upstream.
 
 **Prefer additive changes.** Put fork-specific behavior in new files or modules. Edit an upstream file only with a small, localized hunk. Avoid repo-wide renames, codemods, and formatting sweeps.
 
-**Raise the alarm.** Before implementing a change that renames, moves, removes, reorganizes, or broadly rewrites upstream-owned code, or changes an upstream public contract, stop and say **"FORK-BREAKING CHANGE"** explicitly. Explain which upstream files or symbols would move, why it is needed, the merge-conflict cost, and a fork-local alternative. Do not proceed until the user approves. A change that only edits user-facing copy is not fork-breaking; a change that changes identifiers, paths, or contracts is.
+**Separate upstream and fork code.** Code is upstream-owned when upstream wrote it or when it is part of the upstream public contract. Code is fork-owned when this fork added it, even if it is inside an upstream file. A fork-owned addition is not an upstream public contract.
+
+**Check the cost before you change upstream code.** The default is no change. A change to upstream-owned code is allowed only when the benefit is larger than the merge cost. These changes are fork-breaking:
+
+- a rename, move, removal, reorganization, or broad rewrite of upstream-owned code;
+- a change to an upstream public contract;
+- a removal or change of a fork-owned addition that other fork code depends on.
+
+Before you implement a fork-breaking change, stop. Say **"FORK-BREAKING CHANGE"** explicitly. Explain which upstream files or symbols move, why the change is necessary, the merge-conflict cost, and a fork-local alternative. Do not proceed until the user approves.
+
+A change to user-facing copy is not fork-breaking. A change to identifiers, paths, or contracts is fork-breaking. See ADR 0027.
 
 ## User docs
 

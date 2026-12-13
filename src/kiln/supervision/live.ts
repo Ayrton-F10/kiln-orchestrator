@@ -10,7 +10,7 @@ import type {
   DashboardRun,
   SandcastleDashboard,
 } from "../../dashboard/types.js";
-import type { SupervisionEvent, SupervisionRun } from "./types.js";
+import type { SupervisionEvent, SupervisionRun } from "@f10-io/kiln";
 
 const workspaceOf = (run: DashboardRun): string | undefined => {
   const { workspace } = run.checkpoint ?? {};

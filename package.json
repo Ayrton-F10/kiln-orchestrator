@@ -1,6 +1,9 @@
 {
   "name": "@ai-hero/sandcastle",
   "version": "0.15.0",
+  "workspaces": [
+    "packages/kiln"
+  ],
   "description": "CLI for orchestrating AI agents in isolated sandbox environments",
   "type": "module",
   "main": "./dist/index.js",
@@ -72,7 +75,8 @@
     "sandcastle": "dist/main.js"
   },
   "scripts": {
-    "build": "tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
+    "build": "npm run build:kiln && tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
+    "build:kiln": "npm run build --workspace @f10-io/kiln",
     "build:ui": "vite build --config src/dashboard/ui/vite.config.ts",
     "prototype:history": "vite --config src/dashboard/ui/vite.config.ts --host 127.0.0.1 --open \"/?prototype=history&variant=deliverables\"",
     "postbuild": "tsx scripts/copy-templates.ts && node scripts/check-public-types-effect-free.mjs",
@@ -80,7 +84,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:local": "vitest run --config vitest.local.config.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
+    "typecheck": "npm run build:kiln && npm run typecheck --workspace @f10-io/kiln && tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
     "prelint": "tsx scripts/ensure-build.ts",
     "lint": "tsc --noEmit -p scripts/tsconfig.json && tsx scripts/lint-ratchet.ts",
     "lint:shrink": "tsx scripts/lint-ratchet.ts --shrink",
@@ -95,7 +99,7 @@
     "test-vercel": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-vercel.ts",
     "test-interactive": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-interactive.ts",
     "verify": "tsx .sandcastle/verify/verify.ts",
-    "supervise": "tsx scripts/supervise.ts",
+    "supervise": "tsx packages/kiln/src/cli/supervise.ts",
     "verify:world": "npm run build >/dev/null && tsx .sandcastle/verify/verify.ts world",
     "coverage:gate": "tsx scripts/coverage-gate.ts",
     "coverage:floor": "tsx scripts/coverage-floor.ts",
@@ -119,6 +123,7 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@f10-io/kiln": "0.1.0",
     "@biomejs/biome": "2.6.4",
     "@changesets/cli": "^2.30.0",
     "@daytona/sdk": "^0.227.0",
