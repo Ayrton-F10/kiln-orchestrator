@@ -2,7 +2,7 @@
  * Bubblewrap sandbox provider — a native sandbox provider for Linux and WSL2.
  *
  * Usage:
- *   import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
+ *   import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: bwrap() });
  *
  * Each `exec` runs in a fresh Bubblewrap sandbox: the host's system dirs

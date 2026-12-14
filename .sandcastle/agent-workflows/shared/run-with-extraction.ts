@@ -1,9 +1,9 @@
-import { run } from "@f10-io/sandcastle";
+import { run } from "@ai-hero/sandcastle";
 import type {
   OutputObjectDefinition,
   RunOptions,
   RunResult,
-} from "@f10-io/sandcastle";
+} from "@ai-hero/sandcastle";
 
 export interface RunWithExtractionOptions<T>
   extends Omit<RunOptions, "output"> {

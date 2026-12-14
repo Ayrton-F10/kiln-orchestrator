@@ -12,12 +12,8 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import {
-  claudeCode,
-  createBindMountSandboxProvider,
-  run,
-} from "@f10-io/sandcastle";
-import type { BindMountSandboxHandle } from "@f10-io/sandcastle";
+import { claudeCode, createBindMountSandboxProvider, run } from "@kiln/engine";
+import type { BindMountSandboxHandle } from "@kiln/engine";
 
 // The env a run() injects into its sandbox, from the host repo's
 // .sandcastle/.env (with process.env filling declared-but-empty keys). The

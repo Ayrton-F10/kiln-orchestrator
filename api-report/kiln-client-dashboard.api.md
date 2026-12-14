@@ -4,12 +4,7 @@
 
 ```ts
 
-import { AgentStreamEvent } from '@f10-io/sandcastle';
-import { CapturedRunDiff } from '@f10-io/sandcastle';
-import { LoggingOption } from '@f10-io/sandcastle';
-import { RunOptions } from '@f10-io/sandcastle';
-import { RunResult } from '@f10-io/sandcastle';
-import { VcsChange } from '@f10-io/sandcastle';
+import { StandardSchemaV1 } from '@standard-schema/spec';
 
 // @public (undocumented)
 export const createRemoteDashboard: (options: RemoteDashboardOptions) => RemoteDashboard;
@@ -19,6 +14,7 @@ export const createRemoteDashboard: (options: RemoteDashboardOptions) => RemoteD
 // @public
 export interface RemoteDashboard extends SandcastleDashboard {
     // Warning: (ae-forgotten-export) The symbol "RunMeta" needs to be exported by the entry point dashboard.d.ts
+    // Warning: (ae-forgotten-export) The symbol "LoggingOption" needs to be exported by the entry point dashboard.d.ts
     readonly createLoggingBridge: (runId: string, label: string, meta: RunMeta) => Extract<LoggingOption, {
         type: "file";
     }>;

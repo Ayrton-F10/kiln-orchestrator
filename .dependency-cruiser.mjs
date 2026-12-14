@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
  */
 export const ENTRY_POINTS =
   "^src/(index|dsh-dashboard|kiln/(server/(store|bootstrap)|client/dashboard))[.]ts$";
-/** The `@f10-io/sandcastle` entry points: the engine and its sandbox providers. */
+/** The internal Kiln execution engine entry points used by the fork tests. */
 export const SANDCASTLE_ENTRY_POINTS =
-  "^src/(sandcastle|sandboxes/(docker|vercel|podman|daytona|e2b|modal|no-sandbox|bwrap|seatbelt|sprites))[.]ts$";
+  "^src/(kiln/engine/index|sandboxes/(docker|vercel|podman|daytona|e2b|modal|no-sandbox|bwrap|seatbelt|sprites))[.]ts$";
 const KILN_ENTRY_POINT = "^packages/kiln/(src/index[.]ts|dist/index[.]d[.]ts)$";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
@@ -21,7 +21,7 @@ const config = {
     {
       name: "tests-only-public-api",
       comment:
-        "Tests see each package through its public entry points, imported by package name (@f10-io/kiln, @f10-io/kiln-supervision, @f10-io/sandcastle, and @f10-io/sandcastle/sandboxes/*), and other files under tests/.",
+        "Tests see each package through its public entry points, imported by package name (@f10-io/kiln, @f10-io/kiln-supervision, and the internal @kiln/engine test entry), and other files under tests/.",
       severity: "error",
       from: { path: "^tests/" },
       to: {
@@ -36,7 +36,7 @@ const config = {
           ENTRY_POINTS,
           SANDCASTLE_ENTRY_POINTS,
           KILN_ENTRY_POINT,
-          "^packages/sandcastle/dist/",
+          "^@kiln/engine(?:/|$)",
           "^tests/",
         ],
       },

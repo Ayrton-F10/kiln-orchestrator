@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { modal } from "@f10-io/sandcastle/sandboxes/modal";
+import { modal } from "@kiln/engine/sandboxes/modal";
 import type { ModalClientParams } from "modal";
 
 // modal() against a fake `modal` SDK. The fake sandbox's filesystem lives in a

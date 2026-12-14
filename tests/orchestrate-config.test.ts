@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveOrchestrateConfig } from "@f10-io/kiln";
-import { defaultSandboxProvider } from "@f10-io/sandcastle";
+import { defaultSandboxProvider } from "@kiln/engine";
 
 const DEFAULTS = {
   agents: 4,

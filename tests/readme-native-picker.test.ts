@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { NativeSandboxUnavailableError } from "@f10-io/sandcastle";
-import type { BindMountSandboxProvider } from "@f10-io/sandcastle";
+import { NativeSandboxUnavailableError } from "@kiln/engine";
+import type { BindMountSandboxProvider } from "@kiln/engine";
 
-import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
-import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
+import { bwrap } from "@kiln/engine/sandboxes/bwrap";
+import { seatbelt } from "@kiln/engine/sandboxes/seatbelt";
 import { describe, expect, it } from "vitest";
 import { NATIVE_PROVIDERS, skipsHere } from "./helpers/nativeProviders.js";
 

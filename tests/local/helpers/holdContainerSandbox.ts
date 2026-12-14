@@ -8,8 +8,8 @@
  *   node --import tsx tests/local/helpers/holdContainerSandbox.ts <engine> <image> <dir>
  */
 
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
-import { podman } from "@f10-io/sandcastle/sandboxes/podman";
+import { docker } from "@kiln/engine/sandboxes/docker";
+import { podman } from "@kiln/engine/sandboxes/podman";
 
 const [engine, imageName, dir] = process.argv.slice(2);
 if (

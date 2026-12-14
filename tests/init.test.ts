@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultSandboxProvider } from "@f10-io/sandcastle";
+import { defaultSandboxProvider } from "@kiln/engine";
 import { createTempGitRepo, runCli } from "./helpers/runCli.js";
 
 // `init` has no library API, so these tests drive the real `sandcastle` CLI,
@@ -108,7 +108,7 @@ describe("sandcastle init (non-interactive)", () => {
         "utf8",
       );
       expect(main).toContain(
-        `import { ${provider} } from "@f10-io/sandcastle/sandboxes/${provider}";`,
+        `import { ${provider} } from "@ai-hero/sandcastle/sandboxes/${provider}";`,
       );
       expect(main).not.toMatch(/\bdocker\b/u);
       expect(existsSync(join(repo.dir, ".sandcastle", "Dockerfile"))).toBe(
@@ -321,7 +321,6 @@ describe("sandcastle init (non-interactive)", () => {
         expect(main).toContain(`${provider}(sandboxOptions)`);
         const beadsDir = join(repo.dir, ".beads");
         expect(scaffoldedSandboxOptions(main, repo.dir)).toStrictEqual({
-          packageCaches: true,
           mounts: [{ hostPath: beadsDir, sandboxPath: beadsDir }],
           env: { BEADS_DIR: beadsDir },
         });
@@ -339,7 +338,6 @@ describe("sandcastle init (non-interactive)", () => {
       );
       expect(main).toContain("docker(sandboxOptions)");
       expect(scaffoldedSandboxOptions(main, repo.dir)).toStrictEqual({
-        packageCaches: true,
         mounts: [{ hostPath: ".beads", sandboxPath: "/home/agent/host-beads" }],
         env: { BEADS_DIR: "/home/agent/host-beads" },
       });

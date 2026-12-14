@@ -2,26 +2,26 @@
 
 The `sandbox` option on `run()`, `interactive()`, and `createSandbox()` accepts any [sandbox provider](./glossary.md#sandbox-provider), including `noSandbox()`: opt in to running the [agent](./glossary.md#agent) directly on the [host](./glossary.md#host) when isolation is undesired. Built-in providers:
 
-| Provider   | Import path                               | Type                | Accepted by                                 |
-| ---------- | ----------------------------------------- | ------------------- | ------------------------------------------- |
-| Bubblewrap | `@f10-io/sandcastle/sandboxes/bwrap`      | Native (bind-mount) | `run()`, `createSandbox()`                  |
-| Seatbelt   | `@f10-io/sandcastle/sandboxes/seatbelt`   | Native (bind-mount) | `run()`, `createSandbox()`                  |
-| Docker     | `@f10-io/sandcastle/sandboxes/docker`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
-| Podman     | `@f10-io/sandcastle/sandboxes/podman`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
-| E2B        | `@f10-io/sandcastle/sandboxes/e2b`        | Isolated            | `run()`, `createSandbox()`                  |
-| Modal      | `@f10-io/sandcastle/sandboxes/modal`      | Isolated            | `run()`, `createSandbox()`                  |
-| Sprites    | `@f10-io/sandcastle/sandboxes/sprites`    | Isolated            | `run()`, `createSandbox()`                  |
-| Vercel     | `@f10-io/sandcastle/sandboxes/vercel`     | Isolated            | `run()`, `createSandbox()`, `interactive()` |
-| No-sandbox | `@f10-io/sandcastle/sandboxes/no-sandbox` | None                | `run()`, `createSandbox()`, `interactive()` |
+| Provider   | Import path                                | Type                | Accepted by                                 |
+| ---------- | ------------------------------------------ | ------------------- | ------------------------------------------- |
+| Bubblewrap | `@ai-hero/sandcastle/sandboxes/bwrap`      | Native (bind-mount) | `run()`, `createSandbox()`                  |
+| Seatbelt   | `@ai-hero/sandcastle/sandboxes/seatbelt`   | Native (bind-mount) | `run()`, `createSandbox()`                  |
+| Docker     | `@ai-hero/sandcastle/sandboxes/docker`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
+| Podman     | `@ai-hero/sandcastle/sandboxes/podman`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
+| E2B        | `@ai-hero/sandcastle/sandboxes/e2b`        | Isolated            | `run()`, `createSandbox()`                  |
+| Modal      | `@ai-hero/sandcastle/sandboxes/modal`      | Isolated            | `run()`, `createSandbox()`                  |
+| Sprites    | `@ai-hero/sandcastle/sandboxes/sprites`    | Isolated            | `run()`, `createSandbox()`                  |
+| Vercel     | `@ai-hero/sandcastle/sandboxes/vercel`     | Isolated            | `run()`, `createSandbox()`, `interactive()` |
+| No-sandbox | `@ai-hero/sandcastle/sandboxes/no-sandbox` | None                | `run()`, `createSandbox()`, `interactive()` |
 
 [Worktree](./glossary.md#worktree) methods (`wt.run()`, `wt.interactive()`, `wt.createSandbox()`) accept the same providers as their top-level counterparts. `wt.interactive()` defaults to `noSandbox()` when no [sandbox](./glossary.md#sandbox) is specified.
 
 ```typescript
-import { run, interactive, claudeCode } from "@f10-io/sandcastle";
-import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
-import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
-import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
+import { run, interactive, claudeCode } from "@ai-hero/sandcastle";
+import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
 
 // Pick the native sandbox for this OS, so one main.ts works on macOS and Linux:
 const sandbox = process.platform === "darwin" ? seatbelt() : bwrap();
@@ -55,7 +55,7 @@ A [native sandbox provider](./glossary.md#native-sandbox-provider) runs the agen
 - **Toolchain.** Every directory on your host `PATH` is readable, plus the install root of each executable symlinked from one, so a `claude` in `~/.local/bin` or an nvm-installed `codex` just works. The install root is the executable's package when it's installed under a `node_modules` dir, and otherwise only the executable's own directory, so an `npm link`ed checkout isn't exposed. A `PATH` entry equal to your home directory or an ancestor of it, and an install root holding a `.git`, are never mounted. Add other paths with `mounts`.
 - **Version managers.** A version manager puts a shim dir on your `PATH`, and the shim asks the manager which version to run: `~/.local/share/mise/shims`, `~/.asdf/shims`, `~/.pyenv/shims`. The manager answers from its own data dir, so the sandbox also makes that dir readable, read-only: the installs the shim resolves to (`mise/installs`, `asdf/installs` and `asdf/plugins`, `pyenv/versions`, and the same for `rbenv`, `jenv` and `nodenv`), and rustup's `~/.rustup/toolchains` behind `~/.cargo/bin`. The same rules as any other readable dir apply: never your home directory or an ancestor of it, and never a dir holding a `.git`.
 - **Logins.** Each sandbox gets a fresh private home, removed on close, so the agent can't use the logins stored in your home directory: `~/.claude`, `~/.codex`, `~/.config/gh`. `seatbelt()` doesn't promise to keep the agent away from your macOS Keychain, so don't rely on it for that. Put the agent's login in `.sandcastle/.env` (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and so on), and a `GH_TOKEN` there for `gh`. Your git identity is still copied in, so commits carry your name. Pi's model catalog is the exception: Sandcastle copies `~/.pi/agent/models.json` into the sandbox, so a custom pi provider resolves there (see [Agent providers](./agent-providers.md#pis-custom-providers)).
-- **Your caches.** A [package cache](./glossary.md#package-cache) is the directory a package manager keeps the packages it has downloaded in. A native sandbox gives the agent a private home, so `~/.npm` and `~/.cargo` are empty inside it and every install re-downloads what your host already has. Sandcastle shares your host's caches with the sandbox instead: each one is mounted read-write at its host path and linked into the sandbox's home, so the agent's installs reuse the packages you already downloaded. **A mounted cache is host state the agent can read and write**, and it can hold private package contents. Turn it off with `packageCaches: false` in the provider, or set `"packageCaches": false` in the project's `.sandcastle/config.json`.
+- **Your caches.** A [package cache](./glossary.md#package-cache) is the directory a package manager keeps the packages it has downloaded in. A native sandbox gives the agent a private home, so `~/.npm` and `~/.cargo` are empty inside it and every install re-downloads what your host already has. Sandcastle shares your host's caches with the sandbox instead: each one is mounted read-write at its host path and linked into the sandbox's home, so the agent's installs reuse the packages you already downloaded. **A mounted cache is host state the agent can read and write**, and it can hold private package contents. In [Kiln orchestration](./orchestration.md), set `"packageCaches": false` in the project's `.sandcastle/config.json` to turn it off.
 - **Env.** The agent sees only the env vars Sandcastle passes in, plus `PATH`, `HOME` and `TMPDIR`.
 - **Processes.** The agent can't signal your processes, and every process it started is killed when the sandbox closes. Under `seatbelt()`, a process that leaves its process group (by calling `setsid` or `setpgid`) is the exception: see [Containment](#containment).
 - **Network.** Open, including your host's localhost.
@@ -77,21 +77,18 @@ bwrap({
       readonly: true,
     },
   ],
-  packageCaches: true, // share the host's package caches; false for none
   maxOutputTailChars: 65_536, // same as docker()'s
 });
 ```
 
-`packageCaches` takes `true` to detect the caches from the project's manifests, a list of host paths (`~` expands), or `false` for none. Leave it out to use the project's configured setting.
-
 For an npm project with a lockfile, run `npm ci` on the host to populate its cache. Then run `npm ci --offline` inside the sandbox to check that npm can install the locked dependencies from the shared cache. npm reports a cache miss if a required download is missing.
 
-**In a container.** `docker()` and `podman()` take the same option. The host cache is mounted read-write at the container home, where the tool looks for it: `~/.npm` becomes `/home/agent/.npm`. The image also installs the toolchains your project's manifests name and pre-bakes the dependencies they pin, so an install inside the container reuses what the image already downloaded. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project).
+**In a container.** The image installs the toolchains your project's manifests name and pre-bakes the dependencies they pin, so an install inside the container reuses what the image already downloaded. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project).
 
 Constructing a native provider checks, once per process, that your machine can run it. If it can't, it throws `NativeSandboxUnavailableError`, with a `fixCommand` when there's one to run. It throws before any worktree exists, and it never falls back to running the agent unsandboxed.
 
 ```typescript
-import { NativeSandboxUnavailableError } from "@f10-io/sandcastle";
+import { NativeSandboxUnavailableError } from "@ai-hero/sandcastle";
 
 try {
   bwrap();
@@ -125,8 +122,8 @@ Or, more bluntly, allow user namespaces for every program: `sudo sysctl -w kerne
 E2B's default template has no agent CLI. Its prebuilt `claude` and `codex` templates ship one:
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { e2b } from "@f10-io/sandcastle/sandboxes/e2b";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { e2b } from "@ai-hero/sandcastle/sandboxes/e2b";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -154,8 +151,8 @@ npm install @fly/sprites
 - **No `interactive()`.** Use `run()` or `createSandbox()`.
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { sprites } from "@f10-io/sandcastle/sandboxes/sprites";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { sprites } from "@ai-hero/sandcastle/sandboxes/sprites";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -175,8 +172,8 @@ npm install modal
 ```
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { modal } from "@f10-io/sandcastle/sandboxes/modal";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { modal } from "@ai-hero/sandcastle/sandboxes/modal";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -207,7 +204,7 @@ For an image-based sandbox, or a VM boundary on macOS and Windows, use `docker()
 
 ## Build-image and remove-image
 
-An image-based provider (`docker()`, `podman()`) runs the agent in an image built from the [config directory](./glossary.md#config-directory), the `.sandcastle/` folder that `sandcastle init` creates in your repo. After you change the `Dockerfile` or `Containerfile`, rebuild the image with [build-image](./glossary.md#build-image), the CLI command that builds it, and when you no longer need it, delete it with [remove-image](./glossary.md#remove-image): see [`sandcastle docker build-image`](./cli.md#sandcastle-docker-build-image) and the commands after it. Native providers have no image. Pre-baking project dependencies into the image during project setup avoids repeating package installs on every run. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project) for details on customizing `.sandcastle/Dockerfile`, mounting package caches, and maintaining the image when dependencies change.
+An image-based provider (`docker()`, `podman()`) runs the agent in an image built from the [config directory](./glossary.md#config-directory), the `.sandcastle/` folder that `kiln init` creates in your repo. After you change the `Dockerfile` or `Containerfile`, rebuild the image with [build-image](./glossary.md#build-image), the CLI command that builds it, and when you no longer need it, delete it with [remove-image](./glossary.md#remove-image): see [`kiln docker build-image`](./cli.md#kiln-docker-build-image) and the commands after it. Native providers have no image. Pre-baking project dependencies into the image during project setup avoids repeating package installs on every run. See [Preparing sandboxes for a project](./init.md#preparing-sandboxes-for-a-project) for details on customizing `.sandcastle/Dockerfile`, mounting package caches, and maintaining the image when dependencies change.
 
 ## Custom sandbox providers
 
@@ -259,7 +256,7 @@ import {
   type BindMountCreateOptions,
   type BindMountSandboxHandle,
   type ExecResult,
-} from "@f10-io/sandcastle";
+} from "@ai-hero/sandcastle";
 import { execFile, spawn } from "node:child_process";
 import { copyFile as fsCopyFile, mkdir as fsMkdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -363,7 +360,7 @@ import {
   createIsolatedSandboxProvider,
   type IsolatedSandboxHandle,
   type ExecResult,
-} from "@f10-io/sandcastle";
+} from "@ai-hero/sandcastle";
 import { execFile, spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -469,7 +466,7 @@ const tempDir = () =>
 Pass your custom provider via the `sandbox` option — it works the same as the built-in `docker()` provider:
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
+import { run, claudeCode } from "@ai-hero/sandcastle";
 
 const result = await run({
   agent: claudeCode("claude-opus-4-8"),

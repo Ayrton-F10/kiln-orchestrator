@@ -26,7 +26,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { createSandbox } from "@f10-io/sandcastle";
+import { createSandbox } from "@kiln/engine";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

@@ -61,9 +61,9 @@ import { buildContextWindowLines } from "./ContextWindow.js";
 import {
   JjWorkspaceManager,
   jjWorkspaceManagerLayer,
-} from "./JjWorkspaceManager.js";
-import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
-import { JjSandboxFactory } from "./JjSandboxFactory.js";
+} from "./kiln/jj/JjWorkspaceManager.js";
+import type { JjCommandRunnerOption } from "./kiln/jj/JjWorkspaceManager.js";
+import { JjSandboxFactory } from "./kiln/jj/JjSandboxFactory.js";
 
 /**
  * Build the token-efficient feedback prompt sent to the agent when retrying

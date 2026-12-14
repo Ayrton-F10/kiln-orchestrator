@@ -1,6 +1,6 @@
 import { Effect } from "effect";
-import { WorktreeError } from "./errors.js";
-import type { SandboxError } from "./errors.js";
+import { WorktreeError } from "../../errors.js";
+import type { SandboxError } from "../../errors.js";
 import {
   JjWorkspaceManager,
   jjWorkspaceManagerService,
@@ -10,14 +10,14 @@ import type {
   JjWorkspace,
   JjWorkspaceManagerService,
 } from "./JjWorkspaceManager.js";
-import { runOnSandboxReadyHooks } from "./sandboxSetup.js";
-import type { SandboxService } from "./SandboxFactory.js";
+import { runOnSandboxReadyHooks } from "../../sandboxSetup.js";
+import type { SandboxService } from "../../SandboxFactory.js";
 import type {
   SandboxContext,
   SandboxLifecycleOptions,
   SandboxLifecycleResult,
-} from "./SandboxLifecycle.js";
-import type { Display } from "./Display.js";
+} from "../../SandboxLifecycle.js";
+import type { Display } from "../../Display.js";
 
 const mapJjError = <A>(
   effect: Effect.Effect<A, JjError>,

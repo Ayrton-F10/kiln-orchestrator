@@ -3,7 +3,7 @@ import type { Display } from "./Display.js";
 import type { ExecError, HookTimeoutError, SandboxError } from "./errors.js";
 import { runHostHook } from "./sandboxSetup.js";
 import type { SandboxService } from "./SandboxFactory.js";
-import { withJjLifecycle } from "./JjSandboxLifecycle.js";
+import { withJjLifecycle } from "./kiln/jj/JjSandboxLifecycle.js";
 import { withGitLifecycle } from "./GitSandboxLifecycle.js";
 import type {
   SandboxContext,

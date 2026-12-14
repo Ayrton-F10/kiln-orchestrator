@@ -15,8 +15,8 @@
       "@f10-io/kiln/kiln/server/store": ["../src/kiln/server/store.ts"],
       "@f10-io/kiln/kiln/server/bootstrap": ["../src/kiln/server/bootstrap.ts"],
       "@f10-io/kiln/kiln/client/dashboard": ["../src/kiln/client/dashboard.ts"],
-      "@f10-io/sandcastle": ["../src/sandcastle.ts"],
-      "@f10-io/sandcastle/sandboxes/*": ["../src/sandboxes/*.ts"]
+      "@kiln/engine": ["../src/kiln/engine/index.ts"],
+      "@kiln/engine/sandboxes/*": ["../src/sandboxes/*.ts"]
     }
   },
   "include": ["**/*.ts"]

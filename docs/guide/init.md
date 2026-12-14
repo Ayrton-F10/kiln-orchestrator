@@ -18,12 +18,12 @@ npx @f10-io/kiln init ../my-project
 
 You choose a [sandbox provider](./glossary.md#sandbox-provider) during init. Init lists your OS's native [sandbox](./glossary.md#sandbox) first, preselected and marked "(recommended)": `bwrap` on Linux and WSL2, `seatbelt` on macOS. Docker and Podman follow. On Windows outside WSL2, only Docker and Podman are offered.
 
-Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and WSL2, `seatbelt` on macOS, `docker` elsewhere. Init records that choice in `.sandcastle/config.json`, so `sandcastle orchestrate` and `kiln doctor` read it back and fall back to the same default when the project says nothing.
+Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and WSL2, `seatbelt` on macOS, `docker` elsewhere. Init records that choice in `.sandcastle/config.json`, so `kiln orchestrate` and `kiln doctor` read it back and fall back to the same default when the project says nothing.
 
-Init also records the package-cache setting: `"packageCaches": true` shares your [host](./glossary.md#host)'s [package caches](./glossary.md#package-cache) with the sandbox, so an install inside it reuses the packages you already downloaded. Set it to `false` to share none, or to a list of host paths to share just those. The scaffolded main file passes the same setting to the sandbox provider, and the provider's own option wins over the config file. See [Sandbox providers](./sandbox-providers.md) for what a shared cache means.
+Init also records the package-cache setting: `"packageCaches": true` shares your [host](./glossary.md#host)'s [package caches](./glossary.md#package-cache) with the sandbox for [Kiln orchestration](./orchestration.md), so an install inside it reuses the packages you already downloaded. Set it to `false` to share none, or to a list of host paths to share just those. See [Sandbox providers](./sandbox-providers.md) for what a shared cache means.
 
 - **A native provider** (`bwrap`, `seatbelt`) writes no Dockerfile and skips the [build-image](./glossary.md#build-image) step. Init checks your [host](./glossary.md#host): it warns, with the exact command to run, when the sandbox tool doesn't work yet (for example `bwrap` isn't installed) or the chosen [agent](./glossary.md#agent)'s CLI isn't on your `PATH`, and still writes the files. With Beads, the main file mounts your `.beads/` at its host path and the agent uses your host's `bd`. With GitHub Issues, put a `GH_TOKEN` in `.sandcastle/.env`, because the sandbox hides your host's `gh` login. With Linear, put a `LINEAR_API_KEY` in `.sandcastle/.env`.
-- **Docker** writes a `Dockerfile`; **Podman** writes a `Containerfile` and uses `sandcastle podman build-image` for the build step.
+- **Docker** writes a `Dockerfile`; **Podman** writes a `Containerfile` and uses `kiln podman build-image` for the build step.
 
 Init detects your host package manager (npm, pnpm, yarn, or bun) from a `packageManager` field or lockfile, defaulting to npm. Templates whose `main` file imports a host dependency — the planner templates import [Zod](https://zod.dev) for their `<plan>` [output schema](./glossary.md#output-schema) — ask you to install it with that package manager when it isn't already in your `package.json`, so the first `npx tsx .sandcastle/main.ts` doesn't fail with `ERR_MODULE_NOT_FOUND`.
 
@@ -57,15 +57,15 @@ Init records which version control system the project uses. If the folder is alr
 
 Pass `--vcs jj` or `--vcs git` to choose explicitly. An existing `config.json` value wins over detection unless the flag is given.
 
-Every flag is listed under [`sandcastle init`](./cli.md#sandcastle-init).
+Every flag is listed under [`kiln init`](./cli.md#kiln-init).
 
 ## Config directory (`.sandcastle/`)
 
-All per-repo sandbox configuration lives in `.sandcastle/`. Run `sandcastle init` to create it.
+All per-repo sandbox configuration lives in `.sandcastle/`. Run `kiln init` to create it.
 
 ## Templates
 
-`sandcastle init` asks you to choose a sandbox provider (your OS's native sandbox, Docker or Podman), an [issue tracker](./glossary.md#issue-tracker) (GitHub Issues, Linear, Beads, or Custom), which is where the agent finds its [tasks](./glossary.md#task): the pieces of work it picks up, one per [iteration](./glossary.md#iteration), and a template, which scaffolds a ready-to-use [prompt](./glossary.md#prompt) and `main.mts` suited to a specific workflow. If your project's `package.json` has `"type": "module"`, the file will be named `main.ts` instead. Choosing **Custom** scaffolds the project in a deliberately broken-until-configured state plus a `.sandcastle/SETUP_ISSUE_TRACKER.md` prompt you feed to your coding agent, which wires up your own tracker by editing the scaffolded files in place. Five templates are available:
+`kiln init` asks you to choose a sandbox provider (your OS's native sandbox, Docker or Podman), an [issue tracker](./glossary.md#issue-tracker) (GitHub Issues, Linear, Beads, or Custom), which is where the agent finds its [tasks](./glossary.md#task): the pieces of work it picks up, one per [iteration](./glossary.md#iteration), and a template, which scaffolds a ready-to-use [prompt](./glossary.md#prompt) and `main.mts` suited to a specific workflow. If your project's `package.json` has `"type": "module"`, the file will be named `main.ts` instead. Choosing **Custom** scaffolds the project in a deliberately broken-until-configured state plus a `.sandcastle/SETUP_ISSUE_TRACKER.md` prompt you feed to your coding agent, which wires up your own tracker by editing the scaffolded files in place. Five templates are available:
 
 | Template                       | Description                                                               |
 | ------------------------------ | ------------------------------------------------------------------------- |
@@ -75,7 +75,7 @@ All per-repo sandbox configuration lives in `.sandcastle/`. Run `sandcastle init
 | `parallel-planner`             | Plans parallelizable issues, executes on separate branches, then merges   |
 | `parallel-planner-with-review` | Plans parallelizable issues, executes with per-branch review, then merges |
 
-Select a template during `sandcastle init` when prompted. Re-running init on an existing project does not replace your scaffolded files; remove `.sandcastle/` first to try another template from scratch.
+Select a template during `kiln init` when prompted. Re-running init on an existing project does not replace your scaffolded files; remove `.sandcastle/` first to try another template from scratch.
 
 Both parallel planners support selecting Git (default) or Jujutsu through one typed setting, and include `plan --issues <ids>` and `apply <plan-file>` commands for drafting and creating dependent child tasks.
 
@@ -159,4 +159,4 @@ As your project changes, keep its sandboxes up to date:
 - [Hooks](./hooks.md): sandbox hooks and [host hooks](./glossary.md#host-hook)
 - [Prompts](./prompts.md): the scaffolded `prompt.md`
 - [Iterations](./iterations.md): an iteration works on one [task](./glossary.md#task) from the issue tracker
-- [CLI commands](./cli.md): every `sandcastle init` flag
+- [CLI commands](./cli.md): every `kiln init` flag

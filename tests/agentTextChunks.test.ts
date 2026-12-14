@@ -3,11 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createBindMountSandboxProvider, pi, run } from "@f10-io/sandcastle";
-import type {
-  AgentStreamEvent,
-  BindMountSandboxHandle,
-} from "@f10-io/sandcastle";
+import { createBindMountSandboxProvider, pi, run } from "@kiln/engine";
+import type { AgentStreamEvent, BindMountSandboxHandle } from "@kiln/engine";
 
 // Pi streams its reply a token at a time. run() buffers those deltas and
 // reports them as readable multi-word text chunks: a chunk ends at a newline,

@@ -392,7 +392,7 @@ const copyInToSandbox = async (
  *
  * @example
  * ```ts
- * import { daytona } from "@f10-io/sandcastle/sandboxes/daytona";
+ * import { daytona } from "@ai-hero/sandcastle/sandboxes/daytona";
  *
  * const provider = daytona({ apiKey: "dyt_my_key" });
  * ```

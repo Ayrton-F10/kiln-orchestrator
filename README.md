@@ -1,52 +1,114 @@
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://res.cloudinary.com/total-typescript/image/upload/v1775033787/readme-sandcastle-ondark_2x.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://res.cloudinary.com/total-typescript/image/upload/v1775033787/readme-sandcastle-onlight_2x.png">
-    <img alt="Sandcastle" src="https://res.cloudinary.com/total-typescript/image/upload/v1775033787/readme-sandcastle-onlight_2x.png" height="200" style="margin-bottom: 20px;">
-  </picture>
-</div>
+# Kiln
 
-## What is Sandcastle?
+Kiln is a command-line program and a local server for orchestrating AI coding agents. It turns a task document into a plan of deliverables. It runs each deliverable through implement, review, and fix loops in parallel sandboxes. It then integrates the approved work.
 
-Sandcastle is split into two packages:
+Kiln saves orchestration state in jobs that continue after a restart. The local server runs the jobs. A live dashboard shows progress, phases, diffs, review reports, and issues. Kiln also includes supervision and `kiln doctor`.
 
-- `@f10-io/sandcastle`: the reusable run, agent and sandbox execution engine, including Jujutsu workspace support.
-- `@f10-io/kiln`: Kiln's orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. It depends on `@f10-io/sandcastle`.
+## Relationship with Sandcastle
 
-A TypeScript library for orchestrating AI coding agents in isolated sandboxes:
+Sandcastle is a standalone execution engine maintained by the upstream project [`mattpocock/sandcastle`](https://github.com/mattpocock/sandcastle). It runs agents in sandboxes, manages branches and worktrees, and provides sandbox providers for Bubblewrap, Seatbelt, Docker, Podman, and cloud environments. Sandcastle does not include orchestration, jobs, the dashboard, or supervision.
 
-1. You invoke agents with a single `sandcastle.run()`.
-2. Sandcastle handles sandboxing the agent with a configurable branch strategy.
-3. The commits made on the branches get merged back.
+Kiln is an orchestration agent for Sandcastle. Kiln uses Sandcastle to run each agent phase in a sandbox. Kiln adds planning, parallel deliverables, review loops, durable jobs, the local server, the dashboard, and supervision. Kiln consumes the upstream `@ai-hero/sandcastle` package for engine behavior. Kiln calls Sandcastle only through the public Sandcastle API and through Kiln-owned wrappers. Kiln does not export the Sandcastle engine API, and it does not ship the `sandcastle` command.
 
-Sandcastle is provider-agnostic. It ships with native sandboxes that use your OS's own process sandbox (Bubblewrap on Linux and WSL2, Seatbelt on macOS), image-based providers for Docker and Podman, and cloud providers for Daytona, E2B, Fly.io Sprites, Modal and Vercel, and you can create your own. Great for parallelizing multiple AFK agents, creating review pipelines, or even just orchestrating your own agents.
+Jujutsu support is a Kiln feature. Kiln owns Jujutsu workspace creation, metadata mounts, change capture, diff capture, integration, and the Jujutsu sandbox lifecycle. The upstream `@ai-hero/sandcastle` package does not provide Jujutsu workspaces.
 
-## Documentation
+This repository publishes only `@f10-io/kiln`. It does not publish a package named Sandcastle. The upstream Sandcastle package is independent: it does not depend on Kiln, and it works without Kiln. Install `@ai-hero/sandcastle` directly when your code calls `run()`, a sandbox provider, `createSandbox()`, or `createWorktree()`. See the [upstream Sandcastle documentation](https://www.aihero.dev/sandcastle).
 
-The docs live in [`docs/guide`](./docs/guide), one page per major term, with every term defined in the [Glossary](./docs/guide/glossary.md), and are published at [aihero.dev/sandcastle](https://www.aihero.dev/sandcastle).
+## Install a fixed release
 
-- [Getting started](./docs/guide/getting-started.md): prerequisites and a quick start
-- Core: [Core concepts](./docs/guide/core-concepts.md)
-- Sandboxes: [Sandbox providers](./docs/guide/sandbox-providers.md)
-- Branching: [Branch strategies](./docs/guide/branch-strategies.md)
-- Agents: [Agent providers](./docs/guide/agent-providers.md), [Agent sessions](./docs/guide/agent-sessions.md)
-- Execution: [Orchestration](./docs/guide/orchestration.md), [Iterations](./docs/guide/iterations.md), [Structured output](./docs/guide/structured-output.md)
-- Prompts: [Prompts](./docs/guide/prompts.md)
-- Hooks: [Hooks](./docs/guide/hooks.md)
-- Init: [Init](./docs/guide/init.md)
-- Display: [Run logs](./docs/guide/run-logs.md)
-- Reference: [`run()` and `createSandbox()`](./docs/guide/run.md), [CLI commands](./docs/guide/cli.md), [Glossary](./docs/guide/glossary.md)
+Requirements:
 
-## Run a fixed release
+- `git`
+- `npm`
+- Node.js 22, 24, or 26 and later
 
-Install one exact version. An installed copy does not change when you edit this checkout.
+Install one exact version of Kiln. The install includes the tested upstream `@ai-hero/sandcastle` dependency.
 
 ```bash
 npm install --global @f10-io/kiln@<version>
 kiln --version
 ```
 
-To use the checkout for development, run its build directly:
+Use an exact version for the copy you run every day. The installed copy does not change when you edit this checkout. Do not use `npm link` for that copy.
+
+After you install Kiln, check the project setup and the sandbox connection:
+
+```bash
+cd /path/to/your/project
+kiln doctor
+```
+
+`kiln doctor` checks the agent, the model, the credentials, and the sandbox runtime. It starts a real sandbox and runs the agent inside it.
+
+When npm caches package metadata from just before a new release, the install can fail with `ETARGET`. Retry the install with `--prefer-online`:
+
+```bash
+npm install --global @f10-io/kiln@<version> --prefer-online
+```
+
+## Use Kiln in a project
+
+Register the project setup once. `kiln init` creates `.sandcastle/` and writes the project configuration. It can also build the sandbox image for a container provider.
+
+```bash
+cd /path/to/your/project
+kiln init
+```
+
+Start an orchestration from a task document. By default, `kiln orchestrate` sends the orchestration to the local server as a job. The job continues when you close the terminal.
+
+```bash
+kiln orchestrate task.md
+```
+
+Use these commands to manage jobs and inspect the results:
+
+```bash
+kiln jobs list
+kiln jobs watch <job-id>
+kiln jobs abort <job-id>
+kiln jobs rerun <job-id>
+kiln jobs retry <job-id>
+kiln dashboard --port 4747
+```
+
+`kiln` also provides `kiln serve`, `kiln docker`, and `kiln podman`. See the [CLI reference](./docs/guide/cli.md) for all options.
+
+## Install for DeepSeek Harness
+
+The dsh Web profile can use one fixed Kiln release. The installer adds the Kiln dashboard plugin and its panel to the profile. `@f10-io/kiln` brings its upstream `@ai-hero/sandcastle` dependency with it. The profile keeps its copy separate from the checkout.
+
+```bash
+cd /path/to/kiln
+mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness --package @f10-io/kiln@<version>
+```
+
+Do not use `latest` in the profile. To update, run the same command with the new version. See [Install Kiln in DeepSeek Harness](./docs/install-kiln-in-dsh.md) for checkout mode, the launcher, and the launch steps.
+
+## Use Sandcastle as a library
+
+The Sandcastle engine is the upstream `@ai-hero/sandcastle` package. Install it when you write your own runner or sandbox integration:
+
+```bash
+npm install --save-dev @ai-hero/sandcastle@0.19.0
+```
+
+Import the engine and its sandbox providers from `@ai-hero/sandcastle` and its subpaths:
+
+```typescript
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+
+await run({
+  agent: claudeCode("claude-opus-4-8"),
+  sandbox: bwrap(),
+  promptFile: ".sandcastle/prompt.md",
+});
+```
+
+The `sandcastle` command belongs to `@ai-hero/sandcastle`. See the [upstream Sandcastle guide](https://www.aihero.dev/sandcastle) for the full engine documentation.
+
+## Work on this repository
 
 ```bash
 npm install
@@ -54,22 +116,33 @@ npm run build
 node dist/main.js --version
 ```
 
-Do not use `npm link` for the version you run every day. To install the checkout in a DeepSeek Harness profile, use the checkout mode in [Install Kiln in DeepSeek Harness](./docs/install-kiln-in-dsh.md).
-
-For library use, install the engine package directly:
+Run the checks before you send a change:
 
 ```bash
-npm install --save-dev @f10-io/sandcastle@<version>
+npm run typecheck
+npm run lint
+npm test
+npm run api:report -- --check
 ```
 
-## Development
+The normal test suite does not start real containers. Run the local container tests with Docker and Podman both active:
 
 ```bash
-npm install
-npm run build    # Bundle with tsup
-npm test         # Run tests with vitest
-npm run typecheck # Type-check
+npm run test:local
 ```
+
+The build creates one distribution: `dist/` contains `@f10-io/kiln`, including the `kiln` command, the local server, and the dashboard. The repository does not build or publish a separate Sandcastle package.
+
+The changeset release workflow publishes only `@f10-io/kiln`. See [Releasing](./docs/agents/releasing.md) for the publish process.
+
+## Documentation
+
+The user guide lives in [`docs/guide`](./docs/guide), with every term in the [Glossary](./docs/guide/glossary.md).
+
+- Start: [Getting started](./docs/guide/getting-started.md)
+- Concepts: [Core concepts](./docs/guide/core-concepts.md), [Sandbox providers](./docs/guide/sandbox-providers.md), [Branch strategies](./docs/guide/branch-strategies.md), [Agent providers](./docs/guide/agent-providers.md), [Agent sessions](./docs/guide/agent-sessions.md)
+- Running: [Prompts](./docs/guide/prompts.md), [Iterations](./docs/guide/iterations.md), [Structured output](./docs/guide/structured-output.md), [Hooks](./docs/guide/hooks.md), [Run logs](./docs/guide/run-logs.md), [Init](./docs/guide/init.md), [Orchestration](./docs/guide/orchestration.md)
+- Reference: [`run()` and `createSandbox()`](./docs/guide/run.md), [CLI commands](./docs/guide/cli.md), [Glossary](./docs/guide/glossary.md)
 
 ## License
 

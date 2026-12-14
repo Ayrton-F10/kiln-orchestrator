@@ -7,11 +7,11 @@ import {
   createIsolatedSandboxProvider,
   createSandbox,
   createWorktree,
-} from "@f10-io/sandcastle";
-import type { IsolatedSandboxHandle } from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { IsolatedSandboxHandle } from "@kiln/engine";
 
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
-import { podman } from "@f10-io/sandcastle/sandboxes/podman";
+import { docker } from "@kiln/engine/sandboxes/docker";
+import { podman } from "@kiln/engine/sandboxes/podman";
 import { setUpFakeEngine } from "./helpers/fakeEngine.js";
 import type { FakeEngineWorld } from "./helpers/fakeEngine.js";
 

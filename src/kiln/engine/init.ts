@@ -4,14 +4,14 @@ import {
   initializeWorkspace as initializeWorkspaceEffect,
   readScaffoldConfig as readScaffoldConfigEffect,
   scaffold as scaffoldEffect,
-} from "../InitService.js";
+} from "../../InitService.js";
 import type {
   InitializeWorkspaceOptions,
   InitializeWorkspaceResult,
   ScaffoldConfig,
   ScaffoldOptions,
   ScaffoldResult,
-} from "../InitService.js";
+} from "../../InitService.js";
 
 export {
   addDependencyCommand,
@@ -32,7 +32,7 @@ export {
   listTemplates,
   parseBdVersion,
   sandboxProviderPreflightWarning,
-} from "../InitService.js";
+} from "../../InitService.js";
 export type {
   AgentEntry,
   InitializeWorkspaceOptions,
@@ -46,7 +46,7 @@ export type {
   ScaffoldOptions,
   ScaffoldResult,
   TemplateMetadata,
-} from "../InitService.js";
+} from "../../InitService.js";
 
 /** Read `.sandcastle/config.json`, or `undefined` when it is missing. */
 export const readScaffoldConfig = (

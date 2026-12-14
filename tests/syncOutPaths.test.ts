@@ -15,12 +15,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  claudeCode,
-  createIsolatedSandboxProvider,
-  run,
-} from "@f10-io/sandcastle";
-import type { ExecResult, IsolatedSandboxHandle } from "@f10-io/sandcastle";
+import { claudeCode, createIsolatedSandboxProvider, run } from "@kiln/engine";
+import type { ExecResult, IsolatedSandboxHandle } from "@kiln/engine";
 
 // Sync-out writes host files at paths an isolated sandbox reports. These
 // tests run a whole run() against a local isolated sandbox whose agent step

@@ -1,4 +1,4 @@
-/* oxlint-disable oxc/no-map-spread, typescript/no-unnecessary-type-assertion, typescript/no-unsafe-member-access, typescript/no-explicit-any, typescript/no-unsafe-argument, typescript/no-unsafe-assignment, typescript/no-unsafe-call, eslint/curly, node/no-sync, typescript/strict-boolean-expressions, typescript/no-unsafe-return, typescript/no-unsafe-type-assertion, unicorn/prefer-top-level-await, unicorn/catch-error-name, typescript/use-unknown-in-catch-callback-variable, typescript/no-non-null-assertion, eslint/max-statements, eslint/max-lines-per-function, eslint/func-style, unicorn/no-array-callback-reference, unicorn/consistent-function-scoping, typescript/prefer-regexp-exec, eslint/require-unicode-regexp, eslint/prefer-named-capture-group, eslint/prefer-destructuring, eslint/prefer-const, eslint/max-lines */
+/* oxlint-disable oxc/no-map-spread, typescript/no-unsafe-member-access, typescript/no-explicit-any, typescript/no-unsafe-argument, typescript/no-unsafe-assignment, typescript/no-unsafe-call, eslint/curly, node/no-sync, typescript/strict-boolean-expressions, typescript/no-unsafe-return, typescript/no-unsafe-type-assertion, unicorn/prefer-top-level-await, unicorn/catch-error-name, typescript/use-unknown-in-catch-callback-variable, typescript/no-non-null-assertion, eslint/max-statements, eslint/max-lines-per-function, eslint/func-style, unicorn/no-array-callback-reference, unicorn/consistent-function-scoping, typescript/prefer-regexp-exec, eslint/require-unicode-regexp, eslint/prefer-named-capture-group, eslint/prefer-destructuring, eslint/max-lines */
 // Parallel Planner with Review — four-phase orchestration loop
 //
 // This template drives a multi-phase workflow:
@@ -25,8 +25,8 @@
 import { spawn, execSync } from "node:child_process";
 import { writeFileSync, readFileSync } from "node:fs";
 import { once } from "node:events";
-import * as sandcastle from "@f10-io/sandcastle";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import * as sandcastle from "@ai-hero/sandcastle";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { z } from "zod";
 
 // The planner emits its plan as JSON inside <plan> tags; Output.object extracts
@@ -41,7 +41,6 @@ const planSchema = z.object({
 
 const planFileSchema = z.object({
   repo: z.string(),
-  vcs: z.enum(["git", "jj"]).default("git"),
   parents: z.array(z.string()),
   tasks: z.array(
     z.object({
@@ -92,11 +91,6 @@ const hooks = {
 const copyToWorktree = ["node_modules"];
 
 // ---------------------------------------------------------------------------
-// VCS selection (Git default; set to "jj" for host-managed Jujutsu workspaces)
-// ---------------------------------------------------------------------------
-let VCS: "git" | "jj" = "git";
-
-// ---------------------------------------------------------------------------
 // Agent providers (Claude defaults; override for trials)
 // ---------------------------------------------------------------------------
 const providers = {
@@ -145,11 +139,10 @@ async function runPlanCommand(): Promise<void> {
   const repo = execSync("git remote get-url origin", {
     encoding: "utf8",
   }).trim();
-  const prompt = `Draft small, testable, parallelizable child tasks for these parent issues.\nParents: ${JSON.stringify(parents)}\nOutput a <plan> JSON with repo, vcs, parents, tasks (key, parent, title, body, acceptance, dependsOn).`;
+  const prompt = `Draft small, testable, parallelizable child tasks for these parent issues.\nParents: ${JSON.stringify(parents)}\nOutput a <plan> JSON with repo, parents, tasks (key, parent, title, body, acceptance, dependsOn).`;
   const result = await sandcastle.run({
     hooks,
     sandbox: docker(),
-    vcs: (VCS as "git" | "jj") === "jj" ? "jj" : undefined,
     name: "planner",
     maxIterations: 1,
     agent: providers.planner,
@@ -182,7 +175,6 @@ async function runPlanCommand(): Promise<void> {
   };
   for (const t of plan.tasks) visit(t.key);
   plan.repo = repo;
-  plan.vcs = VCS;
   plan.parents = ids;
   const file = `plan-${Date.now()}.json`;
   writeFileSync(file, JSON.stringify(plan, null, 2));
@@ -259,7 +251,6 @@ async function runApplyCommand(): Promise<void> {
         const sandbox = await sandcastle.createSandbox({
           branch: `sandcastle/task-${t.key}`,
           sandbox: docker(),
-          vcs: VCS,
         });
         try {
           const r = await sandbox.run({
@@ -268,11 +259,7 @@ async function runApplyCommand(): Promise<void> {
             agent: providers.implementer,
             prompt: `Fix issue ${n}: ${t.title}\n\n${t.body}`,
           });
-          let ok = r.commits.length > 0 || (r.changes?.length ?? 0) > 0;
-          if (ok && VCS === "jj") {
-            const integration = await sandbox.integrate();
-            if (integration.hasConflicts) ok = false;
-          }
+          let ok = r.commits.length > 0;
           if (ok) {
             // Run project checks before closing the issue.
             try {
@@ -340,7 +327,6 @@ if (args[0] === "plan") {
     const plan: any = await sandcastle.run({
       hooks,
       sandbox: docker(),
-      vcs: (VCS as "git" | "jj") === "jj" ? "jj" : undefined,
       name: "planner",
       // One iteration is enough: the planner just needs to read and reason,
       // not write code. (Structured output requires maxIterations: 1.)
@@ -389,7 +375,6 @@ if (args[0] === "plan") {
             sandbox: docker(),
             hooks,
             copyToWorktree,
-            vcs: VCS,
           });
 
           try {

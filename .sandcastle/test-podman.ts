@@ -1,5 +1,5 @@
-import * as sandcastle from "@f10-io/sandcastle";
-import { podman } from "@f10-io/sandcastle/sandboxes/podman";
+import * as sandcastle from "@ai-hero/sandcastle";
+import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
 
 const { commits, branch } = await sandcastle.run({
   sandbox: podman(),

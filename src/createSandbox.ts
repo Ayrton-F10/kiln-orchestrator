@@ -56,13 +56,13 @@ import { execOk } from "./sandboxSetup.js";
 import {
   metadataOverlays,
   removeMetadataOverlays,
-} from "./jjMetadataMounts.js";
-import { jjWorkspaceManagerService } from "./JjWorkspaceManager.js";
+} from "./kiln/jj/jjMetadataMounts.js";
+import { jjWorkspaceManagerService } from "./kiln/jj/JjWorkspaceManager.js";
 import type {
   JjChangeInfo,
   JjCommandRunnerOption,
   JjWorkspace,
-} from "./JjWorkspaceManager.js";
+} from "./kiln/jj/JjWorkspaceManager.js";
 
 import type { VcsChange } from "./extensions/types.js";
 import { startSandbox } from "./startSandbox.js";

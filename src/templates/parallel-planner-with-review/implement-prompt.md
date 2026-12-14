@@ -7,7 +7,7 @@ Pull in the issue using `{{VIEW_TASK_COMMAND}}`. If it has a parent PRD, pull th
 Only work on the issue specified.
 
 If the repository uses Git, work on branch {{BRANCH}}, make commits, and run tests.
-If the repository uses Jujutsu, edit files only in this workspace; Sandcastle manages history and integration, so do not run git or jj commands.
+Sandcastle manages the worktree and branch, so do not run git commands.
 
 # CONTEXT
 

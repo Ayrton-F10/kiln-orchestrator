@@ -15,14 +15,14 @@ import {
   createBindMountSandboxProvider,
   pi,
   run,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
 import type {
   AgentProvider,
   BindMountSandboxHandle,
   SandboxProvider,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
 
-import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
+import { noSandbox } from "@kiln/engine/sandboxes/no-sandbox";
 
 // run({ resumeSession }) checks the session exists on the host before it
 // starts the agent. Without a sandbox the agent wrote the session in place, so

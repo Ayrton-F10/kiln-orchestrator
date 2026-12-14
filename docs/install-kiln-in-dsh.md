@@ -9,7 +9,7 @@ cd /path/to/kiln
 mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness --package @f10-io/kiln@<version>
 ```
 
-The installer downloads the release, adds the dashboard plugin and its native panel to `${DSH_HOME:-$HOME/.dsh}/profiles/web`, and creates a private bridge token file. The profile also installs `@f10-io/sandcastle`, the engine package that Kiln depends on, from the registry. The profile keeps the package archives in `${DSH_HOME:-$HOME/.dsh}/cache/kiln`.
+The installer downloads the release, adds the dashboard plugin and its native panel to `${DSH_HOME:-$HOME/.dsh}/profiles/web`, and creates a private bridge token file. The `@f10-io/kiln` package brings the upstream `@ai-hero/sandcastle` dependency with it. The profile keeps the package archives in `${DSH_HOME:-$HOME/.dsh}/cache/kiln`.
 
 To update, run the same command with the new version. Do not use `latest`: an exact version keeps the profile stable.
 

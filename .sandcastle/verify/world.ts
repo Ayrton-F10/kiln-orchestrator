@@ -1,6 +1,6 @@
 /**
  * A world: one run's isolated playground. A scratch git project with a local
- * bare remote, the Sandcastle under test packed and installed into it, and a
+ * bare remote, Kiln under test packed and installed into it, and a
  * HOME and a TMPDIR of its own, all under $TMPDIR/sandcastle-verify/<run id>/.
  */
 import { spawn } from "node:child_process";
@@ -199,8 +199,8 @@ export const checkoutStatus = (): string[] =>
 
 // --- Creating and loading ------------------------------------------------------
 
-/** Pack the Sandcastle under test into `dir`, as npm would publish it. */
-const packSandcastle = (dir: string, cwd: string = REPO_ROOT): string =>
+/** Pack Kiln under test into `dir`, as npm would publish it. */
+const packKiln = (dir: string, cwd: string = REPO_ROOT): string =>
   join(
     dir,
     must("npm", ["pack", "--silent", "--pack-destination", dir], {
@@ -212,8 +212,7 @@ const packSandcastle = (dir: string, cwd: string = REPO_ROOT): string =>
   );
 
 const worldTarballs = (dir: string) => ({
-  sandcastleTgz: packSandcastle(dir, join(REPO_ROOT, "packages", "sandcastle")),
-  kilnTgz: packSandcastle(dir),
+  kilnTgz: packKiln(dir),
 });
 
 /**
@@ -225,15 +224,12 @@ const initProject = ({
   projectName,
   remote,
   kilnTgz,
-  sandcastleTgz,
 }: {
   readonly project: string;
   readonly projectName: string;
   readonly remote: string;
   readonly kilnTgz: string;
-  readonly sandcastleTgz: string;
 }): void => {
-  const sandcastleSpec = `file:${sandcastleTgz}`;
   writeFileSync(
     join(project, "package.json"),
     `${JSON.stringify(
@@ -242,10 +238,8 @@ const initProject = ({
         private: true,
         type: "module",
         devDependencies: {
-          "@f10-io/sandcastle": sandcastleSpec,
           "@f10-io/kiln": `file:${kilnTgz}`,
         },
-        overrides: { "@f10-io/sandcastle": sandcastleSpec },
       },
       null,
       2,

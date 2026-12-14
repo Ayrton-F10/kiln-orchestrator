@@ -14,11 +14,8 @@ import {
   createBindMountSandboxProvider,
   Output,
   run,
-} from "@f10-io/sandcastle";
-import type {
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { BindMountSandboxHandle, SandboxProvider } from "@kiln/engine";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 // Claude Code can continue one reply across several assistant messages, and

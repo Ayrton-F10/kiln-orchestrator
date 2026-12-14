@@ -12,8 +12,8 @@ import type {
 
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
-import { detectRepoVcs, ensureRepository } from "./vcs.js";
-import type { Vcs } from "./vcs.js";
+import { detectRepoVcs, ensureRepository } from "./kiln/vcs.js";
+import type { Vcs } from "./kiln/vcs.js";
 
 const GITIGNORE = `.env
 logs/
@@ -1457,8 +1457,8 @@ const rewriteMainTs = (
 
 /**
  * The `sandboxOptions` const the scaffolded main file passes to every sandbox
- * provider call: the project's package-cache setting, plus the issue
- * tracker's own options. One const, so neither replaces the other.
+ * provider call: the issue tracker's own options. One const, so the tracker
+ * options stay in one place.
  */
 const buildSandboxOptions = (choices: MainFileChoices): string => {
   const { issueTracker, sandboxProvider } = choices;
@@ -1476,7 +1476,6 @@ const buildSandboxOptions = (choices: MainFileChoices): string => {
   return [
     ...(preamble === undefined ? [] : [preamble]),
     "const sandboxOptions = {",
-    "  packageCaches: true,",
     ...indented,
     "};",
   ].join("\n");
@@ -1495,7 +1494,7 @@ const applySandboxOptions = (
   const sandboxOptions = buildSandboxOptions(choices);
   const provider = sandboxProvider.name;
   const importRe = new RegExp(
-    `^import \\{ ${provider} \\} from "@f10-io/sandcastle/sandboxes/${provider}";$`,
+    `^import \\{ ${provider} \\} from "@ai-hero/sandcastle/sandboxes/${provider}";$`,
     "mu",
   );
   return editMainFile(choices, (content) =>

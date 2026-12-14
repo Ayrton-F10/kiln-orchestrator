@@ -4,10 +4,9 @@ import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 
 export const PACKAGE = "@f10-io/kiln";
-export const ENGINE_PACKAGE = "@f10-io/sandcastle";
+export const UPSTREAM_PACKAGE = "@ai-hero/sandcastle";
 export const LEGACY_PACKAGE = "@ai-hero/sandcastle";
 export const ROOT = join(import.meta.dirname, "..");
-export const ENGINE_DIR = join(ROOT, "packages", "sandcastle");
 
 export const fail = (message: string): never => {
   throw new Error(message);
@@ -79,7 +78,7 @@ export const readPackage = (directory: string = ROOT): PackageInfo => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-/** The exact `@f10-io/sandcastle` dependency declared by the Kiln package. */
+/** Ask before publishing the Kiln package. */
 export const confirmPublish = async (version: string): Promise<void> => {
   if (!process.stdin.isTTY) {
     fail("No interactive terminal. Pass --yes to publish.");
@@ -89,7 +88,7 @@ export const confirmPublish = async (version: string): Promise<void> => {
     output: process.stdout,
   });
   const answer = await readline.question(
-    `Publish ${ENGINE_PACKAGE}@${version} and ${PACKAGE}@${version} to npm? [y/N] `,
+    `Publish ${PACKAGE}@${version} to npm? [y/N] `,
   );
   readline.close();
   if (!/^y(?:es)?$/iu.test(answer.trim())) {
@@ -110,7 +109,7 @@ export const kilnEngineDependency = (): string | undefined => {
   if (!isRecord(value) || !isRecord(value.dependencies)) {
     return undefined;
   }
-  const dependency = value.dependencies[ENGINE_PACKAGE];
+  const dependency = value.dependencies[UPSTREAM_PACKAGE];
   return typeof dependency === "string" ? dependency : undefined;
 };
 

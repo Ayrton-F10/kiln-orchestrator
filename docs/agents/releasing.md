@@ -7,17 +7,16 @@ Releases go through [changesets](https://github.com/changesets/changesets). On e
 
 ## Publish access
 
-This repository publishes two packages:
+This repository publishes one package:
 
-- `@f10-io/sandcastle`, from `packages/sandcastle`: the run, agent and sandbox execution engine.
-- `@f10-io/kiln`, from the repository root: Kiln orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. Its dsh panel ships inside `dist/dsh-panel`. It depends on the exact version of `@f10-io/sandcastle`.
+- `@f10-io/kiln`, from the repository root: Kiln orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. Its dsh panel ships inside `dist/dsh-panel`.
 
-Publish `@f10-io/sandcastle` before `@f10-io/kiln` when you publish by hand. Changesets releases both in dependency order.
+Kiln consumes the upstream `@ai-hero/sandcastle` package declared in `dependencies`. That package is not part of this repository and is not published from here. Kiln pins a tested upstream version, so update the dependency and test the change before you release.
 
-The release workflow needs one of these for both packages:
+The release workflow needs one of these for `@f10-io/kiln`:
 
 - an npm automation token with publish access to the `@f10-io` scope, stored as the `NPM_TOKEN` repository secret;
-- npm trusted publishing for `@f10-io/kiln` and `@f10-io/sandcastle`, set to this repository and `.github/workflows/release.yml`.
+- npm trusted publishing for `@f10-io/kiln`, set to this repository and `.github/workflows/release.yml`.
 
 The workflow publishes with provenance. If the scope or the token is missing, the Version Packages PR still opens, but the publish step fails. Set the token or trusted publisher before you merge that PR.
 
@@ -31,15 +30,15 @@ The script runs the preflight only, unless you pass `--publish`:
 npm run publish:kiln
 ```
 
-The preflight checks the package names, the npm login, the working tree, the published versions, and the pending changesets. It stops on any problem.
+The preflight checks the package name, the npm login, the working tree, the published version, the pending changesets, and that `package.json` declares the upstream `@ai-hero/sandcastle` dependency. It stops on any problem.
 
-To publish, run the checks, build, publish both packages, verify the registry and install the exact version:
+To publish, run the checks, build, publish Kiln, verify the registry and install the exact version:
 
 ```sh
 npm run publish:kiln -- --publish --yes
 ```
 
-The preflight checks both package names, that the Kiln dependency pins the engine version, the npm login, the working tree, the published versions, and the pending changesets. To publish, the script runs `npm run typecheck`, `npm test`, `npm run test:local`, and `npm run build`. It publishes `@f10-io/sandcastle` first, then `@f10-io/kiln`, verifies both registry versions, installs the published Kiln version with `npm install --global`, and installs it in the DeepSeek Harness Web profile when that checkout is built.
+To publish, the script runs `npm run typecheck`, `npm test`, `npm run test:local`, and `npm run build`. It publishes `@f10-io/kiln`, verifies the registry version, installs the published Kiln version with `npm install --global`, and installs it in the DeepSeek Harness Web profile when that checkout is built.
 
 | Option                       | Description                                                       |
 | ---------------------------- | ----------------------------------------------------------------- |
@@ -62,7 +61,7 @@ npm ci
 npm run test:local
 ```
 
-Merge only when it passes. CI can't run these: its machines have no container engine, so `npm test` and CI never see `tests/local/`. They are the only tests that start real `docker()` and `podman()` containers (the `sandcastle docker` CLI too), so a release that skips them ships container adapters nothing has run.
+Merge only when it passes. CI can't run these: its machines have no container engine, so `npm test` and CI never see `tests/local/`. They are the only tests that start real `docker()` and `podman()` containers, so a release that skips them ships container adapters nothing has run.
 
 - A missing or stopped engine fails the run, with a message naming it. That is on purpose: a run that skipped an engine must not look like a pass.
 - `SANDCASTLE_LOCAL_ENGINES=docker` (or `podman`) narrows a run to one engine, for working on one adapter. A narrowed run does not clear a release.

@@ -18,8 +18,8 @@
  * the daemon. Commits landed on FACTORY_BRANCH will be pushed and opened
  * as a PR automatically.
  */
-import * as sandcastle from "@f10-io/sandcastle";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import * as sandcastle from "@ai-hero/sandcastle";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 /** Read an env var the daemon always sets; fail fast if it is missing. */
 const requireEnv = (name: string): string => {

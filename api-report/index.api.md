@@ -4,14 +4,7 @@
 
 ```ts
 
-import { AgentStreamEvent } from '@f10-io/sandcastle';
-import { CapturedRunDiff } from '@f10-io/sandcastle';
-import { JjCommandRunnerOption } from '@f10-io/sandcastle';
-import { LoggingOption } from '@f10-io/sandcastle';
-import { PackageCacheSetting } from '@f10-io/sandcastle';
-import { RunOptions } from '@f10-io/sandcastle';
-import { RunResult } from '@f10-io/sandcastle';
-import { VcsChange } from '@f10-io/sandcastle';
+import { StandardSchemaV1 } from '@standard-schema/spec';
 
 // @public
 export const canonicalIssueRef: (ref: string) => string;
@@ -136,6 +129,7 @@ export interface OrchestrateConfig {
     readonly maxIterations: number;
     // (undocumented)
     readonly model: string;
+    // Warning: (ae-forgotten-export) The symbol "PackageCacheSetting" needs to be exported by the entry point index.d.ts
     readonly packageCaches: PackageCacheSetting | undefined;
     // (undocumented)
     readonly port: number | undefined;
@@ -469,6 +463,7 @@ export interface SandcastleDashboard {
     readonly addWorkspace: (cwd: string) => Promise<void>;
     readonly blockTask: (orchestrationId: string, taskKey: string) => void;
     readonly close: () => Promise<void>;
+    // Warning: (ae-forgotten-export) The symbol "LoggingOption" needs to be exported by the entry point index.d.ts
     readonly createLoggingBridge: (runId: string, label: string, meta: RunMeta) => LoggingOption;
     readonly createStandaloneBridge: (runId: string, label: string) => LoggingOption;
     readonly declarePlan: (plan: OrchestrationPlan) => void;
@@ -476,6 +471,8 @@ export interface SandcastleDashboard {
     readonly publish: (event: DashboardEvent) => void;
     readonly removeWorkspace: (cwd: string) => Promise<boolean>;
     readonly runs: Map<string, DashboardRun>;
+    // Warning: (ae-forgotten-export) The symbol "RunOptions" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "RunResult" needs to be exported by the entry point index.d.ts
     readonly trackRun: (options: RunOptions, label?: string) => Promise<RunResult>;
     readonly url: string;
     readonly workspaces: Map<string, {
@@ -523,6 +520,11 @@ export const withCache: (tracker: IssueTracker) => IssueTracker;
 
 // @public
 export const writeServerDiscovery: (entry: ServerEntry) => Promise<void>;
+
+// Warnings were encountered during analysis:
+//
+// dist/types-DgKsOtE0.d.ts:791:5 - (ae-forgotten-export) The symbol "AgentStreamEvent" needs to be exported by the entry point index.d.ts
+// dist/types-DgKsOtE0.d.ts:806:5 - (ae-forgotten-export) The symbol "VcsChange" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

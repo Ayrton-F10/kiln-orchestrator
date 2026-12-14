@@ -1,19 +1,17 @@
-// Kiln's narrow adapter over the `@f10-io/sandcastle` public API.
+// Kiln's narrow adapter over the execution engine.
 //
-// Kiln code imports Sandcastle execution facilities from here, never from
-// Sandcastle internals. The adapter turns the package's promise API into the
-// Effect values Kiln composes and keeps Sandcastle's error shapes.
+// Kiln code imports engine facilities from here, never from engine internals
+// or from upstream Sandcastle private files. The adapter turns the promise API
+// into the Effect values Kiln composes and keeps the error shapes.
 
 import { Effect } from "effect";
 import {
   DockerError,
   InitError,
-  JjError,
   PodmanError,
   agentCliWarning as agentCliWarningPromise,
   buildDockerImage,
   buildPodmanImage,
-  createJjWorkspaceApi,
   detectVcs,
   ensureVcsRepo,
   initializeWorkspace as initializeWorkspacePromise,
@@ -23,28 +21,41 @@ import {
   removeDockerImage,
   removePodmanImage,
   resolveProjectEnv,
-  runHostGit,
   scaffold as scaffoldPromise,
-} from "@f10-io/sandcastle";
+} from "./engine/index.js";
 import type {
   AgentEntry,
   ImageNotFoundError,
   InitializeWorkspaceOptions,
   InitializeWorkspaceResult,
-  JjCommandRunnerOption,
   SandboxProviderEntry,
   ScaffoldConfig,
   ScaffoldOptions,
   ScaffoldResult,
   Vcs,
-} from "@f10-io/sandcastle";
+} from "./engine/index.js";
 
-export * from "@f10-io/sandcastle";
-export { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
-export { docker } from "@f10-io/sandcastle/sandboxes/docker";
-export { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
-export { podman } from "@f10-io/sandcastle/sandboxes/podman";
-export { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
+export * from "./engine/index.js";
+export { hostGit } from "./hostGitEffect.js";
+export {
+  jjCommandRunnerService,
+  jjWorkspaceManagerService,
+} from "./jj/service.js";
+
+// The Kiln compatibility engine owns execution while upstream lacks the
+// host-side VCS and behavior seams Kiln needs. Use the upstream public API
+// where it is compatible instead of importing upstream private files.
+export { Output } from "@ai-hero/sandcastle";
+export type {
+  OutputDefinition,
+  OutputObjectDefinition,
+  OutputStringDefinition,
+} from "@ai-hero/sandcastle";
+export { bwrap } from "../sandboxes/bwrap.js";
+export { docker } from "../sandboxes/docker.js";
+export { noSandbox } from "../sandboxes/no-sandbox.js";
+export { podman } from "../sandboxes/podman.js";
+export { seatbelt } from "../sandboxes/seatbelt.js";
 export {
   sandboxProviderTag,
   startSandbox,
@@ -75,71 +86,6 @@ const trySandcastle = <A, Err>(
   call: () => Promise<A>,
   onError: (cause: unknown) => Err,
 ): Effect.Effect<A, Err> => Effect.tryPromise({ try: call, catch: onError });
-
-const jjEffect = <A>(
-  call: () => Promise<A>,
-  args: readonly string[] = [],
-): Effect.Effect<A, JjError> =>
-  trySandcastle(
-    call,
-    (cause) => new JjError({ message: errorMessage(cause), args }),
-  );
-
-/** Effect-facing Jujutsu command runner backed by the public jj API. */
-export const jjCommandRunnerService = (runner?: JjCommandRunnerOption) => {
-  const api = createJjWorkspaceApi(runner);
-  return {
-    run: (
-      args: readonly string[],
-      cwd: string,
-    ): Effect.Effect<string, JjError> =>
-      jjEffect(() => api.run(args, cwd), args),
-  };
-};
-
-/** Effect-facing Jujutsu workspace operations backed by the public API. */
-export const jjWorkspaceManagerService = (runner?: JjCommandRunnerOption) => {
-  const api = createJjWorkspaceApi(runner);
-  return {
-    validate: (cwd: string) => jjEffect(() => api.validate(cwd), ["validate"]),
-    createWorkspace: (
-      cwd: string,
-      options?: { readonly name?: string; readonly baseRev?: string },
-    ) =>
-      jjEffect(() => api.createWorkspace(cwd, options), ["workspace", "add"]),
-    snapshotWorkspace: (path: string) =>
-      jjEffect(
-        () => api.snapshotWorkspace(path),
-        ["workspace", "update-stale"],
-      ),
-    getChanges: (
-      revset: string,
-      cwd: string,
-      options?: {
-        readonly workspaceName?: string;
-        readonly includeDiffStat?: boolean;
-      },
-    ) => jjEffect(() => api.getChanges(revset, cwd, options), ["log"]),
-    getDiff: (rev: string, cwd: string, stat?: boolean) =>
-      jjEffect(() => api.getDiff(rev, cwd, stat), ["diff"]),
-  };
-};
-
-/** Hardened host git command, failing with a message-bearing error. */
-export const hostGit = (
-  args: readonly string[],
-  cwd: string,
-): Effect.Effect<
-  string,
-  { readonly _tag: "HostGitError"; readonly message: string }
-> =>
-  trySandcastle(
-    () => runHostGit(args, cwd),
-    (cause) => ({
-      _tag: "HostGitError" as const,
-      message: errorMessage(cause),
-    }),
-  );
 
 export const detectRepoVcs = (cwd: string): Effect.Effect<Vcs | undefined> =>
   Effect.promise(() => detectVcs(cwd));

@@ -1,9 +1,12 @@
 import { Effect } from "effect";
-import { startSandbox } from "../startSandbox.js";
-import type { StartSandboxError, StartSandboxResult } from "../startSandbox.js";
+import { startSandbox } from "../../startSandbox.js";
+import type {
+  StartSandboxError,
+  StartSandboxResult,
+} from "../../startSandbox.js";
 
-import type { ExecResult, MountEntry } from "../SandboxFactory.js";
-import type { SandboxProvider } from "../SandboxProvider.js";
+import type { ExecResult, MountEntry } from "../../SandboxFactory.js";
+import type { SandboxProvider } from "../../SandboxProvider.js";
 
 /** One command inside a sandbox session. */
 export interface SandboxSessionExecOptions {

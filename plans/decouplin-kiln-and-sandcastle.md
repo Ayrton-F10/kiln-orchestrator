@@ -141,7 +141,7 @@ separation in the existing Kiln repository, not necessarily a new GitHub repo.
   per-iteration diff callbacks and a generic setup hook; neither is required by
   Kiln's only setup use (`src/kiln/provision/pi/agentSandboxConfig.ts`).
 - **Decision (2026-12-12):** depend on a published fork (for example
-  `@f10-io/sandcastle`) that keeps Jujutsu. Both hooks are retired instead of
+  `@ai-hero/sandcastle`) that keeps Jujutsu. Both hooks are retired instead of
   being carried into that contract; upstream jj support remains a possible
   later path.
 
@@ -170,7 +170,7 @@ and Kiln releases.
 - **Decision (2026-12-12):** the dependency is a published fork, not upstream
   `@ai-hero/sandcastle`. Upstream has no Jujutsu support at all, and jj is a
   documented Kiln feature, so Kiln will consume a published fork (for example
-  `@f10-io/sandcastle`) that keeps jj. Upstream jj support remains a possible
+  `@ai-hero/sandcastle`) that keeps jj. Upstream jj support remains a possible
   later path.
 - Both non-upstream hooks are retired. `RunObserver` and `SandboxProvisioner`
   are gone from the public API: live agent output already flows through the
@@ -223,11 +223,11 @@ and Kiln releases.
 
 ## Sandcastle package cutover (2026-12-14)
 
-- Added `@f10-io/sandcastle` as a workspace package at `packages/sandcastle`
+- Added `@ai-hero/sandcastle` as a workspace package at `packages/sandcastle`
   with its own engine-only exports, sandbox subpaths, `sandcastle` binary, and
   publication metadata. It builds the reusable run, agent, sandbox, Jujutsu,
   scaffolding, and image helpers from the shared source tree.
-- `@f10-io/kiln` now pins `@f10-io/sandcastle` at the exact same version. Its
+- `@f10-io/kiln` now pins `@ai-hero/sandcastle` at the exact same version. Its
   tsup build externalizes the engine package, and its root entry exports only
   Kiln's orchestration, dashboard, issue-tracker, and server discovery APIs.
   Kiln no longer ships the sandbox subpaths or the `sandcastle` binary.
@@ -243,8 +243,20 @@ and Kiln releases.
   error shapes. `CreateSandboxOptions` now publicly carries the retained
   orchestration workspace, and `shellEscape` is public.
 - `run()` and the sandbox helpers were verified in an isolated world through
-  `@f10-io/sandcastle` with opencode and bwrap: the proof file was committed
+  `@ai-hero/sandcastle` with opencode and bwrap: the proof file was committed
   as `KILN-VERIFY-OK`, and the ledger was clean. The Kiln CLI also started
   from the world's installed package and printed its help.
-- The publish script now checks and publishes `@f10-io/sandcastle` before
+- The publish script now checks and publishes `@ai-hero/sandcastle` before
   `@f10-io/kiln`, and verifies both registry versions.
+
+## Corrected ownership (2026-12-14 implementation)
+
+The package split is corrected to keep Sandcastle upstream and to keep Jujutsu in Kiln:
+
+- This repository publishes only `@f10-io/kiln`. It does not publish a package named `@f10-io/sandcastle`.
+- `@f10-io/kiln` declares the upstream `@ai-hero/sandcastle` package in `dependencies` and imports its public API through the adapter `src/kiln/sandcastle.ts`.
+- Jujutsu support is a permanent Kiln feature. The Jujutsu modules live under `src/kiln/jj/`, the VCS selection lives at `src/kiln/vcs.ts`, and the fork helpers live under `src/kiln/engine/`.
+- Kiln does not send the Jujutsu integration upstream. Upstream v1 removes host-side repository and VCS management, and the maintainer closed PR #548 on 2026-11-02.
+- Migrate PR #113 to the corrected single-package cutover before merge. Keep the extraction work and remove the separate Sandcastle publication path.
+- The published `0.15.0` versions of `@f10-io/kiln` and `@f10-io/sandcastle` are removed from npm or deprecated. The next Kiln release uses the next version after the changesets.
+- Upstream `@ai-hero/sandcastle@0.19.0` does not expose a custom workspace seam, per-iteration diff capture, or the fork's host behavior fixes. Kiln therefore keeps a private compatibility engine inside the package for execution. It has no package manifest, no `bin`, and no npm export. Kiln calls upstream public APIs where they are compatible and never imports upstream private files. Remove or reduce this compatibility layer when upstream provides a public seam.

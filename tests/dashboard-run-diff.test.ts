@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, assert, expect, test } from "vitest";
 import { startDashboard } from "@f10-io/kiln";
-import { createSandbox } from "@f10-io/sandcastle";
-import type { AgentProvider } from "@f10-io/sandcastle";
+import { createSandbox } from "@kiln/engine";
+import type { AgentProvider } from "@kiln/engine";
 
-import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
+import { noSandbox } from "@kiln/engine/sandboxes/no-sandbox";
 
 const dirs: string[] = [];
 afterEach(async () => {

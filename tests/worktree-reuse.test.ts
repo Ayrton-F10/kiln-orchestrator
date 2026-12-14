@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createWorktree } from "@f10-io/sandcastle";
+import { createWorktree } from "@kiln/engine";
 
 // How createWorktree() treats the worktrees git already knows about: reuse
 // Sandcastle's own, refuse a branch checked out elsewhere, and prune stray

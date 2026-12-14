@@ -2,18 +2,18 @@ import { Effect } from "effect";
 import {
   jjCommandRunnerService,
   jjWorkspaceManagerService,
-} from "../JjWorkspaceManager.js";
+} from "./JjWorkspaceManager.js";
 import type {
   JjChangeInfo,
   JjCommandRunnerOption,
   JjWorkspace,
-} from "../JjWorkspaceManager.js";
+} from "./JjWorkspaceManager.js";
 
 export type {
   JjChangeInfo,
   JjCommandRunnerOption,
   JjWorkspace,
-} from "../JjWorkspaceManager.js";
+} from "./JjWorkspaceManager.js";
 
 const runEffect = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromise(effect);
