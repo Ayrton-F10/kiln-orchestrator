@@ -28,7 +28,7 @@ import { TextDeltaBuffer } from "./TextDeltaBuffer.js";
 import { buildContextWindowLines } from "./ContextWindow.js";
 import type { ContextWindow } from "./ContextWindow.js";
 import type { BranchStrategy } from "./SandboxProvider.js";
-import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
+import type { JjCommandRunnerOption } from "./kiln/jj/JjWorkspaceManager.js";
 
 export type { ParsedStreamEvent, IterationUsage } from "./AgentProvider.js";
 

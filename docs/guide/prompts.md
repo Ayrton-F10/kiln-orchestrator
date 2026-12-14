@@ -11,8 +11,8 @@ Work on issue #{{ISSUE_NUMBER}}. You are on {{SOURCE_BRANCH}}.
 And the `run()` call that fills it in:
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -37,7 +37,7 @@ You must provide exactly one of:
 
 The substitution and expansion features below apply **only** to prompts sourced from `promptFile`.
 
-> **Convention**: `sandcastle init` scaffolds `.sandcastle/prompt.md` and all templates explicitly reference it via `promptFile: ".sandcastle/prompt.md"`. This is a convention, not an automatic fallback — Sandcastle does not read `.sandcastle/prompt.md` unless you pass it as `promptFile`.
+> **Convention**: `kiln init` scaffolds `.sandcastle/prompt.md` and all templates explicitly reference it via `promptFile: ".sandcastle/prompt.md"`. This is a convention, not an automatic fallback — Sandcastle does not read `.sandcastle/prompt.md` unless you pass it as `promptFile`.
 
 ## Dynamic context with `` !`command` ``
 
@@ -64,7 +64,7 @@ Shell expressions inside HTML comments (`<!-- … -->`) are not run; they reach 
 Use `{{KEY}}` placeholders in your prompt to inject values from the `promptArgs` option. This is useful for reusing the same prompt file across multiple runs with different parameters.
 
 ```typescript
-import { run } from "@f10-io/sandcastle";
+import { run } from "@ai-hero/sandcastle";
 
 await run({
   promptFile: "./my-prompt.md",
@@ -111,4 +111,4 @@ Passing `SOURCE_BRANCH` or `TARGET_BRANCH` in `promptArgs` is an error — built
 - [Structured output](./structured-output.md): the prompt must contain the output tag
 - [Hooks](./hooks.md): shell expressions run after `sandbox.onSandboxReady` hooks
 - [Branch strategies](./branch-strategies.md#source-and-target-branches): the source and [target branches](./glossary.md#target-branch)
-- [Init](./init.md): the placeholders `sandcastle init` fills in once, and the scaffolded `prompt.md`
+- [Init](./init.md): the placeholders `kiln init` fills in once, and the scaffolded `prompt.md`

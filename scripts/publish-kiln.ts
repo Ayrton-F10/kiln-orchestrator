@@ -1,17 +1,16 @@
-// Publish `@f10-io/sandcastle` then `@f10-io/kiln` from this machine, and
-// install the exact version. Without flags it runs the preflight only.
-// `npm run publish:kiln -- --publish --yes` runs the checks, publishes both
-// packages, and installs Kiln. See docs/agents/releasing.md.
+// Publish `@f10-io/kiln` from this machine and install the exact version.
+// Without flags it runs the preflight only. `npm run publish:kiln -- --publish --yes`
+// runs the checks, publishes Kiln, and installs it. Kiln consumes the upstream
+// `@ai-hero/sandcastle` package; this repository does not publish it.
+// See docs/agents/releasing.md.
 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import {
-  ENGINE_DIR,
-  ENGINE_PACKAGE,
-  LEGACY_PACKAGE,
   PACKAGE,
+  UPSTREAM_PACKAGE,
   confirmPublish,
   dshCheckout,
   fail,
@@ -86,38 +85,18 @@ const parseCli = (): Options => {
   };
 };
 
-const dependencyProblems = (
-  pkg: PackageInfo,
-  engine: PackageInfo,
-): string[] => {
-  const problems: string[] = [];
-  if (pkg.version !== engine.version) {
-    problems.push(
-      `Version mismatch: ${PACKAGE}@${pkg.version} needs ${ENGINE_PACKAGE}@${pkg.version}, but the engine is ${engine.version}.`,
-    );
-  }
+const dependencyProblems = (): string[] => {
   const dependency = kilnEngineDependency();
-  if (dependency !== engine.version) {
-    problems.push(
-      `${PACKAGE} must depend on ${ENGINE_PACKAGE}@${engine.version} (found ${String(dependency)}).`,
-    );
+  if (dependency === undefined || dependency === "") {
+    return [`${PACKAGE} must declare a ${UPSTREAM_PACKAGE} dependency.`];
   }
-  return problems;
+  return [];
 };
 
-const packageProblems = (
-  pkg: PackageInfo,
-  engine: PackageInfo,
-  options: Options,
-): string[] => {
+const packageProblems = (pkg: PackageInfo, options: Options): string[] => {
   const problems: string[] = [];
   if (pkg.name !== PACKAGE) {
     problems.push(`package.json name is ${pkg.name}, expected ${PACKAGE}.`);
-  }
-  if (engine.name !== ENGINE_PACKAGE) {
-    problems.push(
-      `packages/sandcastle/package.json name is ${engine.name}, expected ${ENGINE_PACKAGE}.`,
-    );
   }
   if (pkg.version.includes("-") && options.tag === "latest") {
     problems.push("A prerelease version needs --tag <tag>, not latest.");
@@ -131,10 +110,7 @@ const packageProblems = (
   if (publishedVersions(PACKAGE).includes(pkg.version)) {
     problems.push(`${PACKAGE}@${pkg.version} is already published.`);
   }
-  if (publishedVersions(ENGINE_PACKAGE).includes(engine.version)) {
-    problems.push(`${ENGINE_PACKAGE}@${engine.version} is already published.`);
-  }
-  problems.push(...dependencyProblems(pkg, engine));
+  problems.push(...dependencyProblems());
   return problems;
 };
 
@@ -151,29 +127,15 @@ const environmentProblems = (): string[] => {
       "The working tree is not clean. Commit or stash the changes.",
     );
   }
-  if (tryCapture("npm", ["ls", "--global", LEGACY_PACKAGE]).code === 0) {
-    problems.push(
-      `The legacy global package ${LEGACY_PACKAGE} is installed. Remove it with npm uninstall --global ${LEGACY_PACKAGE}.`,
-    );
-  }
   return problems;
 };
 
-const checkPreflight = (
-  pkg: PackageInfo,
-  engine: PackageInfo,
-  options: Options,
-): void => {
-  const problems = [
-    ...packageProblems(pkg, engine, options),
-    ...environmentProblems(),
-  ];
+const checkPreflight = (pkg: PackageInfo, options: Options): void => {
+  const problems = [...packageProblems(pkg, options), ...environmentProblems()];
   if (problems.length > 0) {
     fail(problems.map((problem) => `- ${problem}`).join("\n"));
   }
-  console.log(
-    `Preflight passed for ${ENGINE_PACKAGE}@${engine.version} and ${PACKAGE}@${pkg.version}.`,
-  );
+  console.log(`Preflight passed for ${PACKAGE}@${pkg.version}.`);
   if (options.skipLocal) {
     console.log(
       "Warning: --skip-local is set. The local Docker/Podman tests will not run.",
@@ -202,10 +164,6 @@ const publish = (version: string, options: Options): void => {
   if (options.otp !== undefined && options.otp !== "") {
     args.push("--otp", options.otp);
   }
-  run("npm", args, ENGINE_DIR);
-  console.log(
-    `Published ${ENGINE_PACKAGE}@${version} with tag ${options.tag}.`,
-  );
   run("npm", args);
   console.log(`Published ${PACKAGE}@${version} with tag ${options.tag}.`);
 };
@@ -250,10 +208,9 @@ const printInstall = (version: string, published: boolean): void => {
   console.log("");
   console.log(
     published
-      ? "The fixed versions are published."
+      ? "The fixed version is published."
       : "After you publish, install the exact version:",
   );
-  console.log(`Engine: npm install --save-dev ${ENGINE_PACKAGE}@${version}`);
   console.log(`CLI: npm install --global ${PACKAGE}@${version}`);
   console.log(`Project: npm install --save-dev ${PACKAGE}@${version}`);
   console.log(
@@ -268,8 +225,7 @@ const main = async (): Promise<void> => {
     return;
   }
   const pkg = readPackage();
-  const engine = readPackage(ENGINE_DIR);
-  checkPreflight(pkg, engine, options);
+  checkPreflight(pkg, options);
   if (!options.publish) {
     console.log("No publish. Run with --publish --yes to publish.");
     printInstall(pkg.version, false);
@@ -280,7 +236,6 @@ const main = async (): Promise<void> => {
   }
   runChecks(options);
   publish(pkg.version, options);
-  await waitForVersion(ENGINE_PACKAGE, engine.version);
   await waitForVersion(PACKAGE, pkg.version);
   if (options.install) {
     installPublished(pkg.version, options);

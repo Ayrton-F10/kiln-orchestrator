@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import * as sandcastle from "@f10-io/sandcastle";
+import * as sandcastle from "@ai-hero/sandcastle";
 import { startDashboard } from "@f10-io/kiln";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { z } from "zod";
 
 /** The JSON the planner writes inside its `<plan>` tag. */

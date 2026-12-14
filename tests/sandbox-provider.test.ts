@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   createBindMountSandboxProvider,
   createIsolatedSandboxProvider,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
 import type {
   BindMountCreateOptions,
   BindMountSandboxHandle,
   IsolatedCreateOptions,
   IsolatedSandboxHandle,
   SandboxProvider,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
 
 // The two factories a custom sandbox provider is built with.
 

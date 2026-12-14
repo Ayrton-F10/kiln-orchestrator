@@ -42,7 +42,7 @@ First explained in [Getting started](./getting-started.md).
 
 ## Build-image
 
-The CLI command that rebuilds a provider's container image, such as `sandcastle docker build-image`. See [Sandbox providers](./sandbox-providers.md#build-image-and-remove-image).
+The CLI command that rebuilds a provider's container image, such as `kiln docker build-image`. See [Sandbox providers](./sandbox-providers.md#build-image-and-remove-image).
 
 First explained in [Sandbox providers](./sandbox-providers.md).
 
@@ -94,7 +94,7 @@ First explained in [Hooks](./hooks.md).
 
 ## Init
 
-`sandcastle init`, the command that creates or updates the [config directory](#config-directory) in your repo and records which version control system it uses. See [Init](./init.md).
+`kiln init`, the command that creates or updates the [config directory](#config-directory) in your repo and records which version control system it uses. See [Init](./init.md).
 
 First explained in [Getting started](./getting-started.md).
 
@@ -196,7 +196,7 @@ First explained in [Prompts](./prompts.md).
 
 ## Remove-image
 
-The CLI command that removes a provider's container image, such as `sandcastle docker remove-image`. See [Sandbox providers](./sandbox-providers.md#build-image-and-remove-image).
+The CLI command that removes a provider's container image, such as `kiln docker remove-image`. See [Sandbox providers](./sandbox-providers.md#build-image-and-remove-image).
 
 First explained in [Sandbox providers](./sandbox-providers.md).
 

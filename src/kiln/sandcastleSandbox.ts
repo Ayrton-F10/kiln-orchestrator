@@ -1,10 +1,11 @@
 import { Effect } from "effect";
-import { CopyError, ExecError, startSandboxSession } from "@f10-io/sandcastle";
+import { CopyError, ExecError } from "./engine/errors.js";
+import { startSandboxSession } from "./engine/sandboxSession.js";
 import type {
-  SandboxProvider,
   SandboxSession,
   StartSandboxSessionOptions,
-} from "@f10-io/sandcastle";
+} from "./engine/sandboxSession.js";
+import type { SandboxProvider } from "../SandboxProvider.js";
 
 const errorMessage = (cause: unknown): string => {
   if (cause instanceof Error) {

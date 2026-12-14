@@ -10,8 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSandbox } from "@f10-io/sandcastle";
-import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
+import { createSandbox } from "@kiln/engine";
+import { bwrap } from "@kiln/engine/sandboxes/bwrap";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

@@ -16,8 +16,9 @@
 
 import { posix, resolve } from "node:path";
 import { Effect } from "effect";
-import { shellEscape } from "../../sandcastle.js";
-import type { AgentProvider, CopyError, ExecError } from "../../sandcastle.js";
+import { shellEscape } from "../../../AgentProvider.js";
+import type { AgentProvider } from "../../../AgentProvider.js";
+import type { CopyError, ExecError } from "../../engine/errors.js";
 
 import {
   PI_MODELS_FILE,

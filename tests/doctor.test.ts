@@ -11,7 +11,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { defaultSandboxProvider } from "@f10-io/sandcastle";
+import { defaultSandboxProvider } from "@kiln/engine";
 
 // `kiln doctor`: the report it prints, and the exit code it leaves behind.
 // It runs from src/main.ts through tsx as a subprocess, so it also runs on

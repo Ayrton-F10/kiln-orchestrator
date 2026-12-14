@@ -2,7 +2,7 @@
  * Modal isolated sandbox provider — wraps the `modal` SDK into a SandboxProvider.
  *
  * Usage:
- *   import { modal } from "@f10-io/sandcastle/sandboxes/modal";
+ *   import { modal } from "@ai-hero/sandcastle/sandboxes/modal";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: modal() });
  */
 

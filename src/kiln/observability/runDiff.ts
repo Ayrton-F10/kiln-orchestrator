@@ -1,11 +1,12 @@
 import { Effect, Runtime } from "effect";
-import { hostGit, jjCommandRunnerService } from "../sandcastle.js";
+import { hostGit } from "../hostGitEffect.js";
+import { jjCommandRunnerService } from "../jj/service.js";
+import type { JjCommandRunnerOption } from "../jj/JjWorkspaceManager.js";
 import type {
-  JjCommandRunnerOption,
   CapturedRunDiff,
   RunDiffCapture,
   RunDiffSource,
-} from "../sandcastle.js";
+} from "../../RunDiff.js";
 
 export const MAX_RUN_DIFF_BYTES = 1024 * 1024;
 

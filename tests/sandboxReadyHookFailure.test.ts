@@ -13,8 +13,8 @@ import {
   createBindMountSandboxProvider,
   createSandbox,
   createWorktree,
-} from "@f10-io/sandcastle";
-import type { SandboxProvider } from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { SandboxProvider } from "@kiln/engine";
 
 // A sandbox `onSandboxReady` hook that exits non-zero fails the sandbox:
 // createSandbox() and worktree.createSandbox() reject with the hook's command,

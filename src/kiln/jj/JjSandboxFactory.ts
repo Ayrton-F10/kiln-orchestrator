@@ -1,7 +1,7 @@
 import { Effect, Exit, Layer } from "effect";
 import type { Context } from "effect";
-import { WorktreeError } from "./errors.js";
-import type { SandboxError } from "./errors.js";
+import { WorktreeError } from "../../errors.js";
+import type { SandboxError } from "../../errors.js";
 import {
   JjWorkspaceManager,
   jjWorkspaceManagerService,
@@ -15,17 +15,17 @@ import {
   SandboxConfig,
   SandboxFactory,
   SANDBOX_REPO_DIR,
-} from "./SandboxFactory.js";
+} from "../../SandboxFactory.js";
 import type {
   SandboxInfo,
   SandboxService,
   WithSandboxResult,
   MountEntry,
-} from "./SandboxFactory.js";
-import type { BindMountSandboxProvider } from "./SandboxProvider.js";
-import { startBindMountSandbox, startSandbox } from "./startSandbox.js";
-import { copyToWorktree } from "./CopyToWorktree.js";
-import { runHostHooks } from "./SandboxLifecycle.js";
+} from "../../SandboxFactory.js";
+import type { BindMountSandboxProvider } from "../../SandboxProvider.js";
+import { startBindMountSandbox, startSandbox } from "../../startSandbox.js";
+import { copyToWorktree } from "../../CopyToWorktree.js";
+import { runHostHooks } from "../../SandboxLifecycle.js";
 
 type Config = Context.Tag.Service<typeof SandboxConfig>;
 type Work<A, E, R> = (

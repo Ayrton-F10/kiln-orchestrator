@@ -1,4 +1,4 @@
-import { defaultSandboxProvider } from "@f10-io/sandcastle";
+import { defaultSandboxProvider } from "@kiln/engine";
 import { describe, expect, it } from "vitest";
 
 // The provider a host defaults to: its own native one, or Docker where the

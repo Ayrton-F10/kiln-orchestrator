@@ -3,8 +3,8 @@
 Pass `hooks` to `run()`. Here a [sandbox hook](./glossary.md#sandbox-hook), a shell command Sandcastle runs inside the [sandbox](./glossary.md#sandbox) while it starts, installs dependencies before the [agent](./glossary.md#agent) starts:
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),

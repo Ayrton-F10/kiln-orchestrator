@@ -3,8 +3,8 @@
 Sandcastle runs on the [host](./glossary.md#host), creates a [sandbox](./glossary.md#sandbox), and invokes an [agent](./glossary.md#agent) inside it. One `run()` call does all three:
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 const result = await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -39,6 +39,6 @@ Each page below covers one term from the glossary, with the terms around it fold
 - [Structured output](./structured-output.md): getting a typed answer back from the agent, checked against a schema.
 - [Prompts](./prompts.md): a prompt as a string or a file, filling in placeholders, and running shell commands inside it.
 - [Hooks](./hooks.md): commands that run on the host or in the sandbox while it starts.
-- [Init](./init.md): `sandcastle init`, the files it scaffolds, where the agent finds its work, and the Dockerfile.
+- [Init](./init.md): `kiln init`, the files it scaffolds, where the agent finds its work, and the Dockerfile.
 - [Run logs](./run-logs.md): showing progress in the terminal or writing it to a log file, and receiving the agent's output as it runs.
 - Reference: [`run()` and `createSandbox()`](./run.md), every option and result field, and the [CLI commands](./cli.md).

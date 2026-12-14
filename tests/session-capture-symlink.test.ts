@@ -17,11 +17,8 @@ import {
   createBindMountSandboxProvider,
   encodeProjectPath,
   run,
-} from "@f10-io/sandcastle";
-import type {
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { BindMountSandboxHandle, SandboxProvider } from "@kiln/engine";
 
 // Claude Code names its session directory after the physical path of its
 // working directory. A repo reached through a symlink (macOS's /tmp ->

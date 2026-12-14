@@ -3,10 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { run } from "@f10-io/sandcastle";
-import type { AgentProvider } from "@f10-io/sandcastle";
+import { run } from "@kiln/engine";
+import type { AgentProvider } from "@kiln/engine";
 
-import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
+import { noSandbox } from "@kiln/engine/sandboxes/no-sandbox";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

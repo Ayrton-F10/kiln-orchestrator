@@ -2,7 +2,6 @@
   "name": "@f10-io/kiln",
   "version": "0.15.0",
   "workspaces": [
-    "packages/sandcastle",
     "packages/kiln"
   ],
   "description": "Kiln: CLI for orchestrating AI agents in isolated sandbox environments",
@@ -35,7 +34,7 @@
     "kiln": "dist/main.js"
   },
   "scripts": {
-    "build": "npm run build:sandcastle && npm run build:kiln && tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
+    "build": "npm run build:kiln && tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
     "build:kiln": "npm run build --workspace @f10-io/kiln-supervision",
     "build:ui": "vite build --config src/dashboard/ui/vite.config.ts",
     "prototype:history": "vite --config src/dashboard/ui/vite.config.ts --host 127.0.0.1 --open \"/?prototype=history&variant=deliverables\"",
@@ -44,7 +43,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:local": "vitest run --config vitest.local.config.ts",
-    "typecheck": "npm run build:sandcastle && npm run build:kiln && npm run typecheck --workspace @f10-io/kiln-supervision && tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
+    "typecheck": "npm run build:kiln && npm run typecheck --workspace @f10-io/kiln-supervision && tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
     "prelint": "tsx scripts/ensure-build.ts",
     "lint": "tsc --noEmit -p scripts/tsconfig.json && tsx scripts/lint-ratchet.ts",
     "lint:shrink": "tsx scripts/lint-ratchet.ts --shrink",
@@ -58,15 +57,13 @@
     "sandcastle": "npm run build && tsx .sandcastle/run.ts",
     "test-podman": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-podman.ts",
     "test-vercel": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-vercel.ts",
-    "test-interactive": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-interactive.ts",
     "verify": "tsx .sandcastle/verify/verify.ts",
     "supervise": "tsx packages/kiln/src/cli/supervise.ts",
     "verify:world": "npm run build >/dev/null && tsx .sandcastle/verify/verify.ts world",
     "coverage:gate": "tsx scripts/coverage-gate.ts",
     "coverage:floor": "tsx scripts/coverage-floor.ts",
     "preapi:report": "tsx scripts/ensure-build.ts",
-    "api:report": "tsx scripts/api-report.ts",
-    "build:sandcastle": "npm run build --workspace @f10-io/sandcastle"
+    "api:report": "tsx scripts/api-report.ts"
   },
   "keywords": [
     "cli",
@@ -129,10 +126,10 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
-    "@f10-io/sandcastle": "0.15.0",
     "@clack/prompts": "^1.1.0",
     "@deepseek-ai/cordis": "4.2.0-alpha.1",
-    "@standard-schema/spec": "^1.1.0"
+    "@standard-schema/spec": "^1.1.0",
+    "@ai-hero/sandcastle": "0.19.0"
   },
   "peerDependencies": {
     "@daytona/sdk": ">=0.164.0 <1.0.0",

@@ -3,7 +3,7 @@
  * SandboxProvider.
  *
  * Usage:
- *   import { sprites } from "@f10-io/sandcastle/sandboxes/sprites";
+ *   import { sprites } from "@ai-hero/sandcastle/sandboxes/sprites";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: sprites() });
  */
 

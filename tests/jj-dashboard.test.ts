@@ -15,8 +15,8 @@ import {
 } from "vitest";
 import { z } from "zod";
 import { startDashboard } from "@f10-io/kiln";
-import { createBindMountSandboxProvider } from "@f10-io/sandcastle";
-import type { AgentProvider, JjCommandRunnerOption } from "@f10-io/sandcastle";
+import { createBindMountSandboxProvider } from "@kiln/engine";
+import type { AgentProvider, JjCommandRunnerOption } from "@kiln/engine";
 
 const execFileVoid = (
   task: { file: string; args: string[]; options?: { cwd?: string } },
@@ -34,9 +34,11 @@ const execFileVoid = (
     },
   );
 };
-const execPromise = async (
-  task: { file: string; args: string[]; options?: { cwd?: string } },
-) =>
+const execPromise = async (task: {
+  file: string;
+  args: string[];
+  options?: { cwd?: string };
+}) =>
   new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
     execFileVoid(task, (error, value) => {
       if (error === null) {

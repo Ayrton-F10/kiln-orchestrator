@@ -8,8 +8,8 @@ import {
   createBindMountSandboxProvider,
   createSandbox,
   run,
-} from "@f10-io/sandcastle";
-import type { BindMountCreateOptions } from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { BindMountCreateOptions } from "@kiln/engine";
 
 // A bind-mount sandbox gets the host repo's .git writable, so the agent can
 // commit, but the git control files are mounted again, read-only, at every

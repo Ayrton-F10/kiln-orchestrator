@@ -3,30 +3,30 @@ import { Effect } from "effect";
 import {
   buildImage as buildDockerImageEffect,
   removeImage as removeDockerImageEffect,
-} from "../DockerLifecycle.js";
+} from "../../DockerLifecycle.js";
 import {
   buildImage as buildPodmanImageEffect,
   removeImage as removePodmanImageEffect,
-} from "../PodmanLifecycle.js";
-import { readDeclaredEnv, resolveEnv } from "../EnvResolver.js";
-import { hostGit } from "../hostGit.js";
+} from "../../PodmanLifecycle.js";
+import { readDeclaredEnv, resolveEnv } from "../../EnvResolver.js";
+import { hostGit } from "../../hostGit.js";
 import { detectRepoVcs, ensureRepository } from "../vcs.js";
 import type { Vcs } from "../vcs.js";
 
 import {
   agentCliWarning as agentCliWarningEffect,
   isOnHostPath,
-} from "../InitService.js";
-import type { AgentEntry, SandboxProviderEntry } from "../InitService.js";
+} from "../../InitService.js";
+import type { AgentEntry, SandboxProviderEntry } from "../../InitService.js";
 
 export type { Vcs } from "../vcs.js";
-export { mergeProviderEnv } from "../mergeProviderEnv.js";
-export { defaultImageName } from "../mountUtils.js";
+export { mergeProviderEnv } from "../../mergeProviderEnv.js";
+export { defaultImageName } from "../../mountUtils.js";
 export {
   registerShutdown,
   suspendSignalShutdown,
-} from "../shutdownRegistry.js";
-export type { ShutdownCallback } from "../shutdownRegistry.js";
+} from "../../shutdownRegistry.js";
+export type { ShutdownCallback } from "../../shutdownRegistry.js";
 
 const node = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromise(effect);

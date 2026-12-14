@@ -3,15 +3,15 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { SandboxProvider } from "@f10-io/sandcastle";
+import type { SandboxProvider } from "@kiln/engine";
 import {
   defaultImageName as dockerDefaultImageName,
   docker,
-} from "@f10-io/sandcastle/sandboxes/docker";
+} from "@kiln/engine/sandboxes/docker";
 import {
   defaultImageName as podmanDefaultImageName,
   podman,
-} from "@f10-io/sandcastle/sandboxes/podman";
+} from "@kiln/engine/sandboxes/podman";
 
 // What docker() and podman() decide before any engine runs: their identity,
 // their env, the mount checks at construction, and the default image name.

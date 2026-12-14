@@ -1,6 +1,6 @@
 import { Data } from "effect";
 import type { Effect } from "effect";
-import type { VcsChange } from "./extensions/types.js";
+import type { VcsChange } from "../../extensions/types.js";
 
 /** Failure from a host jj command or workspace operation. */
 export class JjError extends Data.TaggedError("JjError")<{

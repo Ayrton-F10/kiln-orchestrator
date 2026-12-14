@@ -23,10 +23,10 @@ Sandcastle is provider-agnostic. It ships with native sandboxes that use your OS
 
 ## Quick start
 
-1. Install the engine and the Kiln CLI. `@f10-io/sandcastle` runs agents in sandboxes. `@f10-io/kiln` provides the `kiln` CLI, the local server, and the dashboard:
+1. Install the engine and the Kiln CLI. `@ai-hero/sandcastle` runs agents in sandboxes. `@f10-io/kiln` provides the `kiln` CLI, the local server, and the dashboard:
 
 ```bash
-npm install --save-dev @f10-io/sandcastle @f10-io/kiln
+npm install --save-dev @ai-hero/sandcastle @f10-io/kiln
 ```
 
 2. Run `npx @f10-io/kiln init`. [Init](./glossary.md#init) is the one-time setup command: it scaffolds a `.sandcastle` directory with all the files needed, lists your OS's native sandbox first, marked "(recommended)", and checks that it works on your machine.
@@ -49,8 +49,8 @@ npx tsx .sandcastle/main.mts
 
 ```typescript
 // 4. Run the agent via the JS API
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),

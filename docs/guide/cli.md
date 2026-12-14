@@ -1,11 +1,11 @@
 # CLI commands
 
-`@f10-io/kiln` provides the `kiln` CLI. `@f10-io/sandcastle` provides the `sandcastle` CLI for `init` and the image commands, and the engine library used by the examples.
+`@f10-io/kiln` provides the `kiln` CLI. The upstream `@ai-hero/sandcastle` package provides its own `sandcastle` CLI and engine library; see the [upstream Sandcastle documentation](https://www.aihero.dev/sandcastle).
 
-## `sandcastle init`
+## `kiln init`
 
 ```bash
-sandcastle init [directory]
+kiln init [directory]
 ```
 
 Creates or updates the `.sandcastle/` [config directory](./glossary.md#config-directory) and, for an image-based provider, builds the container image. This is the first command you run in a new repo; run it again to add new defaults without overwriting your changes.
@@ -27,9 +27,9 @@ See [Init](./init.md) for what [init](./glossary.md#init) asks, checks and write
 | `--vcs`                   | No       | Detected repo, else `jj`              | Version control system: `git` or `jj`                                                                                  |
 | `--review-agent`          | No       | `pr-agent`                            | Review engine for `kiln orchestrate`: `pr-agent` or `builtin`                                                          |
 
-Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and WSL2, `seatbelt` on macOS, `docker` elsewhere. Interactively, init lists your OS's native provider first, preselected and marked "(recommended)". The choice is recorded in `.sandcastle/config.json`, so `sandcastle orchestrate` and `kiln doctor` use it too.
+Without `--sandbox`, init uses your OS's default provider: `bwrap` on Linux and WSL2, `seatbelt` on macOS, `docker` elsewhere. Interactively, init lists your OS's native provider first, preselected and marked "(recommended)". The choice is recorded in `.sandcastle/config.json`, so `kiln orchestrate` and `kiln doctor` use it too.
 
-## `sandcastle orchestrate <task-file.md>`
+## `kiln orchestrate <task-file.md>`
 
 Plans one [task](./glossary.md#task) document into parallel deliverables, gives each deliverable an implement → review → fix loop, and integrates the finished work. By default it hands the run to the local Kiln server as a [job](./glossary.md#job): the CLI follows the job's events and exits with its outcome, and the [orchestration](./glossary.md#orchestration) keeps running if the CLI is closed. With `--local` it runs in this process and keeps a live dashboard open until Ctrl+C. It requires an initialized project, so run [init](./glossary.md#init) first. Flags win over `.sandcastle/config.json`, which wins over the defaults: OpenCode and your OS's default provider. It requires a clean working tree in the [host](./glossary.md#host) repo and leaves every [branch](./glossary.md#branch-branch-strategy) on disk when you close the dashboard. The default PR-Agent review writes a patch and `review.md` / `review.json` under `.sandcastle/reviews/<orchestration-id>/`.
 
@@ -70,7 +70,7 @@ kiln jobs abort 4f3c2a1e
 
 `kiln jobs list` takes `--limit <n>` (default 20). `kiln jobs watch` exits non-zero unless the job succeeds, matching `kiln orchestrate`; closing it does not stop the job.
 
-## `sandcastle dashboard`
+## `kiln dashboard`
 
 Starts the dashboard server on its own and prints the URL to connect to. Unlike `orchestrate`, it does not run any agent: it only serves the live dashboard over the current repository's run history, so you can inspect past and in-flight [orchestrations](./glossary.md#orchestration), or launch new ones from the browser. The server stays up until Ctrl+C.
 
@@ -94,7 +94,7 @@ Every check is one line: what was checked, what was found, and what to do about 
 | `--sandbox`   | No       | Config, or your OS's default provider | [Sandbox provider](./glossary.md#sandbox-provider) to check |
 | `--host-only` | No       | `false`                               | Only run the host checks; don't start a sandbox             |
 
-## `sandcastle docker build-image`
+## `kiln docker build-image`
 
 Rebuilds the Docker image from an existing `.sandcastle/` directory. Use this after modifying the Dockerfile. On Linux/macOS, the build automatically passes `--build-arg AGENT_UID=$(id -u)` and `AGENT_GID=$(id -g)` so the image's `agent` user matches the host UID — this prevents permission errors on image-built files without runtime chown.
 
@@ -103,7 +103,7 @@ Rebuilds the Docker image from an existing `.sandcastle/` directory. Use this af
 | `--image-name` | No       | `sandcastle:<repo-dir-name>` | Docker image name                                                                 |
 | `--dockerfile` | No       | —                            | Path to a custom Dockerfile (build context will be the current working directory) |
 
-## `sandcastle docker remove-image`
+## `kiln docker remove-image`
 
 Removes the Docker image.
 
@@ -111,7 +111,7 @@ Removes the Docker image.
 | -------------- | -------- | ---------------------------- | ----------------- |
 | `--image-name` | No       | `sandcastle:<repo-dir-name>` | Docker image name |
 
-## `sandcastle podman build-image`
+## `kiln podman build-image`
 
 Builds the Podman image from an existing `.sandcastle/` directory. Use this after modifying the Containerfile.
 
@@ -120,7 +120,7 @@ Builds the Podman image from an existing `.sandcastle/` directory. Use this afte
 | `--image-name`    | No       | `sandcastle:<repo-dir-name>` | Podman image name                                                                    |
 | `--containerfile` | No       | —                            | Path to a custom Containerfile (build context will be the current working directory) |
 
-## `sandcastle podman remove-image`
+## `kiln podman remove-image`
 
 Removes the Podman image.
 

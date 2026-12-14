@@ -13,11 +13,8 @@ import {
   claudeCode,
   createBindMountSandboxProvider,
   createSandbox,
-} from "@f10-io/sandcastle";
-import type {
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { BindMountSandboxHandle, SandboxProvider } from "@kiln/engine";
 
 // sandbox.run({ logging: { type: "stdout" } }) on a createSandbox() sandbox
 // shows the agent's text and tool calls in the terminal, the same as run()

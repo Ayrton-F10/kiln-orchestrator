@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
-import { WorktreeError } from "./errors.js";
-import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
-import type { MountEntry } from "./SandboxFactory.js";
+import { WorktreeError } from "../../errors.js";
+import { SANDBOX_REPO_DIR } from "../../SandboxFactory.js";
+import type { MountEntry } from "../../SandboxFactory.js";
 
 const fsEffect = <A>(
   operation: () => Promise<A>,

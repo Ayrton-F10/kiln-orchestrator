@@ -8,8 +8,8 @@ import {
   PodmanError as PodmanErrorImpl,
   SyncError as SyncErrorImpl,
   WorktreeError as WorktreeErrorImpl,
-} from "../errors.js";
-import { JjError as JjErrorImpl } from "../jjWorkspaceTypes.js";
+} from "../../errors.js";
+import { JjError as JjErrorImpl } from "../jj/jjWorkspaceTypes.js";
 
 /** Public-facing error shapes. Effect stays out of the published types. */
 export interface ExecError extends Error {

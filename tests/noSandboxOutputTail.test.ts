@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createSandbox } from "@f10-io/sandcastle";
-import type { Sandbox } from "@f10-io/sandcastle";
+import { createSandbox } from "@kiln/engine";
+import type { Sandbox } from "@kiln/engine";
 
-import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
+import { noSandbox } from "@kiln/engine/sandboxes/no-sandbox";
 
 // A streamed exec (one with `onLine`) returns only a bounded tail of its
 // output, so a long agent run can't build a string past V8's limit. Every

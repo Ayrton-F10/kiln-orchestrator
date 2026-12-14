@@ -2,10 +2,6 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 import pkg from "./package.json" with { type: "json" };
-import sandcastlePkg from "./packages/sandcastle/package.json" with {
-  type: "json",
-};
-
 import {
   DASHBOARD_UI_TESTS,
   E2E_TESTS,
@@ -56,10 +52,24 @@ export const entryAliases = [
     subpath === "." ? "src/index.ts" : `src/${subpath.slice(2)}.ts`,
   )),
   ...(await aliasesFor(
-    "@f10-io/sandcastle",
-    sandcastlePkg.exports,
+    "@kiln/engine",
+    {
+      ".": {},
+      "./sandboxes/bwrap": {},
+      "./sandboxes/daytona": {},
+      "./sandboxes/docker": {},
+      "./sandboxes/e2b": {},
+      "./sandboxes/modal": {},
+      "./sandboxes/no-sandbox": {},
+      "./sandboxes/podman": {},
+      "./sandboxes/seatbelt": {},
+      "./sandboxes/sprites": {},
+      "./sandboxes/vercel": {},
+    },
     (subpath) =>
-      subpath === "." ? "src/sandcastle.ts" : `src/${subpath.slice(2)}.ts`,
+      subpath === "."
+        ? "src/kiln/engine/index.ts"
+        : `src/${subpath.slice(2)}.ts`,
   )),
 ];
 

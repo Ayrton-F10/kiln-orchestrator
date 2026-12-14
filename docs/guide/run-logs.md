@@ -3,8 +3,8 @@
 Pass `logging` to `run()`. Here Sandcastle writes a [run log](./glossary.md#run-log), a log file of the run's progress and the [agent](./glossary.md#agent)'s output, and forwards each [agent stream event](./glossary.md#agent-stream-event), one piece of that output such as a text chunk or a tool call, to your own code:
 
 ```typescript
-import { run, claudeCode } from "@f10-io/sandcastle";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@ai-hero/sandcastle";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 const result = await run({
   agent: claudeCode("claude-opus-4-8"),

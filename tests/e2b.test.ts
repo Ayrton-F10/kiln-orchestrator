@@ -26,7 +26,7 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
-import { e2b } from "@f10-io/sandcastle/sandboxes/e2b";
+import { e2b } from "@kiln/engine/sandboxes/e2b";
 
 // e2b() runs the real `e2b` SDK against a fake E2B on localhost: one server
 // plays both the E2B API (create and kill) and the sandbox's envd (commands

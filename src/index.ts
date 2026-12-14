@@ -1,6 +1,6 @@
 // The public entry point of `@f10-io/kiln`: orchestration, jobs, dashboard,
 // supervision and the Kiln CLI. The reusable run, agent and sandbox execution
-// engine lives in `@f10-io/sandcastle` and is consumed through the adapter in
+// engine lives in `@ai-hero/sandcastle` and is consumed through the adapter in
 // `src/kiln/sandcastle.ts`.
 
 export {

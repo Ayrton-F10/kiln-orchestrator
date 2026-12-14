@@ -389,12 +389,12 @@ describe("InitService scaffold", () => {
     await expect(access(join(configDir, "main.mts"))).resolves.toBeUndefined();
   });
 
-  it("blank template main.mts imports from @f10-io/sandcastle", async () => {
+  it("blank template main.mts imports from @ai-hero/sandcastle", async () => {
     const dir = await makeDir();
     await runScaffold(dir, { templateName: "blank" });
 
     const mainTs = await readFile(join(dir, ".sandcastle", "main.mts"), "utf8");
-    expect(mainTs).toContain('"@f10-io/sandcastle"');
+    expect(mainTs).toContain('"@ai-hero/sandcastle"');
   });
 
   it("blank template main.mts calls run()", async () => {
@@ -455,12 +455,12 @@ describe("InitService scaffold", () => {
     await expect(access(join(configDir, "prompt.md"))).resolves.toBeUndefined();
   });
 
-  it("simple-loop main.mts imports from @f10-io/sandcastle", async () => {
+  it("simple-loop main.mts imports from @ai-hero/sandcastle", async () => {
     const dir = await makeDir();
     await runScaffold(dir, { templateName: "simple-loop" });
 
     const mainTs = await readFile(join(dir, ".sandcastle", "main.mts"), "utf8");
-    expect(mainTs).toContain('"@f10-io/sandcastle"');
+    expect(mainTs).toContain('"@ai-hero/sandcastle"');
   });
 
   it("simple-loop main.mts contains sandcastle.run() with expected options", async () => {
@@ -510,7 +510,7 @@ describe("InitService scaffold", () => {
       ).resolves.toBeUndefined();
     });
 
-    it("main.mts imports from @f10-io/sandcastle", async () => {
+    it("main.mts imports from @ai-hero/sandcastle", async () => {
       const dir = await makeDir();
       await runScaffold(dir, { templateName: "sequential-reviewer" });
 
@@ -518,7 +518,7 @@ describe("InitService scaffold", () => {
         join(dir, ".sandcastle", "main.mts"),
         "utf8",
       );
-      expect(mainTs).toContain('"@f10-io/sandcastle"');
+      expect(mainTs).toContain('"@ai-hero/sandcastle"');
     });
 
     it("main.mts uses createSandbox so implementer and reviewer share a sandbox", async () => {
@@ -1207,7 +1207,7 @@ describe("InitService scaffold", () => {
       expect(mainTs).toContain("sandcastle");
     });
 
-    it("main.mts imports from @f10-io/sandcastle", async () => {
+    it("main.mts imports from @ai-hero/sandcastle", async () => {
       const dir = await makeDir();
       await runScaffold(dir, { templateName: "parallel-planner" });
 
@@ -1215,7 +1215,7 @@ describe("InitService scaffold", () => {
         join(dir, ".sandcastle", "main.mts"),
         "utf8",
       );
-      expect(mainTs).toContain('"@f10-io/sandcastle"');
+      expect(mainTs).toContain('"@ai-hero/sandcastle"');
     });
 
     it("main.mts references the specified model for all factory calls", async () => {
@@ -1310,7 +1310,7 @@ describe("InitService scaffold", () => {
       ).resolves.toBeUndefined();
     });
 
-    it("main.mts imports from @f10-io/sandcastle", async () => {
+    it("main.mts imports from @ai-hero/sandcastle", async () => {
       const dir = await makeDir();
       await runScaffold(dir, { templateName: "parallel-planner-with-review" });
 
@@ -1318,7 +1318,7 @@ describe("InitService scaffold", () => {
         join(dir, ".sandcastle", "main.mts"),
         "utf8",
       );
-      expect(mainTs).toContain('"@f10-io/sandcastle"');
+      expect(mainTs).toContain('"@ai-hero/sandcastle"');
     });
 
     it("main.mts uses createSandbox for shared sandbox per branch", async () => {
@@ -2506,7 +2506,7 @@ describe("InitService scaffold", () => {
           "utf8",
         );
         expect(main).toContain("docker(sandboxOptions)");
-        expect(main).toContain("packageCaches: true");
+        expect(main).not.toContain("packageCaches");
         expect(main).not.toContain("BEADS_DIR");
       });
     });
@@ -2539,7 +2539,7 @@ describe("InitService scaffold", () => {
         join(dir, ".sandcastle", "main.mts"),
         "utf8",
       );
-      expect(mainContent).toContain("@f10-io/sandcastle");
+      expect(mainContent).toContain("@ai-hero/sandcastle");
     });
 
     it("scaffolds main.mts when package.json has type: commonjs", async () => {
@@ -2595,7 +2595,7 @@ describe("InitService scaffold", () => {
         join(dir, ".sandcastle", "main.ts"),
         "utf8",
       );
-      expect(mainContent).toContain("@f10-io/sandcastle");
+      expect(mainContent).toContain("@ai-hero/sandcastle");
       expect(mainContent).toContain('claudeCode("claude-opus-4-8")');
     });
 
@@ -2701,7 +2701,7 @@ describe("InitService scaffold", () => {
         "utf8",
       );
       expect(mainTs).toContain(
-        'import { podman } from "@f10-io/sandcastle/sandboxes/podman"',
+        'import { podman } from "@ai-hero/sandcastle/sandboxes/podman"',
       );
       expect(mainTs).toContain("sandbox: podman(sandboxOptions)");
       expect(mainTs).not.toContain("docker");
@@ -2734,10 +2734,10 @@ describe("InitService scaffold", () => {
         "utf8",
       );
       expect(mainTs).toContain(
-        'import { run, claudeCode } from "@f10-io/sandcastle"',
+        'import { run, claudeCode } from "@ai-hero/sandcastle"',
       );
       expect(mainTs).toContain(
-        'import { docker } from "@f10-io/sandcastle/sandboxes/docker"',
+        'import { docker } from "@ai-hero/sandcastle/sandboxes/docker"',
       );
       expect(mainTs).toContain("sandbox: docker(sandboxOptions)");
     });

@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { once } from "node:events";
-import { claudeCode } from "@f10-io/sandcastle";
+import { claudeCode } from "@ai-hero/sandcastle";
 import { startDashboard } from "@f10-io/kiln";
-import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 const cwd = resolve(process.argv[2] ?? process.cwd());
 const dashboard = await startDashboard({ cwd, port: 3000 });

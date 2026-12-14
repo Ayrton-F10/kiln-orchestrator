@@ -16,7 +16,7 @@ import {
   createBindMountSandboxProvider,
   createSandbox,
   pi,
-} from "@f10-io/sandcastle";
+} from "@kiln/engine";
 
 // A sandbox gets a private home, so pi inside it starts with none of the
 // host's configuration: a model the host knows through its own pi catalog

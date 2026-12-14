@@ -4,10 +4,6 @@
 
 ```ts
 
-import { AgentStreamEvent } from '@f10-io/sandcastle';
-import { JjChangeInfo } from '@f10-io/sandcastle';
-import { VcsChange } from '@f10-io/sandcastle';
-
 // @public
 export const createWorkspaceStore: (options: WorkspaceStoreOptions) => Promise<WorkspaceStore>;
 

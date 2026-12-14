@@ -23,7 +23,7 @@ export interface JjCommandRunnerOption {
 
 /** The host owns every jj operation; agents never need repository metadata. */
 export class JjCommandRunner extends Context.Tag(
-  "@f10-io/kiln/JjWorkspaceManager/JjCommandRunner",
+  "@f10-io/kiln/kiln/jj/JjWorkspaceManager/JjCommandRunner",
 )<JjCommandRunner, JjCommandRunnerService>() {}
 
 const nodeJjCommandRunnerService: JjCommandRunnerService = {
@@ -87,7 +87,7 @@ export const jjWorkspaceManagerLayer = (runner?: JjCommandRunnerOption) =>
   Layer.provide(JjWorkspaceManagerLive, jjCommandRunnerLayer(runner));
 
 export class JjWorkspaceManager extends Context.Tag(
-  "@f10-io/kiln/JjWorkspaceManager",
+  "@f10-io/kiln/kiln/jj/JjWorkspaceManager",
 )<JjWorkspaceManager, JjWorkspaceManagerService>() {}
 
 export const JjWorkspaceManagerLive = Layer.effect(

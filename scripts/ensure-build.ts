@@ -20,11 +20,9 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const INPUTS = [
   "src",
   "packages/kiln",
-  "packages/sandcastle",
   "package.json",
   "package-lock.json",
   "tsup.config.ts",
-  "tsup.sandcastle.config.ts",
   "tsconfig.json",
   "packages/kiln-dsh-panel",
   "scripts/build-dsh-panel.ts",
@@ -35,8 +33,6 @@ const INPUTS = [
 /** What the build writes that the tests and lint need. */
 const OUTPUTS = [
   "dist/main.js",
-  "packages/sandcastle/dist/index.js",
-  "packages/sandcastle/dist/index.d.ts",
   "packages/kiln/dist/index.js",
   "dist/index.js",
   "dist/index.d.ts",

@@ -1,6 +1,6 @@
 # JS entry points
 
-All four come from `@f10-io/kiln`; sandboxes come from `@f10-io/kiln/sandboxes/<name>`. Drive them from a committed script in the world's project, through the `tsx` verb.
+All four come from `@ai-hero/sandcastle`; sandboxes come from `@ai-hero/sandcastle/sandboxes/<name>`. Drive them from a committed script in the world's project, through the `tsx` verb.
 
 ## `run(options)` (`src/run.ts:482`)
 

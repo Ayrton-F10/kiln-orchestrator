@@ -19,8 +19,8 @@ import {
   createBindMountSandboxProvider,
   createWorktree,
   run,
-} from "@f10-io/sandcastle";
-import type { BindMountSandboxHandle } from "@f10-io/sandcastle";
+} from "@kiln/engine";
+import type { BindMountSandboxHandle } from "@kiln/engine";
 
 // Host git guard behaviour: the git Sandcastle runs on the host for a repo
 // (worktree setup and reuse, status checks, origin refresh, merging back)

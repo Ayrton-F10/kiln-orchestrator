@@ -12,17 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import {
-  claudeCode,
-  codex,
-  copilot,
-  cursor,
-  opencode,
-  pi,
-} from "@f10-io/sandcastle";
-import type { AgentProvider } from "@f10-io/sandcastle";
+import { claudeCode, codex, copilot, cursor, opencode, pi } from "@kiln/engine";
+import type { AgentProvider } from "@kiln/engine";
 
-import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
+import { noSandbox } from "@kiln/engine/sandboxes/no-sandbox";
 
 const isWindows = process.platform === "win32";
 

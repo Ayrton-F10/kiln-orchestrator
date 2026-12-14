@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  packageCacheMounts,
-  projectDockerfileToolchains,
-} from "@f10-io/sandcastle";
+import { packageCacheMounts, projectDockerfileToolchains } from "@kiln/engine";
 
 // The image-based side of the package caches: where a host cache lands in a
 // container, and what the scaffolded image installs and pre-bakes.

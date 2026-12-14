@@ -30,11 +30,10 @@ export default defineConfig({
     "e2b",
     "modal",
     "@fly/sprites",
-    /^@f10-io\/sandcastle(?:\/|$)/u,
+    /^@ai-hero\/sandcastle(?:\/|$)/u,
   ],
   define: {
     __KILN_VERSION__: JSON.stringify(pkg.version),
-    __SANDCASTLE_VERSION__: JSON.stringify(pkg.version),
   },
   // Some bundled CJS dependencies (notably `undici` via `@effect/platform-node`)
   // use `require()` of Node built-ins. ESM has no `require`, so we install one

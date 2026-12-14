@@ -11,10 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { claudeCode, opencode, run } from "@f10-io/sandcastle";
-import type { BranchStrategy } from "@f10-io/sandcastle";
+import { claudeCode, opencode, run } from "@kiln/engine";
+import type { BranchStrategy } from "@kiln/engine";
 
-import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
+import { bwrap } from "@kiln/engine/sandboxes/bwrap";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

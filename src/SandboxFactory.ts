@@ -11,7 +11,7 @@ import {
 } from "./errors.js";
 import type { SandboxError, SyncError, SyncOutPathError } from "./errors.js";
 import type { Timeouts } from "./run.js";
-import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
+import type { JjCommandRunnerOption } from "./kiln/jj/JjWorkspaceManager.js";
 import * as WorktreeManager from "./WorktreeManager.js";
 import { copyToWorktree } from "./CopyToWorktree.js";
 import { Display } from "./Display.js";

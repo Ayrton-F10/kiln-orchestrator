@@ -13,10 +13,10 @@ import {
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { claudeCode, opencode, run } from "@f10-io/sandcastle";
-import type { BranchStrategy } from "@f10-io/sandcastle";
+import { claudeCode, opencode, run } from "@kiln/engine";
+import type { BranchStrategy } from "@kiln/engine";
 
-import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
+import { seatbelt } from "@kiln/engine/sandboxes/seatbelt";
 import {
   NATIVE_PROVIDERS,
   assertUsable,
