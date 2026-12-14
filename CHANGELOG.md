@@ -1,5 +1,156 @@
 # @ai-hero/sandcastle
 
+## 0.16.0
+
+### Minor Changes
+
+- ff8ab23: Add an **Issues** view to the dashboard. It lists a project's open GitHub Issues through the host's authenticated `gh` CLI in a Runs-style grouped list: Running, Failed, Not started and Completed sections with counts, a Filters disclosure for text and label filtering, a refresh button, and compact one-line rows showing the issue number, title, labels, updated date and a status chip when an orchestration already references the issue. A green play button on a row opens the launch form with the issue's reference, a title-derived name, and its title, URL and body as the prompt. Other issue trackers show an explanatory empty state.
+- d25fa1a: Group an orchestration's phases by deliverable.
+
+  The dashboard listed the phases of a run first — an _Implementer_ group, a _Reviewer_ group — and named each deliverable inside every one of them, so finding a deliverable's state meant reading across five groups. Each deliverable now lists its own phases: the implementer that wrote it, the reviewer that judged it, the fixer that answered the review, and its integration, with the phases still to come greyed out, and the headline says which phase it is in now. The orchestration's own phases, the planner and the merger, head the list, labelled as the orchestration's.
+
+- 3b98e60: Publish draft sub-issues to the project's issue tracker. An issue row in the Issues view with local drafts now shows a **Publish** action; it lists the groups and deliverables, then `POST /api/work-graph/publish` creates them parent-first and pins each tracker reference to its node. The tracker adapter is injectable, so publishing is not tied to GitHub: the GitHub adapter uses `gh` and native sub-issues where the CLI supports them, and a Linear adapter can plug in the same way. Publishing is explicit and one-way — the tracker is never read back, dependencies stay with Kiln, and a replan keeps the published reference and content. Published sub-issues are nested under their parent instead of listed twice.
+- cfd78c0: Format the review report for reading. The panel now opens with a verdict badge
+  (approved or changes requested) and score, risk, coverage, effort, tests and
+  security chips; findings are grouped by file with their line ranges; coverage
+  lists open in a disclosure; and the full PR-Agent report renders in the panel
+  instead of opening raw markdown in a new tab.
+
+  The structured `review.json` remains the source of truth; the markdown is shown
+  only as the optional full report.
+
+- 3285e2c: Add a durable work graph to the dashboard. `GET /api/work-graph` returns a workspace's issue and sub-issue decomposition with its dependency edges; `PUT /api/work-graph` atomically replaces the nodes against an expected revision and rejects stale writes, cycles, unknown edges and duplicate ids. The graph is saved to `.sandcastle/work-graph.json` with a monotonic revision and a single-writer lock, so a decomposition and its dependencies survive across implementation attempts. The planner emits a tree of groups and deliverables. A group becomes a sub-issue node with no work of its own, and the scheduler expands the tree into a flat dependency graph where a dependency on a group waits for every deliverable inside it. The Issues view shows each issue's sub-issue count.
+- cf81235: Supervise orchestration jobs deterministically, and add the `kiln jobs` commands.
+
+  The local Kiln server now bounds each job with a wall-clock timeout, retries a transient worker failure or timeout with exponential backoff and jitter up to a stored attempt budget, and dead-letters the job with an incident when the budget is spent. An abort is final. A periodic reaper interrupts expired leases and dead-letters jobs with no live worker or lease; on start, a job left by a previous daemon is dead-lettered rather than silently run twice.
+
+  `kiln jobs list` and `kiln jobs watch [id]` read the server, and `kiln jobs abort|rerun|retry <id>` control it. `GET /api/health` now reports job counts, active workers, pending retries and the workspace lease, and `GET /api/metrics` returns the same counts behind the bearer token. The run detail shows the job's attempts and incidents. `--local` / `KILN_LOCAL=1` and `kiln orchestrate` keep their existing behavior.
+
+  A job's event stream stays warm while the job is quiet: it writes an SSE comment every 15 seconds, so `kiln jobs watch` and `kiln orchestrate` stay attached through a long phase instead of dropping the follower after five idle minutes.
+
+- 380bcb0: Supervise failed deliverables instead of leaving the worker to fail blindly.
+
+  When a deliverable does not complete, Kiln reads its task, state and log, asks a
+  stronger model on the run's provider what happened, and writes a case under
+  `.sandcastle/incidents/`. The case names the class of failure and quotes the
+  evidence; when the work can be finished, the resume instructions are written
+  onto the failed run's checkpoint, so a retry receives "What happened on the last
+  attempt" — the section a retried implementer used to get empty.
+
+  A high-confidence deliverable failure is retried once automatically, in the same
+  workspace. A harness or environment failure — or any verdict that recommends standing
+  down — stops the orchestration with the case named, instead of retrying work
+  that cannot succeed. The supervisor runs inside
+  the task's own sandbox with a five-minute bound and never edits the repository.
+  Pass `--no-supervisor` to turn it off, or `--supervisor-model` to pick the model;
+  the default is a different family from the worker on the same provider.
+
+- 6ae50c1: Consume the upstream `@ai-hero/sandcastle` package for the execution engine. This repository publishes only `@f10-io/kiln`; it does not publish a Sandcastle package.
+
+  Kiln owns Jujutsu support: workspace creation, metadata mounts, change capture, integration, and Jujutsu sandbox lifecycle stay in Kiln. Git and Jujutsu orchestration still work through the Kiln adapter. The `@f10-io/kiln` package declares the tested upstream `@ai-hero/sandcastle` dependency.
+
+- ea243e5: Run orchestrations as jobs owned by the local Kiln server, so a run survives the CLI that started it.
+
+  `kiln orchestrate` now submits a job to the local server instead of running the orchestration in the CLI process: the CLI follows the job's events over SSE and exits with the job's outcome, while closing the terminal leaves the run going. `--local` (or `KILN_LOCAL=1`) keeps the embedded in-process path for tests, CI and nested sandboxes.
+
+  The server runs one worker process group per job and holds a lease for the workspace, refreshed by a heartbeat; a second orchestration in the same workspace is refused, and aborting signals the whole group so the sandbox dies with the worker. A daemon restart settles the interrupted job and releases its lease instead of leaving it looking active. The job API is `POST /api/jobs`, `GET /api/jobs`, `GET /api/jobs/:id`, `GET /api/jobs/:id/events`, and `POST /api/jobs/:id/abort`, `rerun` and `retry`, behind the same bearer token as the ingest routes.
+
+  Jobs, leases, attempts and incidents are rows in the workspace's SQLite store, so `kiln jobs work --id <job>` (started by the server) can reconnect and publish to the same dashboard after the CLI is gone.
+
+- ee57611: Add the `piProvisioner` sandbox provisioner. It carries the host's pi model catalog — `models.json` — into a sandbox's pi config dir before the agent runs, so pi resolves a `provider/model` id the host knows through a custom provider. A sandbox that already shares the host's catalog is left alone.
+
+  `piProvisioner` is exported from `@f10-io/kiln`, together with the `SandboxProvisioner`, `SandboxProvisionerInput` and `SandboxProvisionerSandbox` types a caller supplies to register a provisioner.
+
+- 3132c6f: Add a `SandboxProvisioner` extension point. `SandcastleExtensions` now accepts `provisioners`, whose `beforeAgentRun` hook receives the sandbox operations, the agent provider, the repository directory inside the sandbox and the sandbox's home directory, and prepares a sandbox before the agent starts in it. A provisioner that throws or rejects never fails the run; its failure is surfaced on the run's display and log so it can be diagnosed instead of reappearing later as a confusing agent error. This is the seam the pi model catalog will move behind.
+- 6ae50c1: Publish the package as `@f10-io/kiln`. Install one exact version to run Kiln without the checkout:
+
+  ```sh
+  npm install --global @f10-io/kiln@<version>
+  ```
+
+  The package name, CLI install specifier, dashboard plugin names and template imports change from `@ai-hero/sandcastle`. The private supervision workspace becomes `@f10-io/kiln-supervision`. The dsh panel ships inside the package at `dist/dsh-panel`, so one release installs the CLI, the library and the DeepSeek Harness plugin.
+
+  The dsh installer now takes `--package <spec>` for a fixed release or `--checkout` for a local build. The launcher no longer installs or builds Kiln by itself, so a development checkout cannot replace the version you run.
+
+- 6cc9780: Carry the host's opencode provider definitions into a sandbox, so an agent inside it can use a model the host reaches through a configured provider.
+
+  A native sandbox gives the agent a private home, so the opencode config that declares a provider — a gateway, a local vLLM — was not there, and the agent failed with `provider.no-route` before it wrote a line. The provider definitions now reach the sandbox's opencode config dir. A credential on disk never travels: a provider's key stays an environment reference, and the sandbox's own environment supplies the value, so only the keys declared in `.sandcastle/.env` reach the sandbox.
+
+- e153016: `kiln serve` starts one local server for the project, and `kiln orchestrate` and `kiln dashboard` discover or start it and drive it as clients. The server owns the dashboard state and UI, answers `GET /api/health`, registers an owner-only discovery file, holds a process-level lock and accepts token-authenticated plan, run, event and block ingest over localhost. The orchestration still runs in the CLI process.
+
+  `createRemoteDashboard` (from `@f10-io/kiln/kiln/client/dashboard`) implements the dashboard surface over HTTP and SSE, so a CLI can publish what it runs and read back the runs and plans it created. `--local`, or `KILN_LOCAL=1`, keeps the embedded dashboard for tests, CI and nested sandboxes. Hosted and multi-user use is out of scope.
+
+- 0bd6e87: Add a local Kiln server bootstrap. `startServer` (from `@f10-io/kiln/kiln/server/bootstrap`) starts the one server for a workspace: it reuses the live server the discovery file points at, otherwise binds an ephemeral port and takes the store's process-level lock before opening the workspace store (running the one-shot legacy import) and serving the existing dashboard UI/API/SSE plus a new `GET /api/health` that reports pid, version, generation and workspaces. It registers itself in the discovery file and refreshes the lock heartbeat. A stale discovery entry or stale lock is taken over while a live one is reused, two starts for one store resolve to a single owner, and a corrupt store is quarantined and surfaced through the dashboard, never silently replaced.
+
+  An owned server that loses its lock to another server stops serving instead of running on, and reports it through the returned handle's `lost` promise. Closing a server is idempotent under concurrent calls, and a close only clears the discovery entry it wrote — the token tells same-process owners apart. The store and the lock file are derived from the one data root resolved at start, so they cannot disagree if the environment changes mid-start.
+
+  A caller that pins a fixed port takes the lock before binding, so a live owner already on that port is reused without this process briefly binding its socket. A heartbeat refresh that fails is retried with backoff; if it still cannot prove ownership — an unreadable or unreplaceable lock — the server treats it as a loss and stops, rather than serving a store another server may own.
+
+- e293684: Add a server discovery file so Kiln clients can find the local server. It lives at `$XDG_CONFIG_HOME/kiln/server.json` (falling back to `~/.config/kiln/server.json`) and records the server's URL, pid, bearer token, generation, start time and version. It is written atomically, so a reader never sees a half-written entry, and it is created owner-only because the token authenticates the server's ingest endpoints.
+
+  Reading the entry health-checks the advertised server against `GET <url>/api/health` and compares the reported pid: a live server is reused, while a stale, unreachable or pid-mismatched entry — or one that cannot be read — is reported so the caller can start a fresh server and replace it.
+
+- 96f1ff5: Make a SQLite database the workspace store, so the local server owns dashboard state instead of the legacy JSON file.
+
+  The dashboard state was a per-workspace event log plus a JSON snapshot, replayed on every start. It is now one SQLite database under `$XDG_DATA_HOME/kiln/server/workspaces/<id>/store.db`: WAL mode, `busy_timeout`, `BEGIN IMMEDIATE` for ownership-critical writes, versioned migrations in `schema_migrations`, and the coordination tables Phase 2 builds on (`workspaces`, `jobs`, `leases`, `runs`, `attempts`, `events`, `incidents`). Logs, diffs and reports stay on disk; the store keeps their paths.
+
+  The live registry no longer writes `.sandcastle/dashboard-state.json`. The legacy file is imported once, with a timestamped backup, and its orchestration owners are carried across so recovery can tell a stopped owner from a live one. A database that cannot be read is preserved as `store.corrupt-<stamp>.db` and reported in the dashboard, never replaced with an empty store. `VACUUM INTO` provides a consistent backup while the server runs. The choice of `node:sqlite` is recorded in ADR 0030.
+
+### Patch Changes
+
+- Keep an agent's work when it signals completion and then exits non-zero.
+
+  An agent that finished its work and emitted the completion signal was still recorded as failed when the agent CLI exited non-zero afterwards — a failed tool command at the end of its turn, say — and the finished work was discarded with the failed deliverable. The completion signal now wins over the exit code: the exit code is reported, and the work is kept.
+
+  A failed deliverable also names the workspace its work was kept in, so it can be recovered without hunting for it.
+
+  A genuine failure now names the exit code and the error the agent actually reported, on stderr or in an error event in its stream. It no longer quotes the agent's final summary as the reason: that summary describes the work, not the failure, and pointing at it sent readers to the change under review instead of the exit code. Agents that reported their errors as ordinary result events (Codex) now report them as errors, so those keep their diagnostic.
+
+- fc0bd99: Validate a dashboard orchestration's workspace before the launch is reported as started. A dirty working copy, an invalid config, or an invalid integration bookmark now keeps the launch form open with the reason instead of failing later as a planner run.
+- 6646b94: Harden the dashboard against cross-site requests. Mutating routes reject a request whose `Origin` is not the dashboard, including a browser request that omits `Origin` but is marked `Sec-Fetch-Site: cross-site`. The shared guard derives the scheme from the request so TLS-terminating proxies work, and it rejects untrusted `Host` values so DNS rebinding cannot spoof the dashboard origin.
+- 6111f34: Stop the dashboard's GitHub issue publishing from crashing when `gh` exits before reading its stdin. A rejected `--parent`, or any other early exit, closed the pipe while the issue body was still being written; the resulting `EPIPE` was unhandled and took the process down. It is now ignored, matching the host git and sandbox exec paths.
+- 37b5e6e: Protect the dashboard state from concurrent writers. A save now takes a
+  short-lived lock and merges with any newer state instead of overwriting it.
+  A corrupt state file is preserved as
+  `.sandcastle/dashboard-state.corrupt-<timestamp>.json` and reported in the
+  dashboard instead of being silently replaced. The state file also records a
+  generation and writer for diagnostics.
+- e28e359: Report a failed pi catalog preparation in `kiln doctor` as a warning finding
+  instead of hiding it. A preparation that fails now leaves a "sandbox
+  provisioning" warning naming the cause, so a later catalog check is not mistaken
+  for the source of a sandbox that was never prepared.
+- cf81235: Harden the local job service: a rejected submission no longer leaves a job behind, a repeated idempotency key returns the job it already created, restart recovery stops a worker left running by the previous daemon, a daemon for another workspace is refused before submitting with an actionable message, and a malformed job URL can no longer crash the server. `--local` / `KILN_LOCAL=1` are unchanged.
+- 229b0f8: Fix the opencode provider config landing in the sandbox's working directory when its `HOME` is unset.
+
+  The sandbox home probe only fell back to `/home/agent` when `echo $HOME` failed. A sandbox with no `HOME` makes it succeed with an empty line, so the config path became relative and the copy went to the sandbox's working directory instead of its home — the same failure the provider carry exists to prevent. An empty probe now means an unknown home.
+
+- 8447d31: `opencode()` now runs with a private server inside a native sandbox (`bwrap()`, `seatbelt()`) by default, so the documented `opencode(model)` call works there. A native sandbox shares the host's network namespace but not its home, so the host's OpenCode background service kept the managed port while the sandbox could not authenticate to it; the agent exited 1 with a misleading port error. An explicit `standalone` still wins, the host keeps using the shared service, and a managed-service failure in a sandbox now names the sandbox as the cause instead of pointing at a port on the host.
+- 5cef7be: OpenCode session capture and resume use the v2 commands, `opencode session export <id>` and `opencode session import <file>`. OpenCode v2 moved both under the `session` subcommand, so the previous names failed every default `run({ agent: opencode(model) })` after the agent had finished its work, with `Unexpected positional argument`, and a resume could not import the captured session. Sandcastle targets the v2 pair rather than probing the CLI version.
+- 934ec7d: Integrate each orchestration wave before the next one starts, so a deliverable that depends on another begins from code that contains its dependency's changes. Jujutsu integration now ignores generated dashboard files when it checks the integration base, so it can apply a reviewed revision directly instead of falling back to the merger.
+- 3c934ff: Keep orchestrations moving when a phase's process leaves its output open.
+
+  A phase can report finished while a child it started still holds one of the
+  exec's stdio pipes. Node never emits `close` then, so the orchestration waited
+  on a pipe that would never reach EOF and sat idle between phases with nothing
+  running and no error reported (#86).
+
+  Sandbox execs now finish when the process exits and give stdio a short drain
+  window, instead of requiring `close` forever. Native sandbox teardown puts a
+  deadline on waiting for the sandbox and on its processes, and the no-sandbox
+  provider kills the process group it abandoned. A workspace that still takes
+  longer than the orchestration's teardown bound is reported with the phase it
+  was leaving, and the next phase starts.
+
+  A failed phase still keeps its uncommitted work and reports where it is.
+
+- 743ccba: Give every wave's merger its own dashboard run and integration row.
+
+  A plan that runs in waves integrates each wave as it finishes, but every merger published under the same run id. The dashboard kept the first merger's record, so later waves folded their events into a finished run: a deliverable still in review showed "Integration · Completed" from a previous wave, and the merger's timings never advanced past the first wave.
+
+  Each wave's merger now has its own run, and a deliverable's integration row comes from the merger that integrated its wave. The orchestration header lists one merger row per wave, so an earlier wave's completed integration no longer reads as the whole orchestration's while a later wave is still running. Older state with one merger for the whole orchestration still reads correctly.
+
+  The dashboard also reopens a finished run when the same run id starts again, so a rerun of a phase shows as running rather than folding new events into a completed record.
+
 ## 0.15.0
 
 ### Minor Changes
@@ -197,6 +348,7 @@
 - e445b70: Add `verbose` option to the `logging` configuration on `run()`, `createSandbox().run()`, and `createWorktree().run()`.
 
   When set to `true`:
+
   - In file mode (`{ type: "file", path, verbose: true }`), every raw stdout line the agent emits is appended verbatim to the same log file at `path` in real time, interleaved with the human-readable log output.
   - In stdout/terminal mode (`{ type: "stdout", verbose: true }`), raw lines are written to `process.stdout`.
 
@@ -585,12 +737,14 @@
 ### Minor Changes
 
 - 5b04e73: ### Breaking changes
+
   - `sandbox` is now a required option on `run()` and `createSandbox()`
   - `imageName` removed from top-level `RunOptions` and `CreateSandboxOptions` — image configuration now lives inside the sandbox provider (e.g. `docker({ imageName })`)
   - `docker()` factory is exported exclusively from `@ai-hero/sandcastle/sandboxes/docker`
   - `sandcastle build-image` and `sandcastle remove-image` are now `sandcastle docker build-image` and `sandcastle docker remove-image`
 
   ### New features
+
   - Pluggable sandbox provider abstraction with bind-mount and isolated provider types
   - `createBindMountSandboxProvider` and `createIsolatedSandboxProvider` factories
   - Filesystem-based test isolated provider
@@ -651,6 +805,7 @@
 - 783b4cd: Base worktree cleanup on uncommitted changes rather than run success/failure.
 
   Previously, worktrees were always preserved on failure and always removed on success. Now the decision is based on whether the worktree has uncommitted changes (unstaged modifications, staged changes, or untracked files):
+
   - Success + clean worktree: remove silently (same as before)
   - Success + dirty worktree: preserve and print "uncommitted changes" message
   - Failure + clean worktree: remove and print "no uncommitted changes" message
@@ -665,6 +820,7 @@
 - 5eef716: Inject `{{SOURCE_BRANCH}}` and `{{TARGET_BRANCH}}` as built-in prompt arguments. These are available in any prompt without passing them via `promptArgs`. Passing either key in `promptArgs` now fails with an error.
 - 78ef034: Fix sandbox crash on macOS by setting `HOME=/home/agent` in the container environment. Previously, Docker's `--user` flag caused `HOME` to default to `/`, making `git config --global` fail with a permission error on `//.gitconfig`.
 - fed9a66: Replace wall-clock timeout with idle-based timeout that resets on each agent output event.
+
   - Rename `timeoutSeconds` → `idleTimeoutSeconds` in `RunOptions` and `OrchestrateOptions`
   - Change default from 1200s (20 min) to 300s (5 min)
   - Timeout now tracks from last received message (text or tool call), not run start
@@ -736,6 +892,7 @@
 - f11fd90: Add JSDoc comments to all public-facing type properties: `RunResult`, `LoggingOption`, and `PromptArgs`.
 - 1fc5e32: Add kitchen-sink `run()` example to README with inline JSDoc-style comments on every option. Also updates the `RunOptions` table to remove the hidden `agent` field, fix the `maxIterations` default (1, not 5), fix the `timeoutSeconds` default (1200, not 900), update the `imageName` default, and add the missing `name` and `copyToSandbox` fields. Removes the removed `--agent` flag from the `sandcastle init` and `sandcastle interactive` CLI tables.
 - b713226: Migrate from npm to pnpm across the project (issue #168).
+
   - Added `packageManager: "pnpm@10.7.0"` to `package.json`
   - Generated `pnpm-lock.yaml` (replaces `package-lock.json`)
   - Updated CI and release workflows to use `pnpm/action-setup` and `pnpm` commands
