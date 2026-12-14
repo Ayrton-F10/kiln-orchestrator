@@ -13,13 +13,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { clearServerDiscovery, serverDiscoveryPath } from "@ai-hero/sandcastle";
-import { startServer } from "@ai-hero/sandcastle/kiln/server/bootstrap";
+import { clearServerDiscovery, serverDiscoveryPath } from "@f10-io/kiln";
+import { startServer } from "@f10-io/kiln/kiln/server/bootstrap";
 import type {
   KilnServer,
   StartServerOptions,
-} from "@ai-hero/sandcastle/kiln/server/bootstrap";
-import { createWorkspaceStore } from "@ai-hero/sandcastle/kiln/server/store";
+} from "@f10-io/kiln/kiln/server/bootstrap";
+import { createWorkspaceStore } from "@f10-io/kiln/kiln/server/store";
 
 // Starting a server spawns real dashboard plugins and an HTTP listener, so the
 // default timeout is too tight when the suite runs in parallel.

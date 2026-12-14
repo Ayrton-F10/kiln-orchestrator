@@ -1,6 +1,6 @@
 import type { FileSystem } from "@effect/platform";
 import { Duration, Effect, Option } from "effect";
-import type { createSandbox } from "./createSandbox.js";
+import type { createSandbox } from "./kiln/sandcastle.js";
 import type {
   DashboardRun,
   OrchestrationPlan,
@@ -8,7 +8,7 @@ import type {
   PhaseKind,
   SandcastleDashboard,
 } from "./dashboard/types.js";
-import type { DisplayService } from "./Display.js";
+import type { DisplayService } from "./kiln/display/Display.js";
 import { describeError, OrchestrateError } from "./orchestrate/index.js";
 import type {
   makeAgentProvider,
@@ -16,6 +16,7 @@ import type {
   OrchestrateTask,
   ReviewAgent,
 } from "./orchestrate/index.js";
+
 import {
   attempt,
   finishPhase,

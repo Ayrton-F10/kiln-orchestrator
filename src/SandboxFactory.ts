@@ -155,9 +155,7 @@ export interface WithSandboxResult<A> {
   readonly preservedWorktreePath?: string;
 }
 
-export class SandboxFactory extends Context.Tag(
-  "@ai-hero/sandcastle/SandboxFactory",
-)<
+export class SandboxFactory extends Context.Tag("@f10-io/kiln/SandboxFactory")<
   SandboxFactory,
   {
     readonly withSandbox: <A, E, R>(
@@ -191,7 +189,7 @@ export const reuseSandboxFactoryLayer = (
   });
 
 export class SandboxConfig extends Context.Tag(
-  "@ai-hero/sandcastle/SandboxFactory/SandboxConfig",
+  "@f10-io/kiln/SandboxFactory/SandboxConfig",
 )<
   SandboxConfig,
   {

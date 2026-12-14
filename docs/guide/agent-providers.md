@@ -1,10 +1,10 @@
 # Agent providers
 
-Sandcastle ships [agent providers](./glossary.md#agent-provider) for Claude Code, Codex, Pi, Copilot, Cursor and OpenCode: `claudeCode()`, `codex()`, `pi()`, `copilot()`, `cursor()` and `opencode()`, all exported from `@ai-hero/sandcastle`. Each takes a model string and, optionally, provider-specific options:
+Sandcastle ships [agent providers](./glossary.md#agent-provider) for Claude Code, Codex, Pi, Copilot, Cursor and OpenCode: `claudeCode()`, `codex()`, `pi()`, `copilot()`, `cursor()` and `opencode()`, all exported from `@f10-io/sandcastle`. Each takes a model string and, optionally, provider-specific options:
 
 ```typescript
-import { run, codex } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { run, codex } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 
 await run({
   agent: codex("gpt-5.4", { effort: "high" }),
@@ -73,12 +73,12 @@ The `opencode()` factory accepts an optional second argument for provider-specif
 agent: opencode("opencode/big-pickle", { variant: "high" });
 ```
 
-| Option            | Type                     | Default | Description                                                                                                                                                         |
-| ----------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `variant`         | `string`                 | —       | Provider-specific reasoning effort variant (`"high"`, `"max"`, and so on)                                                                                          |
-| `agent`           | `string`                 | —       | OpenCode agent or mode to run (`--agent`), such as `"build"` or `"plan"`                                                                                            |
-| `env`             | `Record<string, string>` | `{}`    | Environment variables injected by this agent provider                                                                                                               |
-| `captureSessions` | `boolean`                | `true`  | Capture the OpenCode session to the host, for resume                                                                                                                |
+| Option            | Type                     | Default | Description                                                                                                                                                      |
+| ----------------- | ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `variant`         | `string`                 | —       | Provider-specific reasoning effort variant (`"high"`, `"max"`, and so on)                                                                                        |
+| `agent`           | `string`                 | —       | OpenCode agent or mode to run (`--agent`), such as `"build"` or `"plan"`                                                                                         |
+| `env`             | `Record<string, string>` | `{}`    | Environment variables injected by this agent provider                                                                                                            |
+| `captureSessions` | `boolean`                | `true`  | Capture the OpenCode session to the host, for resume                                                                                                             |
 | `standalone`      | `boolean`                | —       | Run a private OpenCode server instead of the shared background service. Defaults to `true` in a native sandbox (`bwrap()`, `seatbelt()`) and `false` on the host |
 
 OpenCode talks to a background service on a fixed port. A native sandbox shares the host's network namespace but not its home, so the host's service keeps that port and the sandbox cannot authenticate to it. Kiln therefore passes `--standalone` in a native sandbox by default. An explicit `standalone` wins. If a managed-service port error still reaches you, it names the sandbox as the cause rather than a port to change on the host.

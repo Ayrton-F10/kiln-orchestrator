@@ -5,7 +5,7 @@ import {
   hasSecurityConcerns,
   prAgentReviewPaths,
   reviewPolicy,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/kiln";
 
 describe("reviewPolicy", () => {
   it("approves a clean report", () => {

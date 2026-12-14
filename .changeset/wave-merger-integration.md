@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": patch
+"@f10-io/kiln": patch
 ---
 
 Give every wave's merger its own dashboard run and integration row.

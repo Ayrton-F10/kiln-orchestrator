@@ -4,7 +4,6 @@ import { existsSync, promises as fsPromises } from "node:fs";
 import { IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { promisify } from "node:util";
 import {
   afterEach,
   assert,
@@ -15,11 +14,9 @@ import {
   test,
 } from "vitest";
 import { z } from "zod";
-import {
-  createBindMountSandboxProvider,
-  startDashboard,
-} from "@ai-hero/sandcastle";
-import type { AgentProvider, JjCommandRunnerOption } from "@ai-hero/sandcastle";
+import { startDashboard } from "@f10-io/kiln";
+import { createBindMountSandboxProvider } from "@f10-io/sandcastle";
+import type { AgentProvider, JjCommandRunnerOption } from "@f10-io/sandcastle";
 
 const execFileVoid = (
   task: { file: string; args: string[]; options?: { cwd?: string } },
@@ -37,12 +34,23 @@ const execFileVoid = (
     },
   );
 };
-const execPromisified = promisify(execFileVoid);
+const execPromise = async (
+  task: { file: string; args: string[]; options?: { cwd?: string } },
+) =>
+  new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+    execFileVoid(task, (error, value) => {
+      if (error === null) {
+        resolve(value);
+      } else {
+        reject(error);
+      }
+    });
+  });
 const execAsync = async (
   file: string,
   args: string[],
   options?: { cwd?: string },
-) => execPromisified({ file, args, options });
+) => execPromise({ file, args, options });
 
 const readHttpResponse = async (
   outgoing: ReturnType<typeof request>,

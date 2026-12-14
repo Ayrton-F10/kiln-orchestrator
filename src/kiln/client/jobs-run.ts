@@ -9,8 +9,8 @@
 
 import type { FileSystem, HttpClient } from "@effect/platform";
 import { Effect } from "effect";
-import { Display } from "../../Display.js";
-import type { DisplayService } from "../../Display.js";
+import { Display } from "../display/Display.js";
+import type { DisplayService } from "../display/Display.js";
 import { orchestrateRepo } from "../../OrchestrateService.js";
 import { validateOrchestrationState } from "../../OrchestrateServicePrepare.js";
 import type {

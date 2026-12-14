@@ -9,7 +9,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
-import * as Kiln from "@f10-io/kiln";
+import * as Kiln from "@f10-io/kiln-supervision";
 import { describeError, makeAgentProvider } from "./orchestrate/index.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";
 

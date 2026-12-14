@@ -29,6 +29,7 @@ import {
   transferPiSession,
 } from "./SessionStore.js";
 import type { HostSessionLookup } from "./SessionStore.js";
+
 import type { BindMountSandboxHandle } from "./SandboxProvider.js";
 import type { ContextWindow } from "./ContextWindow.js";
 import { ForkNotSupportedError } from "./errors.js";
@@ -51,7 +52,7 @@ export type ParsedStreamEvent =
    */
   | { type: "error"; message: string };
 
-/** @internal Single-quote a string for safe use in a POSIX shell command. */
+/** Single-quote a string for safe use in a POSIX shell command. */
 export const shellEscape = (s: string): string =>
   `'${s.replaceAll("'", String.raw`'\''`)}'`;
 

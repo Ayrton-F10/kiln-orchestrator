@@ -1,10 +1,11 @@
 {
-  "name": "@ai-hero/sandcastle",
+  "name": "@f10-io/kiln",
   "version": "0.15.0",
   "workspaces": [
+    "packages/sandcastle",
     "packages/kiln"
   ],
-  "description": "CLI for orchestrating AI agents in isolated sandbox environments",
+  "description": "Kiln: CLI for orchestrating AI agents in isolated sandbox environments",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -28,55 +29,14 @@
     "./kiln/client/dashboard": {
       "types": "./dist/kiln/client/dashboard.d.ts",
       "import": "./dist/kiln/client/dashboard.js"
-    },
-    "./sandboxes/docker": {
-      "import": "./dist/sandboxes/docker.js",
-      "types": "./dist/sandboxes/docker.d.ts"
-    },
-    "./sandboxes/e2b": {
-      "import": "./dist/sandboxes/e2b.js",
-      "types": "./dist/sandboxes/e2b.d.ts"
-    },
-    "./sandboxes/vercel": {
-      "import": "./dist/sandboxes/vercel.js",
-      "types": "./dist/sandboxes/vercel.d.ts"
-    },
-    "./sandboxes/podman": {
-      "import": "./dist/sandboxes/podman.js",
-      "types": "./dist/sandboxes/podman.d.ts"
-    },
-    "./sandboxes/daytona": {
-      "import": "./dist/sandboxes/daytona.js",
-      "types": "./dist/sandboxes/daytona.d.ts"
-    },
-    "./sandboxes/modal": {
-      "import": "./dist/sandboxes/modal.js",
-      "types": "./dist/sandboxes/modal.d.ts"
-    },
-    "./sandboxes/no-sandbox": {
-      "import": "./dist/sandboxes/no-sandbox.js",
-      "types": "./dist/sandboxes/no-sandbox.d.ts"
-    },
-    "./sandboxes/bwrap": {
-      "import": "./dist/sandboxes/bwrap.js",
-      "types": "./dist/sandboxes/bwrap.d.ts"
-    },
-    "./sandboxes/seatbelt": {
-      "import": "./dist/sandboxes/seatbelt.js",
-      "types": "./dist/sandboxes/seatbelt.d.ts"
-    },
-    "./sandboxes/sprites": {
-      "import": "./dist/sandboxes/sprites.js",
-      "types": "./dist/sandboxes/sprites.d.ts"
     }
   },
   "bin": {
-    "kiln": "dist/main.js",
-    "sandcastle": "dist/main.js"
+    "kiln": "dist/main.js"
   },
   "scripts": {
-    "build": "npm run build:kiln && tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
-    "build:kiln": "npm run build --workspace @f10-io/kiln",
+    "build": "npm run build:sandcastle && npm run build:kiln && tsup && npm run build:ui && tsx scripts/build-dsh-panel.ts",
+    "build:kiln": "npm run build --workspace @f10-io/kiln-supervision",
     "build:ui": "vite build --config src/dashboard/ui/vite.config.ts",
     "prototype:history": "vite --config src/dashboard/ui/vite.config.ts --host 127.0.0.1 --open \"/?prototype=history&variant=deliverables\"",
     "postbuild": "tsx scripts/copy-templates.ts && node scripts/check-public-types-effect-free.mjs",
@@ -84,7 +44,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:local": "vitest run --config vitest.local.config.ts",
-    "typecheck": "npm run build:kiln && npm run typecheck --workspace @f10-io/kiln && tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
+    "typecheck": "npm run build:sandcastle && npm run build:kiln && npm run typecheck --workspace @f10-io/kiln-supervision && tsc --noEmit && tsc --noEmit -p tests/tsconfig.json && tsc --noEmit -p src/dashboard/ui/tsconfig.json",
     "prelint": "tsx scripts/ensure-build.ts",
     "lint": "tsc --noEmit -p scripts/tsconfig.json && tsx scripts/lint-ratchet.ts",
     "lint:shrink": "tsx scripts/lint-ratchet.ts --shrink",
@@ -94,6 +54,7 @@
     "format:check": "biome format .",
     "prepare": "husky",
     "release": "changeset publish",
+    "publish:kiln": "tsx scripts/publish-kiln.ts",
     "sandcastle": "npm run build && tsx .sandcastle/run.ts",
     "test-podman": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-podman.ts",
     "test-vercel": "npm run build && tsx --env-file=.sandcastle/.env .sandcastle/test-vercel.ts",
@@ -104,7 +65,8 @@
     "coverage:gate": "tsx scripts/coverage-gate.ts",
     "coverage:floor": "tsx scripts/coverage-floor.ts",
     "preapi:report": "tsx scripts/ensure-build.ts",
-    "api:report": "tsx scripts/api-report.ts"
+    "api:report": "tsx scripts/api-report.ts",
+    "build:sandcastle": "npm run build --workspace @f10-io/sandcastle"
   },
   "keywords": [
     "cli",
@@ -119,11 +81,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/mattpocock/sandcastle"
+    "url": "https://github.com/Ayrton-F10/kiln"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "license": "MIT",
   "devDependencies": {
-    "@f10-io/kiln": "0.1.0",
+    "@f10-io/kiln-supervision": "0.1.0",
     "@biomejs/biome": "2.6.4",
     "@changesets/cli": "^2.30.0",
     "@daytona/sdk": "^0.227.0",
@@ -164,6 +129,7 @@
     "zod": "^4.4.3"
   },
   "dependencies": {
+    "@f10-io/sandcastle": "0.15.0",
     "@clack/prompts": "^1.1.0",
     "@deepseek-ai/cordis": "4.2.0-alpha.1",
     "@standard-schema/spec": "^1.1.0"

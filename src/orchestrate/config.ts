@@ -2,12 +2,14 @@ import { FileSystem } from "@effect/platform";
 import { Data, Effect, Schema } from "effect";
 import { join } from "node:path";
 import { z } from "zod";
-import { defaultSandboxProvider, getAgent } from "../InitService.js";
-import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
-import type { PackageCacheSetting } from "../packageCaches.js";
-import { hostGit } from "../hostGit.js";
-import { detectRepoVcs } from "../vcs.js";
-import type { Vcs } from "../vcs.js";
+import {
+  defaultSandboxProvider,
+  getAgent,
+  jjCommandRunnerService,
+  hostGit,
+  detectRepoVcs,
+} from "../kiln/sandcastle.js";
+import type { PackageCacheSetting, Vcs } from "../kiln/sandcastle.js";
 
 /** A failure that stops the orchestration before it can finish. */
 export class OrchestrateError extends Data.TaggedError("OrchestrateError")<{
@@ -229,8 +231,7 @@ export const resolveOrchestrateConfig = (params: {
     ),
     reviewAgent: flags.reviewAgent ?? file.reviewAgent ?? DEFAULT_REVIEW_AGENT,
     supervisor: flags.supervisor ?? file.supervisor ?? true,
-    supervisorModel:
-      first(flags.supervisorModel, file.supervisorModel) ?? "",
+    supervisorModel: first(flags.supervisorModel, file.supervisorModel) ?? "",
     packageCaches: file.packageCaches,
     local: flags.local ?? false,
   };

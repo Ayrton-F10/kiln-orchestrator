@@ -2,7 +2,7 @@
  * Modal isolated sandbox provider — wraps the `modal` SDK into a SandboxProvider.
  *
  * Usage:
- *   import { modal } from "@ai-hero/sandcastle/sandboxes/modal";
+ *   import { modal } from "@f10-io/sandcastle/sandboxes/modal";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: modal() });
  */
 
@@ -14,6 +14,7 @@ import type {
   IsolatedSandboxHandle,
   IsolatedSandboxProvider,
 } from "../SandboxProvider.js";
+
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
 import { collectBuffered, collectStreamed, feedStdin } from "./modalExec.js";
 import type {

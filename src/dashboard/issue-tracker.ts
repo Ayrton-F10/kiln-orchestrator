@@ -14,11 +14,13 @@ import {
   Option,
   Schema,
 } from "effect";
-import type { ScaffoldConfig } from "../InitService.js";
-import { readScaffoldConfig } from "../InitService.js";
-import { resolveEnv } from "../EnvResolver.js";
-import { parseIssueRef } from "../issueRef.js";
-import type { ParsedIssueRef } from "../issueRef.js";
+import {
+  readScaffoldConfig,
+  resolveEnv,
+  parseIssueRef,
+} from "../kiln/sandcastle.js";
+import type { ScaffoldConfig, ParsedIssueRef } from "../kiln/sandcastle.js";
+
 import { createGitHubIssue, listGitHubIssues } from "./githubIssues.js";
 import type { Issue, ListedIssue } from "./types.js";
 

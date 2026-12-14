@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { serverDiscoveryPath } from "@ai-hero/sandcastle";
-import { createRemoteDashboard } from "@ai-hero/sandcastle/kiln/client/dashboard";
-import { startServer } from "@ai-hero/sandcastle/kiln/server/bootstrap";
-import type { KilnServer } from "@ai-hero/sandcastle/kiln/server/bootstrap";
+import { serverDiscoveryPath } from "@f10-io/kiln";
+import { createRemoteDashboard } from "@f10-io/kiln/kiln/client/dashboard";
+import { startServer } from "@f10-io/kiln/kiln/server/bootstrap";
+import type { KilnServer } from "@f10-io/kiln/kiln/server/bootstrap";
 
 // Each server boots the dashboard plugins and a real listener, so the default
 // timeout is too tight when the suite runs in parallel.
@@ -23,8 +23,9 @@ const TSX = "tsx";
 const DASHBOARD_URL = pathToFileURL(
   join(ROOT, "src", "OrchestrateServiceDashboard.ts"),
 ).href;
-const CONFIG_URL = pathToFileURL(join(ROOT, "src", "orchestrate", "index.ts"))
-  .href;
+const CONFIG_URL = pathToFileURL(
+  join(ROOT, "src", "orchestrate", "index.ts"),
+).href;
 const DISCOVERY_URL = pathToFileURL(
   join(ROOT, "src", "kiln", "server", "discovery.ts"),
 ).href;
@@ -244,9 +245,7 @@ const probeSchema = z.object({
   }),
 });
 
-const runProbe = async (
-  world: World,
-): Promise<z.infer<typeof probeSchema>> =>
+const runProbe = async (world: World): Promise<z.infer<typeof probeSchema>> =>
   new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,

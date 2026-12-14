@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Config, Effect } from "effect";
 import { z } from "zod";
-import { listAgents } from "../InitService.js";
+import { listAgents } from "../kiln/sandcastle.js";
 import { parseProjectCode } from "./display-ids.js";
 import { hasCode, json, parseJson } from "./http.js";
 import { getReviewAgentStatus } from "./review-agent.js";

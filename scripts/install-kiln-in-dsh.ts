@@ -1,10 +1,9 @@
 #!/usr/bin/env -S npx tsx
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -12,51 +11,18 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { packArchives } from "./install-dsh-packages.js";
+import type { InstallSource } from "./install-dsh-packages.js";
 import { profilePatch, readProfile } from "./install-dsh-profile.js";
 import {
   atomicWrite,
   configuredPath,
   errorCode,
+  isRecord,
   run,
 } from "./install-dsh-support.js";
 
 const kilnDir = fileURLToPath(new URL("../", import.meta.url));
-
-interface PackOptions {
-  readonly cwd: string;
-  readonly packDir: string;
-  readonly cache: string;
-  readonly env: NodeJS.ProcessEnv;
-}
-
-const pack = ({ cwd, packDir, cache, env }: PackOptions): string => {
-  mkdirSync(packDir);
-  run({
-    command: "npm",
-    args: [
-      "pack",
-      "--ignore-scripts",
-      "--silent",
-      "--pack-destination",
-      packDir,
-    ],
-    cwd,
-    env,
-    output: "ignore",
-  });
-  const [filename, ...remaining] = readdirSync(packDir).filter((file) =>
-    file.endsWith(".tgz"),
-  );
-  if (filename === undefined || remaining.length > 0) {
-    throw new Error("npm pack did not produce exactly one Kiln archive.");
-  }
-  const archive = readFileSync(join(packDir, filename));
-  const digest = createHash("sha256").update(archive).digest("hex");
-  // Pin by content so a local rebuild can replace an archive of the same version.
-  const tarball = join(cache, `${digest}.tgz`);
-  atomicWrite(tarball, archive, 0o644);
-  return tarball;
-};
 
 const prepareToken = (path: string): void => {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -104,7 +70,51 @@ interface InstallOptions {
   readonly patch: string;
   readonly dshHome: string;
   readonly env: NodeJS.ProcessEnv;
+  readonly source: InstallSource;
 }
+
+/** The package names the combined Sandcastle distribution used. */
+const legacyPackages = ["@ai-hero/sandcastle", "@ai-hero/kiln-dsh-panel"];
+
+/** The dependencies the dsh Web profile declares. */
+const profileDependencies = (dshHome: string): readonly string[] => {
+  const path = join(dshHome, "profiles", "web", "package.json");
+  if (!existsSync(path)) {
+    return [];
+  }
+  const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (!isRecord(value)) {
+    return [];
+  }
+  const { dependencies } = value;
+  return isRecord(dependencies) ? Object.keys(dependencies) : [];
+};
+
+interface RemoveLegacyOptions {
+  readonly cli: string;
+  readonly dshDir: string;
+  readonly dshHome: string;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+const removeLegacyPackages = ({
+  cli,
+  dshDir,
+  dshHome,
+  env,
+}: RemoveLegacyOptions): void => {
+  const installed = profileDependencies(dshHome);
+  const legacy = legacyPackages.filter((name) => installed.includes(name));
+  if (legacy.length === 0) {
+    return;
+  }
+  run({
+    command: process.execPath,
+    args: [cli, "plugin", "--profile", "web", "remove", ...legacy],
+    cwd: dshDir,
+    env,
+  });
+};
 
 const installArchives = ({
   cli,
@@ -112,20 +122,16 @@ const installArchives = ({
   patch,
   dshHome,
   env,
+  source,
 }: InstallOptions): void => {
   const packDir = mkdtempSync(join(tmpdir(), "kiln-dsh-"));
   try {
     const cache = join(dshHome, "cache", "kiln");
     mkdirSync(cache, { recursive: true });
-    const kiln = pack({
-      cwd: kilnDir,
-      packDir: join(packDir, "kiln"),
-      cache,
-      env,
-    });
-    const panel = pack({
-      cwd: join(kilnDir, "dist", "dsh-panel"),
-      packDir: join(packDir, "panel"),
+    const { kiln, panel } = packArchives({
+      source,
+      checkout: kilnDir,
+      packDir,
       cache,
       env,
     });
@@ -135,6 +141,7 @@ const installArchives = ({
       cwd: dshDir,
       env,
     });
+    removeLegacyPackages({ cli, dshDir, dshHome, env });
     const { text, mode } = readProfile(patch);
     const updated = profilePatch(text);
     if (updated !== text) {
@@ -145,7 +152,7 @@ const installArchives = ({
   }
 };
 
-const install = (dshDir: string): void => {
+const install = (dshDir: string, source: InstallSource): void => {
   const cli = join(dshDir, "apps", "cli", "lib", "bin.js");
   if (!existsSync(cli)) {
     throw new Error(
@@ -162,27 +169,59 @@ const install = (dshDir: string): void => {
   });
   profilePatch(readProfile(patch).text);
   prepareToken(token);
-  run({ command: "npm", args: ["run", "build"], cwd: kilnDir, env });
-  installArchives({ cli, dshDir, patch, dshHome, env });
-  console.log(`Kiln is installed in the dsh Web profile at ${dshHome}.`);
+  if (source.kind === "checkout") {
+    run({ command: "npm", args: ["run", "build"], cwd: kilnDir, env });
+  }
+  installArchives({ cli, dshDir, patch, dshHome, env, source });
+  const origin = source.kind === "checkout" ? "this checkout" : source.spec;
+  console.log(`Kiln from ${origin} is installed in the dsh Web profile.`);
+  console.log(`Profile home: ${dshHome}`);
   console.log(`Set KILN_DSH_TOKEN_FILE to ${token} in both launch terminals.`);
 };
 
-const [dshCheckout, ...extraArgs] = process.argv.slice(2);
-const helpOnly = dshCheckout === "--help" && extraArgs.length === 0;
+const usage = (): void => {
+  console.log(
+    [
+      "Usage:",
+      "  npx tsx scripts/install-kiln-in-dsh.ts <dsh-checkout> --package <spec>",
+      "  npx tsx scripts/install-kiln-in-dsh.ts <dsh-checkout> --checkout",
+      "",
+      "  --package @f10-io/kiln@0.16.0  Install a fixed published release.",
+      "  --checkout                     Build and install the local checkout.",
+    ].join("\n"),
+  );
+};
+
+const [dshCheckout, ...rest] = process.argv.slice(2);
+const helpOnly = dshCheckout === "--help" || dshCheckout === "-h";
+const [mode, value] = rest;
+let source: InstallSource | undefined;
+if (rest.length === 1 && mode === "--checkout") {
+  source = { kind: "checkout" };
+} else if (
+  rest.length === 2 &&
+  mode === "--package" &&
+  value !== undefined &&
+  value !== ""
+) {
+  source = { kind: "package", spec: value };
+} else if (rest.length === 1 && mode?.startsWith("--package=") === true) {
+  const spec = mode.slice("--package=".length);
+  if (spec !== "") {
+    source = { kind: "package", spec };
+  }
+}
 if (
   dshCheckout === undefined ||
   dshCheckout === "" ||
-  extraArgs.length > 0 ||
-  dshCheckout === "--help"
+  helpOnly ||
+  source === undefined
 ) {
-  console.log(
-    "Usage: npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness",
-  );
+  usage();
   process.exitCode = helpOnly ? 0 : 2;
 } else {
   try {
-    install(resolve(dshCheckout));
+    install(resolve(dshCheckout), source);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Kiln installation failed: ${message}`);

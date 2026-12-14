@@ -10,15 +10,17 @@
 
 import { execFile } from "node:child_process";
 import type { ExecFileException } from "node:child_process";
+
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import type { AgentEntry } from "./InitService.js";
+import type { AgentEntry } from "./kiln/sandcastle.js";
+import { piConfigDir, splitModelId } from "./kiln/provision/pi/piConfig.js";
 import type {
   PiCatalog,
   PiCatalogProvider,
 } from "./kiln/provision/pi/piConfig.js";
-import { piConfigDir, splitModelId } from "./kiln/provision/pi/piConfig.js";
+
 import type { DoctorCheck, RequiredCredential } from "./doctorReport.js";
 
 /** The exit code behind an `execFile` error. */

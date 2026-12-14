@@ -1,5 +1,5 @@
 {
-  "name": "@f10-io/kiln",
+  "name": "@f10-io/kiln-supervision",
   "version": "0.1.0",
   "private": true,
   "description": "Kiln supervision core",

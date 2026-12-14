@@ -2,7 +2,7 @@ import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { resolve } from "node:path";
 import type { SandcastleDashboard } from "./dashboard/types.js";
-import { Display } from "./Display.js";
+import { Display } from "./kiln/display/Display.js";
 import {
   describeError,
   OrchestrateError,

@@ -9,8 +9,8 @@
 
 import type { HttpClient } from "@effect/platform";
 import { Effect } from "effect";
-import { Display } from "../../Display.js";
-import type { DisplayService } from "../../DisplayService.js";
+import { Display } from "../display/Display.js";
+import type { DisplayService } from "../display/DisplayService.js";
 import { actOnJob, ensureJobsServer, listJobs, readJob } from "./jobs.js";
 import type { RemoteJob } from "./jobs.js";
 import { followJob } from "./jobs-follow.js";

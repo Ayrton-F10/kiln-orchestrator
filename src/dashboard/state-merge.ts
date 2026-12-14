@@ -8,7 +8,7 @@
  * deduplicated by its identity.
  */
 
-import type { JjChangeInfo } from "../JjWorkspaceManager.js";
+import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import type { DashboardLaunch } from "./registry-types.js";
 import type { PersistedState } from "./state-format.js";
 import type {
@@ -163,9 +163,7 @@ const mergePlans = (
 const mergeLaunches = (
   left: readonly [string, DashboardLaunch][],
   right: readonly [string, DashboardLaunch][],
-): [string, DashboardLaunch][] => [
-  ...new Map([...left, ...right]).entries(),
-];
+): [string, DashboardLaunch][] => [...new Map([...left, ...right]).entries()];
 
 const mergeHistoryMeta = (
   left: readonly OrchestrationHistory[],
@@ -180,7 +178,9 @@ const mergeHistoryMeta = (
     }
     const tags = [...previous.tags];
     for (const tag of entry.tags) {
-      if (!tags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
+      if (
+        !tags.some((existing) => existing.toLowerCase() === tag.toLowerCase())
+      ) {
         tags.push(tag);
       }
     }
@@ -240,9 +240,7 @@ const mergeGraph = (
 const mergeOwners = (
   left: readonly [string, unknown][],
   right: readonly [string, unknown][],
-): [string, unknown][] => [
-  ...new Map([...left, ...right]).entries(),
-];
+): [string, unknown][] => [...new Map([...left, ...right]).entries()];
 
 /** Join the on-disk state with the writer's state without dropping either. */
 export const mergePersistedState = (

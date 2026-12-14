@@ -3,9 +3,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, assert, expect, test } from "vitest";
-import { createSandbox, startDashboard } from "@ai-hero/sandcastle";
-import type { AgentProvider } from "@ai-hero/sandcastle";
-import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
+import { startDashboard } from "@f10-io/kiln";
+import { createSandbox } from "@f10-io/sandcastle";
+import type { AgentProvider } from "@f10-io/sandcastle";
+
+import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
 
 const dirs: string[] = [];
 afterEach(async () => {

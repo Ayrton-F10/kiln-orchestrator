@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import * as sandcastle from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import * as sandcastle from "@f10-io/sandcastle";
+import { startDashboard } from "@f10-io/kiln";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 import { z } from "zod";
 
 /** The JSON the planner writes inside its `<plan>` tag. */
@@ -33,7 +34,7 @@ const isAheadOfHead = (branch: string): boolean => {
   }
 };
 
-const dashboard = await sandcastle.startDashboard({
+const dashboard = await startDashboard({
   cwd: process.cwd(),
   port: 3000,
 });

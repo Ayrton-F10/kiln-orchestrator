@@ -3,29 +3,29 @@
 import type { FileSystem } from "@effect/platform";
 import { Data, Effect } from "effect";
 
-import { shellEscape } from "./AgentProvider.js";
-import { resolveEnv } from "./EnvResolver.js";
-import { mergeProviderEnv } from "./mergeProviderEnv.js";
+import {
+  shellEscape,
+  resolveEnv,
+  mergeProviderEnv,
+  sandboxProviderTag,
+  startSandbox,
+} from "./kiln/sandcastle.js";
+import type {
+  ExecResult,
+  StartSandboxError,
+  StartSandboxResult,
+} from "./kiln/sandcastle.js";
 import {
   makeAgentProvider,
   makeSandboxProvider,
 } from "./orchestrate/providers.js";
-import { startSandbox } from "./startSandbox.js";
-import type { StartSandboxError, StartSandboxResult } from "./startSandbox.js";
-import type { CommandRunner } from "./doctorCatalog.js";
 import { piAuthCheck } from "./doctorCatalog.js";
+import type { CommandRunner } from "./doctorCatalog.js";
 import { provisionSandbox } from "./doctorProvisioner.js";
-import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 import { isImageProvider } from "./doctorReport.js";
+import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 
-/** A command's result inside a sandbox. */
-interface ExecResultLike {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number;
-}
-
-type ExecInSandbox = (command: string) => Effect.Effect<ExecResultLike>;
+type ExecInSandbox = (command: string) => Effect.Effect<ExecResult>;
 
 class DoctorSetupError extends Data.TaggedError("DoctorSetupError") {}
 
@@ -156,7 +156,7 @@ const providerFor = (name: string) =>
         ),
       );
     }
-    if (provider.tag === "isolated") {
+    if (sandboxProviderTag(provider) === "isolated") {
       return yield* Effect.fail(
         skippedSandbox("The doctor doesn't start remote sandboxes."),
       );
@@ -180,7 +180,7 @@ const startDoctorSandbox = (
       sandboxProviderEnv: provider.env,
     });
     const startEffect: Effect.Effect<StartSandboxResult, StartSandboxError> =
-      provider.tag === "none"
+      sandboxProviderTag(provider) === "none"
         ? startSandbox({
             provider,
             hostRepoDir: cwd,

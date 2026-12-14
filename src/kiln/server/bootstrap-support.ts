@@ -11,7 +11,7 @@ import type {
 } from "./bootstrap-types.js";
 import type { ServerEntry, ServerLock, WorkspaceStore } from "./lifecycle.js";
 
-export { VERSION as DEFAULT_VERSION } from "../../version.js";
+export { VERSION as DEFAULT_VERSION } from "../version.js";
 
 /** A fresh bearer token for a server's discovery entry and lock. */
 export const newToken = (): string => randomBytes(32).toString("hex");

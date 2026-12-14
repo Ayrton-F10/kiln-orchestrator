@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": minor
+"@f10-io/kiln": minor
 ---
 
 Supervise failed deliverables instead of leaving the worker to fail blindly.

@@ -2,8 +2,8 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
-import { NativeSandboxUnavailableError } from "@ai-hero/sandcastle";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+import { NativeSandboxUnavailableError } from "@f10-io/sandcastle";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
 
 // bwrap() checks at construction that Bubblewrap is usable, and throws
 // NativeSandboxUnavailableError when it isn't. The check runs once per

@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": patch
+"@f10-io/kiln": patch
 ---
 
 Report a failed pi catalog preparation in `kiln doctor` as a warning finding

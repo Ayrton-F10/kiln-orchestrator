@@ -11,8 +11,8 @@ Work on issue #{{ISSUE_NUMBER}}. You are on {{SOURCE_BRANCH}}.
 And the `run()` call that fills it in:
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -64,7 +64,7 @@ Shell expressions inside HTML comments (`<!-- … -->`) are not run; they reach 
 Use `{{KEY}}` placeholders in your prompt to inject values from the `promptArgs` option. This is useful for reusing the same prompt file across multiple runs with different parameters.
 
 ```typescript
-import { run } from "@ai-hero/sandcastle";
+import { run } from "@f10-io/sandcastle";
 
 await run({
   promptFile: "./my-prompt.md",

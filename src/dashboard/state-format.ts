@@ -7,7 +7,7 @@
  * to render, and leaves the deeply nested payloads alone.
  */
 
-import type { JjChangeInfo } from "../JjWorkspaceManager.js";
+import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import type { DashboardLaunch } from "./registry-types.js";
 import type {
   DashboardEvent,
@@ -56,10 +56,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isArrayOf = <T>(
   value: unknown,
   predicate: (entry: unknown) => entry is T,
-): value is T[] => Array.isArray(value) && value.every((entry) => predicate(entry));
+): value is T[] =>
+  Array.isArray(value) && value.every((entry) => predicate(entry));
 
-const isString = (value: unknown): value is string =>
-  typeof value === "string";
+const isString = (value: unknown): value is string => typeof value === "string";
 
 const isTimestamp = (value: unknown): boolean =>
   typeof value === "string" ||
@@ -94,9 +94,7 @@ const isHistory = (value: unknown): value is OrchestrationHistory =>
 const isLaunch = (value: unknown): value is DashboardLaunch =>
   isRecord(value) && isString(value["taskFile"]);
 
-const isLaunchTuple = (
-  value: unknown,
-): value is [string, DashboardLaunch] =>
+const isLaunchTuple = (value: unknown): value is [string, DashboardLaunch] =>
   Array.isArray(value) &&
   value.length === 2 &&
   isString(value[0]) &&

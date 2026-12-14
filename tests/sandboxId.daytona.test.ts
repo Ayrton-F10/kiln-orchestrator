@@ -1,8 +1,9 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
+
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { daytona } from "@ai-hero/sandcastle/sandboxes/daytona";
+import { daytona } from "@f10-io/sandcastle/sandboxes/daytona";
 
 // daytona() puts the Daytona sandbox id on the handle as `sandboxId`.
 // Sandbox.sandboxId reading the handle is covered for isolated providers in

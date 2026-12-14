@@ -1,7 +1,7 @@
 import { chmod, stat } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
+import { podman } from "@f10-io/sandcastle/sandboxes/podman";
 import { describeContainerProvider } from "./helpers/containerProviderSpec.js";
 import { WORKSPACE, imagesFor, sh, useSandboxes } from "./helpers/sandboxes.js";
 

@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": minor
+"@f10-io/kiln": minor
 ---
 
 Carry the host's opencode provider definitions into a sandbox, so an agent inside it can use a model the host reaches through a configured provider.

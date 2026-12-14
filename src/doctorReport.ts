@@ -7,9 +7,10 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 
-import type { Severity } from "./DisplayService.js";
-import type { AgentEntry, ScaffoldConfig } from "./InitService.js";
-import { defaultSandboxProvider, getAgent } from "./InitService.js";
+import type { Severity } from "./kiln/display/DisplayService.js";
+import { defaultSandboxProvider, getAgent } from "./kiln/sandcastle.js";
+import type { AgentEntry, ScaffoldConfig } from "./kiln/sandcastle.js";
+
 import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
 
 /** A check's outcome. `skip` is for a check that doesn't apply. */

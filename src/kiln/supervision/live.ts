@@ -5,12 +5,15 @@
  * "supervise this failure" and not how a run becomes evidence.
  */
 
-import type { AgentStreamEvent } from "../../AgentStreamEmitter.js";
+import type { AgentStreamEvent } from "../sandcastle.js";
 import type {
   DashboardRun,
   SandcastleDashboard,
 } from "../../dashboard/types.js";
-import type { SupervisionEvent, SupervisionRun } from "@f10-io/kiln";
+import type {
+  SupervisionEvent,
+  SupervisionRun,
+} from "@f10-io/kiln-supervision";
 
 const workspaceOf = (run: DashboardRun): string | undefined => {
   const { workspace } = run.checkpoint ?? {};

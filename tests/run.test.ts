@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BindMountSandboxHandle } from "@ai-hero/sandcastle";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { BindMountSandboxHandle } from "@f10-io/sandcastle";
 
 // A real Claude Code agent factory, run in a scripted sandbox: the sandbox's
 // exec plays back the stream-json Claude Code would print, so the whole run()

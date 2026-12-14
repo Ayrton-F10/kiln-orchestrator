@@ -3,9 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { run } from "@ai-hero/sandcastle";
-import type { AgentProvider } from "@ai-hero/sandcastle";
-import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
+import { run } from "@f10-io/sandcastle";
+import type { AgentProvider } from "@f10-io/sandcastle";
+
+import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
 import {
   NATIVE_PROVIDERS,
   assertUsable,
@@ -44,9 +45,7 @@ const repo = async (): Promise<string> => {
 };
 
 /** An agent that records the sandbox it was asked to run in, then completes. */
-const recordingAgent = (seen: {
-  nativeSandbox?: boolean;
-}): AgentProvider => ({
+const recordingAgent = (seen: { nativeSandbox?: boolean }): AgentProvider => ({
   name: "native-sandbox-fixture",
   env: {},
   captureSessions: false,

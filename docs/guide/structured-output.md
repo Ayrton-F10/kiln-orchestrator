@@ -3,8 +3,8 @@
 [Structured output](./glossary.md#structured-output) is a typed answer from the [agent](./glossary.md#agent): it prints JSON inside an XML tag you choose, and Sandcastle parses it, checks it, and returns it on `result.output`. Ask for it with `Output.object()`, passing the tag and an [output schema](./glossary.md#output-schema), the validator the JSON must pass. The schema can be any [Standard Schema](https://standardschema.dev) validator — the examples below use [Zod](https://zod.dev), but Valibot, ArkType, and others work identically.
 
 ```ts
-import { run, Output, claudeCode } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { run, Output, claudeCode } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 import { z } from "zod";
 
 const result = await run({
@@ -48,7 +48,7 @@ const result = await run({
 If you need to drive the retry loop manually — for example, to customise the feedback prompt or rotate models on each attempt — leave `maxRetries` at its default of `0` and resume the failed session yourself:
 
 ```ts
-import { run, Output, StructuredOutputError } from "@ai-hero/sandcastle";
+import { run, Output, StructuredOutputError } from "@f10-io/sandcastle";
 
 try {
   return await run({ ...opts, output });

@@ -1,23 +1,8 @@
-export { run } from "./run.js";
-export { defaultSandboxProvider } from "./InitService.js";
-export {
-  packageCacheDirs,
-  packageManagerFor,
-  projectPackageCaches,
-  toolchainsFor,
-} from "./projectToolchain.js";
-export type {
-  PackageCacheTool,
-  ProjectPackageManager,
-  ProjectToolchain,
-} from "./projectToolchain.js";
-export { projectDockerfileToolchains } from "./projectDockerfile.js";
-export type { DockerfileToolchains } from "./projectDockerfile.js";
-export { packageCacheMounts } from "./packageCaches.js";
-export type {
-  PackageCacheSetting,
-  ResolvedPackageCache,
-} from "./packageCaches.js";
+// The public entry point of `@f10-io/kiln`: orchestration, jobs, dashboard,
+// supervision and the Kiln CLI. The reusable run, agent and sandbox execution
+// engine lives in `@f10-io/sandcastle` and is consumed through the adapter in
+// `src/kiln/sandcastle.ts`.
+
 export {
   expandPlan,
   parsePlan,
@@ -51,41 +36,6 @@ export type {
   ReviewPolicy,
   ReviewPolicyConfig,
 } from "./orchestrate/pr-agent.js";
-export type {
-  RunOptions,
-  RunResult,
-  LoggingOption,
-  IterationResult,
-  IterationUsage,
-  ContextWindow,
-  Timeouts,
-} from "./run.js";
-export { interactive } from "./interactive.js";
-export type { InteractiveOptions, InteractiveResult } from "./interactive.js";
-export { createSandbox } from "./createSandbox.js";
-export type {
-  CreateSandboxOptions,
-  Sandbox,
-  SandboxRunOptions,
-  SandboxRunResult,
-  ResumeSandboxRunResultOptions,
-  SandboxInteractiveOptions,
-  SandboxInteractiveResult,
-  SandboxExecOptions,
-  CloseResult,
-} from "./createSandbox.js";
-export { createWorktree } from "./createWorktree.js";
-export type {
-  CreateWorktreeOptions,
-  Worktree,
-  WorktreeBranchStrategy,
-  WorktreeInteractiveOptions,
-  WorktreeRunOptions,
-  WorktreeRunResult,
-  WorktreeCreateSandboxOptions,
-} from "./createWorktree.js";
-export type { PromptArgs } from "./PromptArgumentSubstitution.js";
-export type { AgentStreamEvent } from "./AgentStreamEmitter.js";
 export { startDashboard } from "./startDashboard.js";
 export type {
   SandcastleDashboard,
@@ -108,17 +58,6 @@ export type {
   IssueDraft,
   IssueTracker,
 } from "./dashboard/issue-tracker.js";
-export type {
-  JjWorkspace,
-  JjChangeInfo,
-  JjCommandRunnerOption,
-} from "./JjWorkspaceManager.js";
-export type {
-  CapturedRunDiff,
-  RunDiffCapture,
-  RunDiffObserver,
-  RunDiffSource,
-} from "./RunDiff.js";
 export {
   clearServerDiscovery,
   probeServerHealth,
@@ -132,73 +71,3 @@ export type {
   ServerEntry,
   ServerHealth,
 } from "./kiln/server/discovery.js";
-export type { VcsChange } from "./extensions/types.js";
-export {
-  transferClaudeSession,
-  transferCodexSession,
-  encodeProjectPath,
-  claudeHostSessionPath,
-  claudeSandboxSessionPath,
-  findClaudeSessionOnHost,
-  findCodexSessionOnHost,
-} from "./SessionStore.js";
-export type { HostSessionLookup } from "./SessionStore.js";
-export type { SandboxHooks } from "./SandboxLifecycle.js";
-export type { MountConfig } from "./MountConfig.js";
-export { Output, StructuredOutputError } from "./Output.js";
-export type {
-  OutputDefinition,
-  OutputObjectDefinition,
-  OutputStringDefinition,
-} from "./Output.js";
-export { CwdError } from "./CwdError.js";
-export type { ForkNotSupportedError } from "./ForkNotSupportedError.js";
-export { SyncOutPathError } from "./SyncOutPathError.js";
-export { NativeInteractiveNotSupportedError } from "./nativeSandboxProvider.js";
-export { NativeSandboxUnavailableError } from "./NativeSandboxUnavailableError.js";
-export {
-  claudeCode,
-  codex,
-  copilot,
-  cursor,
-  opencode,
-  pi,
-} from "./AgentProvider.js";
-export type {
-  AgentProvider,
-  AgentCommandOptions,
-  PrintCommand,
-  ClaudeCodeOptions,
-  CodexOptions,
-  CopilotOptions,
-  CursorOptions,
-  OpenCodeOptions,
-  PiOptions,
-} from "./AgentProvider.js";
-export {
-  createBindMountSandboxProvider,
-  createIsolatedSandboxProvider,
-} from "./SandboxProvider.js";
-export type {
-  SandboxProvider,
-  AnySandboxProvider,
-  BindMountSandboxProvider,
-  IsolatedSandboxProvider,
-  NoSandboxProvider,
-  BindMountSandboxHandle,
-  IsolatedSandboxHandle,
-  NoSandboxHandle,
-  InteractiveExecOptions,
-  ExecResult,
-  BindMountCreateOptions,
-  BindMountSandboxProviderConfig,
-  IsolatedCreateOptions,
-  IsolatedSandboxProviderConfig,
-  BranchStrategy,
-  BindMountBranchStrategy,
-  IsolatedBranchStrategy,
-  NoSandboxBranchStrategy,
-  HeadBranchStrategy,
-  MergeToHeadBranchStrategy,
-  NamedBranchStrategy,
-} from "./SandboxProvider.js";

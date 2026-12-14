@@ -9,15 +9,15 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@ai-hero/sandcastle";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   createSandbox,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type {
+  BindMountSandboxHandle,
+  SandboxProvider,
+} from "@f10-io/sandcastle";
 
 // sandbox.run({ logging: { type: "stdout" } }) on a createSandbox() sandbox
 // shows the agent's text and tool calls in the terminal, the same as run()

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Effect, Layer, Ref } from "effect";
 import { shellEscape } from "./AgentProvider.js";
 import type { AgentProvider } from "./AgentProvider.js";
+
 import {
   ClackDisplay,
   Display,
@@ -10,16 +11,17 @@ import {
   SilentDisplay,
 } from "./Display.js";
 import type { DisplayEntry } from "./Display.js";
+
 import { resolveEnv } from "./EnvResolver.js";
 import { mergeProviderEnv } from "./mergeProviderEnv.js";
 import { orchestrate } from "./Orchestrator.js";
 import type { IterationResult } from "./Orchestrator.js";
+
 import { createRunDiffCapture } from "./kiln/observability/runDiff.js";
 import { agentStreamEmitterLayer } from "./AgentStreamEmitter.js";
 import type { PromptArgs } from "./PromptArgumentSubstitution.js";
 import { resolveSandboxPrompt } from "./resolveSandboxPrompt.js";
 import { preprocessPrompt } from "./PromptPreprocessor.js";
-import type { LoggingOption, Timeouts } from "./run.js";
 import {
   buildAgentStreamHandler,
   buildCompletionMessage,
@@ -27,15 +29,19 @@ import {
   buildLogFilename,
   printFileDisplayStartup,
 } from "./run.js";
+import type { LoggingOption, Timeouts } from "./run.js";
+
 import { withSandboxLifecycle, runHostHooks } from "./SandboxLifecycle.js";
-import type { SyncError, SyncOutPathError } from "./errors.js";
 import type { SandboxHooks } from "./SandboxLifecycle.js";
+import type { SyncError, SyncOutPathError } from "./errors.js";
+
 import {
   reuseSandboxFactoryLayer,
   SANDBOX_REPO_DIR,
   resolveGitMounts,
 } from "./SandboxFactory.js";
 import type { MountEntry, SandboxService } from "./SandboxFactory.js";
+
 import type {
   SandboxProvider,
   BindMountSandboxHandle,
@@ -57,9 +63,11 @@ import type {
   JjCommandRunnerOption,
   JjWorkspace,
 } from "./JjWorkspaceManager.js";
+
 import type { VcsChange } from "./extensions/types.js";
 import { startSandbox } from "./startSandbox.js";
 import type { StartSandboxResult } from "./startSandbox.js";
+
 import { syncOut } from "./syncOut.js";
 import * as WorktreeManager from "./WorktreeManager.js";
 import { copyToWorktree } from "./CopyToWorktree.js";
@@ -75,7 +83,7 @@ import { raceAbortSignal } from "./raceAbortSignal.js";
 import { validateTimeoutOptions } from "./validateTimeouts.js";
 
 export interface CreateSandboxOptions {
-  /** @internal Workspace retained for a rerun of an orchestration phase. */
+  /** Workspace retained for a rerun of an orchestration phase. */
   readonly _orchestrationWorkspace?: JjWorkspace;
   /** Explicit branch for the worktree (required). */
   readonly branch: string;

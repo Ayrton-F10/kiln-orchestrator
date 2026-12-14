@@ -1,7 +1,11 @@
 /* oxlint-disable eslint/max-lines-per-function */
 import { randomUUID } from "node:crypto";
-import type { RunOptions, RunResult } from "../run.js";
-import type { JjCommandRunnerOption } from "../JjWorkspaceManager.js";
+import type {
+  RunOptions,
+  RunResult,
+  JjCommandRunnerOption,
+} from "../kiln/sandcastle.js";
+
 import { makeRun, now } from "./run-factory.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import type { DashboardRun } from "./types.js";

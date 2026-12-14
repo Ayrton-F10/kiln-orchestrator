@@ -1,7 +1,7 @@
 import type { ServerResponse } from "node:http";
-import type { JjChangeInfo } from "../JjWorkspaceManager.js";
+import type { JjChangeInfo, LoggingOption } from "../kiln/sandcastle.js";
 import type { OrchestrateFlags } from "../orchestrate/config.js";
-import type { LoggingOption } from "../run.js";
+
 import type { createDisplayIds } from "./display-ids.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
 import type {

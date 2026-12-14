@@ -2,9 +2,15 @@ import { readFileSync, statSync } from "node:fs";
 import { isSeq, parseDocument, stringify } from "yaml";
 import { errorCode, isRecord } from "./install-dsh-support.js";
 
-export const pluginName = "@ai-hero/sandcastle/dsh-dashboard";
+export const pluginName = "@f10-io/kiln/dsh-dashboard";
 export const pluginId = "kiln-dashboard";
-export const panelName = "@ai-hero/kiln-dsh-panel";
+export const panelName = "@f10-io/kiln-dsh-panel";
+
+/** Package names from the combined Sandcastle distribution. */
+const legacyNames: readonly [string, string][] = [
+  ["@ai-hero/sandcastle/dsh-dashboard", pluginName],
+  ["@ai-hero/kiln-dsh-panel", panelName],
+];
 const pluginRows = [
   { id: pluginId, name: pluginName, config: { port: 4747 } },
   { id: "kiln-panel", name: panelName },
@@ -73,7 +79,11 @@ const insertBlock = (
 };
 
 export const profilePatch = (text: string): string => {
-  const document = parseDocument(text, {
+  const migrated = legacyNames.reduce(
+    (current, [from, to]) => current.replaceAll(from, to),
+    text,
+  );
+  const document = parseDocument(migrated, {
     // Cordis uses !!js for unevaluated expressions. Keep those tagged scalars.
     customTags: [
       { tag: "tag:yaml.org,2002:js", resolve: (value: string) => value },
@@ -91,11 +101,11 @@ export const profilePatch = (text: string): string => {
   }
   const missing = missingPlugins(patchRows(document.toJS()));
   if (missing.length === 0) {
-    return text;
+    return migrated;
   }
   const { contents } = document;
   if (contents.flow !== true) {
-    return insertBlock(text, contents.range, { insert: missing });
+    return insertBlock(migrated, contents.range, { insert: missing });
   }
   document.add({ insert: missing });
   if (contents.items.length === 1) {

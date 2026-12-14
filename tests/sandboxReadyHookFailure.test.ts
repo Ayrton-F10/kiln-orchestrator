@@ -9,12 +9,12 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SandboxProvider } from "@ai-hero/sandcastle";
 import {
   createBindMountSandboxProvider,
   createSandbox,
   createWorktree,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { SandboxProvider } from "@f10-io/sandcastle";
 
 // A sandbox `onSandboxReady` hook that exits non-zero fails the sandbox:
 // createSandbox() and worktree.createSandbox() reject with the hook's command,

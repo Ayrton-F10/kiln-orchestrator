@@ -8,10 +8,11 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import type { JjChangeInfo } from "../../JjWorkspaceManager.js";
+import type { JjChangeInfo } from "../sandcastle.js";
 import type { DashboardLaunch } from "../../dashboard/registry-types.js";
 import { STATE_VERSION } from "../../dashboard/state-format.js";
 import type { PersistedState } from "../../dashboard/state-format.js";
+
 import {
   isDashboardEvent,
   isGraph,
@@ -66,10 +67,7 @@ const readLaunches = (
       expectStored(columnJson(row, "launch"), isLaunch, "launch"),
     ]);
 
-const readGraph = (
-  db: DatabaseSync,
-  workspaceId: string,
-): JjChangeInfo[] =>
+const readGraph = (db: DatabaseSync, workspaceId: string): JjChangeInfo[] =>
   db
     .prepare(
       "SELECT data FROM work_graph WHERE workspace_id = ? ORDER BY position",

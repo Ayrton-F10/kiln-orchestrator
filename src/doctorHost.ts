@@ -8,17 +8,21 @@ import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { join } from "node:path";
 
-import type { AgentEntry } from "./InitService.js";
-import { getSandboxProvider, isOnHostPath } from "./InitService.js";
-import { defaultImageName } from "./mountUtils.js";
+import {
+  getSandboxProvider,
+  isOnHostPath,
+  defaultImageName,
+} from "./kiln/sandcastle.js";
+import type { AgentEntry } from "./kiln/sandcastle.js";
+
 import {
   piAuthCheck,
   piCatalogCheck,
   runHostCommand,
 } from "./doctorCatalog.js";
+import { isImageProvider } from "./doctorReport.js";
 import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 import { credentialCheck, declaredEnvCheck } from "./doctorEnv.js";
-import { isImageProvider } from "./doctorReport.js";
 
 /** The project's `.sandcastle/` directory, and what it says. */
 const projectCheck = (params: {

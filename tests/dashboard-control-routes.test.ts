@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startDashboard } from "@ai-hero/sandcastle";
+import { startDashboard } from "@f10-io/kiln";
 
 const foreignOrigin = "https://evil.example";
 const crossSite = { "sec-fetch-site": "cross-site" };

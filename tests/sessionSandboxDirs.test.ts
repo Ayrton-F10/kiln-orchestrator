@@ -2,10 +2,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type {
-  AgentProvider,
-  BindMountSandboxHandle,
-} from "@ai-hero/sandcastle";
 import {
   claudeCode,
   codex,
@@ -13,7 +9,8 @@ import {
   cursor,
   opencode,
   pi,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { AgentProvider, BindMountSandboxHandle } from "@f10-io/sandcastle";
 
 // Session capture and resume run commands and copies inside the sandbox. A
 // native sandbox can't mount a fixed `/home/agent` or `/tmp` (seatbelt()

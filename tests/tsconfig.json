@@ -1,5 +1,5 @@
 {
-  // The e2e tests see Sandcastle the way a user does: by package name. These
+  // The e2e tests see each package the way a user does: by package name. These
   // paths mirror the aliases in vitest.config.ts, so the names resolve to the
   // src entry files without a build.
   "extends": "../tsconfig.json",
@@ -9,17 +9,14 @@
     "declaration": false,
     "declarationMap": false,
     "paths": {
-      "@f10-io/kiln": ["../packages/kiln/src/index.ts"],
-      "@ai-hero/sandcastle": ["../src/index.ts"],
-      "@ai-hero/sandcastle/dsh-dashboard": ["../src/dsh-dashboard.ts"],
-      "@ai-hero/sandcastle/kiln/server/store": ["../src/kiln/server/store.ts"],
-      "@ai-hero/sandcastle/kiln/server/bootstrap": [
-        "../src/kiln/server/bootstrap.ts"
-      ],
-      "@ai-hero/sandcastle/kiln/client/dashboard": [
-        "../src/kiln/client/dashboard.ts"
-      ],
-      "@ai-hero/sandcastle/sandboxes/*": ["../src/sandboxes/*.ts"]
+      "@f10-io/kiln-supervision": ["../packages/kiln/src/index.ts"],
+      "@f10-io/kiln": ["../src/index.ts"],
+      "@f10-io/kiln/dsh-dashboard": ["../src/dsh-dashboard.ts"],
+      "@f10-io/kiln/kiln/server/store": ["../src/kiln/server/store.ts"],
+      "@f10-io/kiln/kiln/server/bootstrap": ["../src/kiln/server/bootstrap.ts"],
+      "@f10-io/kiln/kiln/client/dashboard": ["../src/kiln/client/dashboard.ts"],
+      "@f10-io/sandcastle": ["../src/sandcastle.ts"],
+      "@f10-io/sandcastle/sandboxes/*": ["../src/sandboxes/*.ts"]
     }
   },
   "include": ["**/*.ts"]

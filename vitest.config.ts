@@ -2,6 +2,10 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 import pkg from "./package.json" with { type: "json" };
+import sandcastlePkg from "./packages/sandcastle/package.json" with {
+  type: "json",
+};
+
 import {
   DASHBOARD_UI_TESTS,
   E2E_TESTS,
@@ -26,22 +30,38 @@ import {
 // The e2e and tooling globs live in scripts/lint-ratchet-config.ts, which the
 // test ratchet reads too.
 
-/** `@ai-hero/sandcastle` -> src/index.ts, `…/sandboxes/docker` -> src/sandboxes/docker.ts. */
-export const entryAliases = await Promise.all(
-  Object.keys(pkg.exports).map(async (subpath) => {
-    const file = path.resolve(
-      subpath === "." ? "src/index.ts" : `src/${subpath.slice(2)}.ts`,
-    );
-    await access(file).catch(() => {
-      throw new Error(`package.json exports "${subpath}" has no ${file}`);
-    });
-    const name = subpath === "." ? pkg.name : `${pkg.name}/${subpath.slice(2)}`;
-    return {
-      find: new RegExp(`^${name.replaceAll("/", String.raw`\/`)}$`, "u"),
-      replacement: file,
-    };
-  }),
-);
+const aliasesFor = async (
+  packageName: string,
+  exports: Readonly<Record<string, unknown>>,
+  sourceFor: (subpath: string) => string,
+) =>
+  Promise.all(
+    Object.keys(exports).map(async (subpath) => {
+      const file = path.resolve(sourceFor(subpath));
+      await access(file).catch(() => {
+        throw new Error(`${packageName} exports "${subpath}" has no ${file}`);
+      });
+      const name =
+        subpath === "." ? packageName : `${packageName}/${subpath.slice(2)}`;
+      return {
+        find: new RegExp(`^${name.replaceAll("/", String.raw`\/`)}$`, "u"),
+        replacement: file,
+      };
+    }),
+  );
+
+/** Package names resolve to their src entry files, as a user would import them. */
+export const entryAliases = [
+  ...(await aliasesFor(pkg.name, pkg.exports, (subpath) =>
+    subpath === "." ? "src/index.ts" : `src/${subpath.slice(2)}.ts`,
+  )),
+  ...(await aliasesFor(
+    "@f10-io/sandcastle",
+    sandcastlePkg.exports,
+    (subpath) =>
+      subpath === "." ? "src/sandcastle.ts" : `src/${subpath.slice(2)}.ts`,
+  )),
+];
 
 /** Off by default; scripts/coverage-gate.ts turns it on per run. */
 export const coverage = {

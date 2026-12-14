@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+
 import {
   chmod,
   mkdir,
@@ -10,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +26,7 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
-import { e2b } from "@ai-hero/sandcastle/sandboxes/e2b";
+import { e2b } from "@f10-io/sandcastle/sandboxes/e2b";
 
 // e2b() runs the real `e2b` SDK against a fake E2B on localhost: one server
 // plays both the E2B API (create and kill) and the sandbox's envd (commands

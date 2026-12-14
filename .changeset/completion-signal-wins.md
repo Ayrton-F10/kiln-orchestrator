@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": patch
+"@f10-io/kiln": patch
 ---
 
 Keep an agent's work when it signals completion and then exits non-zero.

@@ -14,7 +14,7 @@ export type {
   OrchestrateTaskResult,
   ReviewAgent,
 } from "./config.js";
-export { hostGit } from "../hostGit.js";
+export { hostGit } from "../kiln/sandcastle.js";
 export { planOrchestrationWaves } from "./scheduler.js";
 export { expandPlan, parsePlan, planSchema } from "./plan-tree.js";
 export type { PlanNode } from "./plan-tree.js";

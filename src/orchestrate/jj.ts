@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
+import { jjCommandRunnerService } from "../kiln/sandcastle.js";
 import {
   assertCleanWorkingTree,
   isKilnOutputPath,

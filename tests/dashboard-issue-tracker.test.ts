@@ -7,8 +7,8 @@ import {
   createIssueTracker,
   createMockIssueTracker,
   withCache,
-} from "@ai-hero/sandcastle";
-import type { IssueTracker } from "@ai-hero/sandcastle";
+} from "@f10-io/kiln";
+import type { IssueTracker } from "@f10-io/kiln";
 
 const tempRepo = async (): Promise<string> => {
   const dir = await mkdtemp(join(tmpdir(), "issue-tracker-"));

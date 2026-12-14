@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { SandboxProvider } from "@ai-hero/sandcastle";
+import type { SandboxProvider } from "@f10-io/sandcastle";
 import type { Engine } from "./engines.js";
 import {
   WORKSPACE,

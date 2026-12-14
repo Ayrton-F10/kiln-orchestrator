@@ -9,7 +9,7 @@ import {
   createIssueTracker,
   createMockIssueTracker,
   startDashboard,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/kiln";
 
 // The dashboard lists GitHub Issues through the host `gh` CLI. These tests put
 // a fake `gh` first on PATH, so no network or real authentication is involved.

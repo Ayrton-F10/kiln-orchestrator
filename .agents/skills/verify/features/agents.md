@@ -1,6 +1,6 @@
 # Agents
 
-Each is a factory `(model, options?) => AgentProvider` exported from `@ai-hero/sandcastle` (`src/AgentProvider.ts`).
+Each is a factory `(model, options?) => AgentProvider` exported from `@f10-io/kiln` (`src/AgentProvider.ts`).
 
 - **Model:** every run uses the cheapest model. `doctor` prints the whole factory call for it, options included, and `VERIFY_MODEL` overrides the model.
   - Write that call into the main file exactly as printed. `init --model` sets only the model, so after `init`, add any options by hand.

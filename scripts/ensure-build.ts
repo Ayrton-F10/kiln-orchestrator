@@ -2,7 +2,7 @@
 // does nothing otherwise. Wired in as `pretest`, `prelint`, `prelint:report`
 // and `preapi:report`: the CLI tests spawn dist/main.js, lint's type-aware
 // rules read the package's types (the scripts in .sandcastle/ import
-// @ai-hero/sandcastle, typed from dist), and the API report reads dist/*.d.ts.
+// @f10-io/kiln, typed from dist), and the API report reads dist/*.d.ts.
 // A fresh checkout, or a stale dist/ after a branch switch, gets built once;
 // repeat runs skip straight to the command.
 //
@@ -20,9 +20,11 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const INPUTS = [
   "src",
   "packages/kiln",
+  "packages/sandcastle",
   "package.json",
   "package-lock.json",
   "tsup.config.ts",
+  "tsup.sandcastle.config.ts",
   "tsconfig.json",
   "packages/kiln-dsh-panel",
   "scripts/build-dsh-panel.ts",
@@ -33,6 +35,8 @@ const INPUTS = [
 /** What the build writes that the tests and lint need. */
 const OUTPUTS = [
   "dist/main.js",
+  "packages/sandcastle/dist/index.js",
+  "packages/sandcastle/dist/index.d.ts",
   "packages/kiln/dist/index.js",
   "dist/index.js",
   "dist/index.d.ts",

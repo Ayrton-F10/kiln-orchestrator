@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": minor
+"@f10-io/kiln": minor
 ---
 
 Run orchestrations as jobs owned by the local Kiln server, so a run survives the CLI that started it.

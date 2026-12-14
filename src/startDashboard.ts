@@ -13,9 +13,10 @@ import {
   createWorkspaceStore,
   importLegacyDashboardState,
 } from "./kiln/server/store.js";
-import { createStorePersistence } from "./kiln/server/store-persistence.js";
 import type { WorkspaceStore } from "./kiln/server/store.js";
-import { run } from "./run.js";
+import { createStorePersistence } from "./kiln/server/store-persistence.js";
+
+import { run } from "./kiln/sandcastle.js";
 
 const runtime = ManagedRuntime.make(
   Layer.merge(NodeFileSystem.layer, FetchHttpClient.layer),

@@ -6,7 +6,8 @@
 import { DateTime, Duration, Effect, Fiber } from "effect";
 import { startDashboardEffect } from "../../dashboard/server.js";
 import type { SandcastleDashboard } from "../../dashboard/server.js";
-import { run } from "../../run.js";
+
+import { run } from "../sandcastle.js";
 import { dashboardExtras } from "./bootstrap-dashboard.js";
 import {
   dashboardOptions,
@@ -28,10 +29,13 @@ import {
   writeDiscovery,
 } from "./lifecycle.js";
 import type { WorkspaceStore } from "./lifecycle.js";
+
 import { startJobs } from "./bootstrap-jobs.js";
 import type { JobService } from "./bootstrap-jobs.js";
+
 import { serverRuntime } from "./runtime.js";
 import type { FileSystem } from "./runtime.js";
+
 import { createStorePersistence } from "./store-persistence.js";
 
 /** A dashboard, store and heartbeat this process owns. */

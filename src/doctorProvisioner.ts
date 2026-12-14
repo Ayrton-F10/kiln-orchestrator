@@ -9,10 +9,9 @@
  */
 
 import { Effect, Option, Ref } from "effect";
-import type { AgentProvider } from "./AgentProvider.js";
+import type { AgentProvider, SandboxService } from "./kiln/sandcastle.js";
 import type { DoctorCheck } from "./doctorReport.js";
 import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
-import type { SandboxService } from "./SandboxFactory.js";
 
 /** A caught failure, as one line the doctor can show. */
 const describeFailure = (cause: unknown): string => {

@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BindMountSandboxHandle, RunOptions } from "@ai-hero/sandcastle";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { BindMountSandboxHandle, RunOptions } from "@f10-io/sandcastle";
 
 // Where run() gets its prompt from: inline `prompt`, or `promptFile` read from
 // disk. A scripted sandbox records what the agent is handed on stdin.
