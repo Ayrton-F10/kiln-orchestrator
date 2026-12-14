@@ -1,7 +1,8 @@
 {
   "name": "@f10-io/kiln",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "workspaces": [
+    ".",
     "packages/kiln"
   ],
   "description": "Kiln: CLI for orchestrating AI agents in isolated sandbox environments",
