@@ -20,8 +20,11 @@
     "compare-local-agents.ts",
     "build-dsh-panel.ts",
     "copy-templates.ts",
+    "install-dsh-packages.ts",
     "install-dsh-profile.ts",
     "install-dsh-support.ts",
-    "install-kiln-in-dsh.ts"
+    "install-kiln-in-dsh.ts",
+    "publish-kiln-support.ts",
+    "publish-kiln.ts"
   ]
 }

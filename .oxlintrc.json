@@ -262,6 +262,8 @@
       // sync with ENTRY_POINTS in scripts/lint-ratchet.ts (it checks).
       "files": [
         "src/main.ts",
+        "src/sandcastle-main.ts",
+        "src/sandcastle/*.ts",
         "src/run.ts",
         "src/interactive.ts",
         "src/createSandbox.ts",

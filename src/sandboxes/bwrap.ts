@@ -2,7 +2,7 @@
  * Bubblewrap sandbox provider — a native sandbox provider for Linux and WSL2.
  *
  * Usage:
- *   import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+ *   import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: bwrap() });
  *
  * Each `exec` runs in a fresh Bubblewrap sandbox: the host's system dirs
@@ -13,6 +13,7 @@
 
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+
 import { once } from "node:events";
 import type { FileSystem } from "@effect/platform";
 import { NodeFileSystem } from "@effect/platform-node";
@@ -43,6 +44,7 @@ import type {
   PrivateDirs,
   SandboxProcess,
 } from "../bwrapSandbox.js";
+
 import { createBindMountSandboxProvider } from "../SandboxProvider.js";
 import type {
   BindMountCreateOptions,
@@ -50,6 +52,7 @@ import type {
   BindMountSandboxProvider,
   ExecResult,
 } from "../SandboxProvider.js";
+
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
 import {
   assertExecAllowed,

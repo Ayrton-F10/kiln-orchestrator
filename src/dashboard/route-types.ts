@@ -1,7 +1,7 @@
 import type { FileSystem } from "@effect/platform";
 import type { Effect } from "effect";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { JjError } from "../JjWorkspaceManager.js";
+import type { JjError } from "../kiln/sandcastle.js";
 import type { DashboardOrchestration } from "./orchestration.js";
 import type { DashboardState } from "./state.js";
 

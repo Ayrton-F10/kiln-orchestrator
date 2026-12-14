@@ -1,14 +1,16 @@
 import type { FileSystem } from "@effect/platform";
 import { Cause, Effect, Exit } from "effect";
 import type { SandcastleDashboard } from "./dashboard/types.js";
-import { Display } from "./Display.js";
-import { canonicalIssueRef } from "./issueRef.js";
-import type { DisplayService } from "./Display.js";
+import { Display } from "./kiln/display/Display.js";
+import type { DisplayService } from "./kiln/display/Display.js";
+import { canonicalIssueRef } from "./kiln/sandcastle.js";
+
 import {
   openDashboard,
   installInterrupts,
 } from "./OrchestrateServiceDashboard.js";
 import type { InterruptHooks } from "./OrchestrateServiceDashboard.js";
+
 import {
   describeError,
   hostGit,
@@ -20,11 +22,13 @@ import type {
   OrchestrateConfig,
   OrchestrateTask,
 } from "./orchestrate/index.js";
+
 import { prepareOrchestration } from "./OrchestrateServicePrepare.js";
 import type {
   OrchestrateRepoOptions,
   PreparedOrchestration,
 } from "./OrchestrateServicePrepare.js";
+
 import { runOrchestrationPhases } from "./OrchestrateServicePhases.js";
 import {
   finishOrchestration,

@@ -3,8 +3,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { run } from "@ai-hero/sandcastle";
-import type { AgentProvider } from "@ai-hero/sandcastle";
+import { run } from "@f10-io/sandcastle";
+import type { AgentProvider } from "@f10-io/sandcastle";
+
 import {
   NATIVE_PROVIDERS,
   assertUsable,

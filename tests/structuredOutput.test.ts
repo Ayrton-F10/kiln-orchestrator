@@ -9,12 +9,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
-import type {
-  BindMountSandboxHandle,
-  RunResult,
-  SandboxProvider,
-} from "@ai-hero/sandcastle";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   claudeCode,
   claudeHostSessionPath,
@@ -22,7 +16,13 @@ import {
   Output,
   run,
   StructuredOutputError,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type {
+  BindMountSandboxHandle,
+  RunResult,
+  SandboxProvider,
+} from "@f10-io/sandcastle";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 // run({ output }) reads the agent's final reply for the last <tag>…</tag>.
 // Output.object JSON-parses it (inside an optional Markdown fence) and

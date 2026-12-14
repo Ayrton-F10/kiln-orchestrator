@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { startDashboard } from "@ai-hero/sandcastle";
+import { startDashboard } from "@f10-io/kiln";
 
 const nodeSchema = z.object({
   id: z.string(),

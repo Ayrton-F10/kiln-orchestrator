@@ -9,19 +9,20 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
-import type {
-  AgentProvider,
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@ai-hero/sandcastle";
 import {
   claudeCode,
   codex,
   createBindMountSandboxProvider,
   pi,
   run,
-} from "@ai-hero/sandcastle";
-import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
+} from "@f10-io/sandcastle";
+import type {
+  AgentProvider,
+  BindMountSandboxHandle,
+  SandboxProvider,
+} from "@f10-io/sandcastle";
+
+import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
 
 // run({ resumeSession }) checks the session exists on the host before it
 // starts the agent. Without a sandbox the agent wrote the session in place, so

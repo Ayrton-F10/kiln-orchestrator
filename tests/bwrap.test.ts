@@ -16,8 +16,8 @@ import {
   createWorktree,
   interactive,
   NativeInteractiveNotSupportedError,
-} from "@ai-hero/sandcastle";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+} from "@f10-io/sandcastle";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

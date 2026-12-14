@@ -11,12 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { startDashboard } from "@ai-hero/sandcastle";
-import type {
-  DashboardRun,
-  SandcastleDashboard,
-} from "@ai-hero/sandcastle";
-import { createWorkspaceStore } from "@ai-hero/sandcastle/kiln/server/store";
+import { startDashboard } from "@f10-io/kiln";
+import type { DashboardRun, SandcastleDashboard } from "@f10-io/kiln";
+import { createWorkspaceStore } from "@f10-io/kiln/kiln/server/store";
 
 const dashboards: SandcastleDashboard[] = [];
 const dirs: string[] = [];
@@ -61,13 +58,7 @@ const workspaceId = (root: string): string =>
   Buffer.from(root, "utf8").toString("base64url");
 
 const storeDirectory = (input: World): string =>
-  join(
-    input.dataHome,
-    "kiln",
-    "server",
-    "workspaces",
-    workspaceId(input.root),
-  );
+  join(input.dataHome, "kiln", "server", "workspaces", workspaceId(input.root));
 const storeFile = (input: World): string =>
   join(storeDirectory(input), "store.db");
 const legacyFile = (root: string): string =>
@@ -130,10 +121,7 @@ const runIds = (state: Record<string, unknown>): string[] => {
   );
 };
 
-const runStatus = (
-  state: Record<string, unknown>,
-  runId: string,
-): unknown => {
+const runStatus = (state: Record<string, unknown>, runId: string): unknown => {
   if (!Array.isArray(state["runs"])) {
     return undefined;
   }
@@ -285,7 +273,10 @@ test("quarantines a corrupt store and reports it in the dashboard", async () => 
     },
   });
   await seeded.close();
-  for (const sidecar of [`${storeFile(input)}-wal`, `${storeFile(input)}-shm`]) {
+  for (const sidecar of [
+    `${storeFile(input)}-wal`,
+    `${storeFile(input)}-shm`,
+  ]) {
     rmSync(sidecar, { force: true });
   }
   const garbage = "this is not a sqlite database";

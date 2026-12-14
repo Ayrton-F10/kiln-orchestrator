@@ -23,16 +23,16 @@ Sandcastle is provider-agnostic. It ships with native sandboxes that use your OS
 
 ## Quick start
 
-1. Install the package:
+1. Install the engine and the Kiln CLI. `@f10-io/sandcastle` runs agents in sandboxes. `@f10-io/kiln` provides the `kiln` CLI, the local server, and the dashboard:
 
 ```bash
-npm install --save-dev @ai-hero/sandcastle
+npm install --save-dev @f10-io/sandcastle @f10-io/kiln
 ```
 
-2. Run `npx @ai-hero/sandcastle init`. [Init](./glossary.md#init) is the one-time setup command: it scaffolds a `.sandcastle` directory with all the files needed, lists your OS's native sandbox first, marked "(recommended)", and checks that it works on your machine.
+2. Run `npx @f10-io/kiln init`. [Init](./glossary.md#init) is the one-time setup command: it scaffolds a `.sandcastle` directory with all the files needed, lists your OS's native sandbox first, marked "(recommended)", and checks that it works on your machine.
 
 ```bash
-npx @ai-hero/sandcastle init
+npx @f10-io/kiln init
 ```
 
 3. Copy `.sandcastle/.env.example` to `.sandcastle/.env`, then fill in your default values for `CLAUDE_CODE_OAUTH_TOKEN` (run `claude setup-token` on your host to get one). To use an Anthropic API key instead, uncomment and fill in `ANTHROPIC_API_KEY`. A native sandbox hides your host's stored logins from the agent, so the agent logs in only through these env vars.
@@ -49,8 +49,8 @@ npx tsx .sandcastle/main.mts
 
 ```typescript
 // 4. Run the agent via the JS API
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),

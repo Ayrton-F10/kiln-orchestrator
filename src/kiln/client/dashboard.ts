@@ -3,9 +3,9 @@
  * can read what it created. `trackRun` is unsupported; the server runs no
  * agents in Phase 1. */
 import { basename, join } from "node:path";
-import type { AgentStreamEvent } from "../../AgentStreamEmitter.js";
+import type { AgentStreamEvent, LoggingOption } from "../sandcastle.js";
 import { applyEventToRun } from "../../dashboard/apply-event.js";
-import type { LoggingOption } from "../../run.js";
+
 import type {
   DashboardEvent,
   DashboardRun,

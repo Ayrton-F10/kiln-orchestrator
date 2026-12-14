@@ -17,8 +17,8 @@ import {
   readServerDiscovery,
   serverDiscoveryPath,
   writeServerDiscovery,
-} from "@ai-hero/sandcastle";
-import type { HealthProbe, ServerEntry } from "@ai-hero/sandcastle";
+} from "@f10-io/kiln";
+import type { HealthProbe, ServerEntry } from "@f10-io/kiln";
 
 // Discovery is the file that tells a Kiln client where the local server is.
 // These tests pin its read path — missing, live, stale — and that a write and
@@ -37,7 +37,9 @@ const tempConfigHome = async (): Promise<string> => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   await Promise.all(
-    dirs.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
+    dirs
+      .splice(0)
+      .map(async (dir) => rm(dir, { recursive: true, force: true })),
   );
 });
 
@@ -52,7 +54,9 @@ const entry = (overrides: Partial<ServerEntry> = {}): ServerEntry => ({
 });
 
 /** A probe that reports a server with the given pid. */
-const reportingProbe = (pid: number): HealthProbe => async () => ({ pid });
+const reportingProbe =
+  (pid: number): HealthProbe =>
+  async () => ({ pid });
 
 /** A probe for a server that does not answer. */
 const unreachableProbe: HealthProbe = async () => undefined;

@@ -11,17 +11,17 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type {
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@ai-hero/sandcastle";
 import {
   claudeCode,
   claudeHostSessionPath,
   createBindMountSandboxProvider,
   encodeProjectPath,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type {
+  BindMountSandboxHandle,
+  SandboxProvider,
+} from "@f10-io/sandcastle";
 
 // Claude Code names its session directory after the physical path of its
 // working directory. A repo reached through a symlink (macOS's /tmp ->

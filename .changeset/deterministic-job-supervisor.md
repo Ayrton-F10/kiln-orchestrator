@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": minor
+"@f10-io/kiln": minor
 ---
 
 Supervise orchestration jobs deterministically, and add the `kiln jobs` commands.

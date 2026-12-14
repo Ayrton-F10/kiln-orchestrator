@@ -8,18 +8,19 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import type { Server } from "node:http";
 import { createServer } from "node:http";
+import type { Server } from "node:http";
+
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BindMountSandboxHandle } from "@ai-hero/sandcastle";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   createWorktree,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { BindMountSandboxHandle } from "@f10-io/sandcastle";
 
 // Host git guard behaviour: the git Sandcastle runs on the host for a repo
 // (worktree setup and reuse, status checks, origin refresh, merging back)

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

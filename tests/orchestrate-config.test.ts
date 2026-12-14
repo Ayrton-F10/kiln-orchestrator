@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  defaultSandboxProvider,
-  resolveOrchestrateConfig,
-} from "@ai-hero/sandcastle";
+import { resolveOrchestrateConfig } from "@f10-io/kiln";
+import { defaultSandboxProvider } from "@f10-io/sandcastle";
 
 const DEFAULTS = {
   agents: 4,

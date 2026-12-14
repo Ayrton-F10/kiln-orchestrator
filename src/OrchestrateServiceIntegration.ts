@@ -1,6 +1,6 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
-import type { DisplayService } from "./Display.js";
+import type { DisplayService } from "./kiln/display/Display.js";
 import type {
   OrchestrationPlan,
   SandcastleDashboard,
@@ -14,6 +14,7 @@ import type {
   OrchestrateTask,
   OrchestrateTaskResult,
 } from "./orchestrate/index.js";
+
 import { integrateReviewedJjTask } from "./orchestrate/jj.js";
 import {
   attempt,
@@ -24,8 +25,9 @@ import type {
   OrchestrationState,
   Tracking,
 } from "./OrchestrateServiceShared.js";
+
 import type { Agent, MakeSandbox } from "./OrchestrateServiceSandbox.js";
-import { run } from "./run.js";
+import { run } from "./kiln/sandcastle.js";
 
 const mergePromptInput = (
   completed: readonly OrchestrateTaskResult[],

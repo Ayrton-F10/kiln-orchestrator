@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultSandboxProvider } from "@ai-hero/sandcastle";
+import { defaultSandboxProvider } from "@f10-io/sandcastle";
 import { createTempGitRepo, runCli } from "./helpers/runCli.js";
 
 // `init` has no library API, so these tests drive the real `sandcastle` CLI,
@@ -108,7 +108,7 @@ describe("sandcastle init (non-interactive)", () => {
         "utf8",
       );
       expect(main).toContain(
-        `import { ${provider} } from "@ai-hero/sandcastle/sandboxes/${provider}";`,
+        `import { ${provider} } from "@f10-io/sandcastle/sandboxes/${provider}";`,
       );
       expect(main).not.toMatch(/\bdocker\b/u);
       expect(existsSync(join(repo.dir, ".sandcastle", "Dockerfile"))).toBe(

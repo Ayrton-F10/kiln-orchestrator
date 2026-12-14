@@ -3,9 +3,9 @@ import { NodeContext, NodeRuntime } from "@effect/platform-node";
 import { FetchHttpClient } from "@effect/platform";
 import { Effect, Layer } from "effect";
 import { cli } from "./cli.js";
-import { ClackDisplay } from "./Display.js";
-import { withFriendlyErrors } from "./ErrorHandler.js";
-import { setupTerminalCleanup } from "./terminalCleanup.js";
+import { ClackDisplay } from "./kiln/display/Display.js";
+import { withFriendlyErrors } from "./kiln/errorHandler.js";
+import { setupTerminalCleanup } from "./kiln/terminalCleanup.js";
 
 // Restore terminal state on any exit.
 // @clack/prompts' spinner/taskLog set stdin to raw mode and hide the cursor.

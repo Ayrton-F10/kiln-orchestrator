@@ -20,7 +20,7 @@ Use short sentences. Use the active voice. Use one idea per sentence. Use approv
 
 ## Fork maintenance
 
-`@ai-hero/sandcastle` is the upstream package. This repository is a fork of it.
+`@f10-io/kiln` is the upstream package. This repository is a fork of it.
 
 The goal is to absorb upstream changes with little conflict. Thus, keep the diff to upstream small.
 

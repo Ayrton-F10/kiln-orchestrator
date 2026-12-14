@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": patch
+"@f10-io/kiln": patch
 ---
 
 Fix the opencode provider config landing in the sandbox's working directory when its `HOME` is unset.

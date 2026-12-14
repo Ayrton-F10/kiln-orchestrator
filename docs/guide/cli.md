@@ -1,5 +1,7 @@
 # CLI commands
 
+`@f10-io/kiln` provides the `kiln` CLI. `@f10-io/sandcastle` provides the `sandcastle` CLI for `init` and the image commands, and the engine library used by the examples.
+
 ## `sandcastle init`
 
 ```bash

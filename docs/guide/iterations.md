@@ -3,8 +3,8 @@
 `maxIterations` sets how many [iterations](./glossary.md#iteration) `run()` may run (default `1`). The loop stops sooner when the [agent](./glossary.md#agent) emits the [completion signal](./glossary.md#completion-signal), a marker it prints to say there is nothing left to do:
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 
 const result = await run({
   agent: claudeCode("claude-opus-4-8"),

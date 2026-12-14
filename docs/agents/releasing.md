@@ -5,6 +5,53 @@ Releases go through [changesets](https://github.com/changesets/changesets). On e
 - While `.changeset/` holds unreleased changesets, it opens (or updates) the **Version Packages** PR from `changeset-release/main`. That PR bumps `package.json` and writes `CHANGELOG.md`.
 - Merging that PR is the release: the next run on `main` finds no changesets and publishes to npm (`npx changeset publish`).
 
+## Publish access
+
+This repository publishes two packages:
+
+- `@f10-io/sandcastle`, from `packages/sandcastle`: the run, agent and sandbox execution engine.
+- `@f10-io/kiln`, from the repository root: Kiln orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. Its dsh panel ships inside `dist/dsh-panel`. It depends on the exact version of `@f10-io/sandcastle`.
+
+Publish `@f10-io/sandcastle` before `@f10-io/kiln` when you publish by hand. Changesets releases both in dependency order.
+
+The release workflow needs one of these for both packages:
+
+- an npm automation token with publish access to the `@f10-io` scope, stored as the `NPM_TOKEN` repository secret;
+- npm trusted publishing for `@f10-io/kiln` and `@f10-io/sandcastle`, set to this repository and `.github/workflows/release.yml`.
+
+The workflow publishes with provenance. If the scope or the token is missing, the Version Packages PR still opens, but the publish step fails. Set the token or trusted publisher before you merge that PR.
+
+## Publish from this machine
+
+The GitHub workflow is the normal path. Use the publish script when the workflow cannot publish, or for the first publish.
+
+The script runs the preflight only, unless you pass `--publish`:
+
+```sh
+npm run publish:kiln
+```
+
+The preflight checks the package names, the npm login, the working tree, the published versions, and the pending changesets. It stops on any problem.
+
+To publish, run the checks, build, publish both packages, verify the registry and install the exact version:
+
+```sh
+npm run publish:kiln -- --publish --yes
+```
+
+The preflight checks both package names, that the Kiln dependency pins the engine version, the npm login, the working tree, the published versions, and the pending changesets. To publish, the script runs `npm run typecheck`, `npm test`, `npm run test:local`, and `npm run build`. It publishes `@f10-io/sandcastle` first, then `@f10-io/kiln`, verifies both registry versions, installs the published Kiln version with `npm install --global`, and installs it in the DeepSeek Harness Web profile when that checkout is built.
+
+| Option                       | Description                                                       |
+| ---------------------------- | ----------------------------------------------------------------- |
+| `--skip-local`               | Skip `npm run test:local`. This does not clear a release.         |
+| `--no-install`               | Do not install the published version.                             |
+| `--dsh <path>`               | DeepSeek Harness checkout for the profile install.                |
+| `--otp <code>`               | npm one-time password.                                            |
+| `--tag <tag>`                | npm dist-tag. Default: `latest`.                                  |
+| `--allow-pending-changesets` | Publish with unreleased changesets. Use this only for a snapshot. |
+
+The script refuses a dirty tree. Commit the Version Packages PR first, or run the script on a clean release commit.
+
 ## Before you merge the Version Packages PR
 
 Run the local tests on the PR's branch, with Docker and Podman both running:

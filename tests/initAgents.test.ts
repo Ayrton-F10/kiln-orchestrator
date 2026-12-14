@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import * as sandcastle from "@ai-hero/sandcastle";
+import * as sandcastle from "@f10-io/sandcastle";
 
 // `sandcastle init --agent <name>`: which agents the CLI offers, and what each
 // one scaffolds. The CLI runs from src/main.ts through tsx as a subprocess,
@@ -142,7 +142,7 @@ describe("sandcastle init --agent", () => {
       expect(result).toMatchObject({ exitCode: 0 });
       expect(scaffolded("main.mts")).toMatch(
         new RegExp(
-          `import \\{[^}]*\\b${factory}\\b[^}]*\\} from "@ai-hero/sandcastle";`,
+          `import \\{[^}]*\\b${factory}\\b[^}]*\\} from "@f10-io/sandcastle";`,
           "u",
         ),
       );

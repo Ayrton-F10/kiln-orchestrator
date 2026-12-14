@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createSandbox } from "@ai-hero/sandcastle";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+import { createSandbox } from "@f10-io/sandcastle";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

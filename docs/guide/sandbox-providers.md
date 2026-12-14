@@ -2,26 +2,26 @@
 
 The `sandbox` option on `run()`, `interactive()`, and `createSandbox()` accepts any [sandbox provider](./glossary.md#sandbox-provider), including `noSandbox()`: opt in to running the [agent](./glossary.md#agent) directly on the [host](./glossary.md#host) when isolation is undesired. Built-in providers:
 
-| Provider   | Import path                                | Type                | Accepted by                                 |
-| ---------- | ------------------------------------------ | ------------------- | ------------------------------------------- |
-| Bubblewrap | `@ai-hero/sandcastle/sandboxes/bwrap`      | Native (bind-mount) | `run()`, `createSandbox()`                  |
-| Seatbelt   | `@ai-hero/sandcastle/sandboxes/seatbelt`   | Native (bind-mount) | `run()`, `createSandbox()`                  |
-| Docker     | `@ai-hero/sandcastle/sandboxes/docker`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
-| Podman     | `@ai-hero/sandcastle/sandboxes/podman`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
-| E2B        | `@ai-hero/sandcastle/sandboxes/e2b`        | Isolated            | `run()`, `createSandbox()`                  |
-| Modal      | `@ai-hero/sandcastle/sandboxes/modal`      | Isolated            | `run()`, `createSandbox()`                  |
-| Sprites    | `@ai-hero/sandcastle/sandboxes/sprites`    | Isolated            | `run()`, `createSandbox()`                  |
-| Vercel     | `@ai-hero/sandcastle/sandboxes/vercel`     | Isolated            | `run()`, `createSandbox()`, `interactive()` |
-| No-sandbox | `@ai-hero/sandcastle/sandboxes/no-sandbox` | None                | `run()`, `createSandbox()`, `interactive()` |
+| Provider   | Import path                               | Type                | Accepted by                                 |
+| ---------- | ----------------------------------------- | ------------------- | ------------------------------------------- |
+| Bubblewrap | `@f10-io/sandcastle/sandboxes/bwrap`      | Native (bind-mount) | `run()`, `createSandbox()`                  |
+| Seatbelt   | `@f10-io/sandcastle/sandboxes/seatbelt`   | Native (bind-mount) | `run()`, `createSandbox()`                  |
+| Docker     | `@f10-io/sandcastle/sandboxes/docker`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
+| Podman     | `@f10-io/sandcastle/sandboxes/podman`     | Bind-mount          | `run()`, `createSandbox()`, `interactive()` |
+| E2B        | `@f10-io/sandcastle/sandboxes/e2b`        | Isolated            | `run()`, `createSandbox()`                  |
+| Modal      | `@f10-io/sandcastle/sandboxes/modal`      | Isolated            | `run()`, `createSandbox()`                  |
+| Sprites    | `@f10-io/sandcastle/sandboxes/sprites`    | Isolated            | `run()`, `createSandbox()`                  |
+| Vercel     | `@f10-io/sandcastle/sandboxes/vercel`     | Isolated            | `run()`, `createSandbox()`, `interactive()` |
+| No-sandbox | `@f10-io/sandcastle/sandboxes/no-sandbox` | None                | `run()`, `createSandbox()`, `interactive()` |
 
 [Worktree](./glossary.md#worktree) methods (`wt.run()`, `wt.interactive()`, `wt.createSandbox()`) accept the same providers as their top-level counterparts. `wt.interactive()` defaults to `noSandbox()` when no [sandbox](./glossary.md#sandbox) is specified.
 
 ```typescript
-import { run, interactive, claudeCode } from "@ai-hero/sandcastle";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
-import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
-import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
+import { run, interactive, claudeCode } from "@f10-io/sandcastle";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
+import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
 
 // Pick the native sandbox for this OS, so one main.ts works on macOS and Linux:
 const sandbox = process.platform === "darwin" ? seatbelt() : bwrap();
@@ -91,7 +91,7 @@ For an npm project with a lockfile, run `npm ci` on the host to populate its cac
 Constructing a native provider checks, once per process, that your machine can run it. If it can't, it throws `NativeSandboxUnavailableError`, with a `fixCommand` when there's one to run. It throws before any worktree exists, and it never falls back to running the agent unsandboxed.
 
 ```typescript
-import { NativeSandboxUnavailableError } from "@ai-hero/sandcastle";
+import { NativeSandboxUnavailableError } from "@f10-io/sandcastle";
 
 try {
   bwrap();
@@ -125,8 +125,8 @@ Or, more bluntly, allow user namespaces for every program: `sudo sysctl -w kerne
 E2B's default template has no agent CLI. Its prebuilt `claude` and `codex` templates ship one:
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { e2b } from "@ai-hero/sandcastle/sandboxes/e2b";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { e2b } from "@f10-io/sandcastle/sandboxes/e2b";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -154,8 +154,8 @@ npm install @fly/sprites
 - **No `interactive()`.** Use `run()` or `createSandbox()`.
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { sprites } from "@ai-hero/sandcastle/sandboxes/sprites";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { sprites } from "@f10-io/sandcastle/sandboxes/sprites";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -175,8 +175,8 @@ npm install modal
 ```
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { modal } from "@ai-hero/sandcastle/sandboxes/modal";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { modal } from "@f10-io/sandcastle/sandboxes/modal";
 
 await run({
   agent: claudeCode("claude-opus-4-8"),
@@ -259,7 +259,7 @@ import {
   type BindMountCreateOptions,
   type BindMountSandboxHandle,
   type ExecResult,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
 import { execFile, spawn } from "node:child_process";
 import { copyFile as fsCopyFile, mkdir as fsMkdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -363,7 +363,7 @@ import {
   createIsolatedSandboxProvider,
   type IsolatedSandboxHandle,
   type ExecResult,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
 import { execFile, spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -469,7 +469,7 @@ const tempDir = () =>
 Pass your custom provider via the `sandbox` option — it works the same as the built-in `docker()` provider:
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
+import { run, claudeCode } from "@f10-io/sandcastle";
 
 const result = await run({
   agent: claudeCode("claude-opus-4-8"),

@@ -186,3 +186,65 @@ and Kiln releases.
   available real-agent combination.
 - This is a foundation, not the package cutover: orchestration, dashboard,
   jobs, and CLI are still part of the combined Sandcastle package.
+
+## Published identity and fixed installs
+
+- **Decision (2026-12-14):** the combined package publishes as
+  `@f10-io/kiln`. The private supervision workspace is now
+  `@f10-io/kiln-supervision`, and the dsh panel is
+  `@f10-io/kiln-dsh-panel`. The panel ships inside the package at
+  `dist/dsh-panel`, so one release serves the CLI, the library and the dsh
+  plugin.
+- This is the approved fork-breaking rename. Upstream-owned identifiers
+  changed: the package name and import specifier, the dsh plugin names, the
+  panel package name, the dsh profile rows, the launcher paths, and the
+  template imports. The alternative, a GitHub Release tarball under the
+  upstream name, keeps the diff smaller but does not give a registry package.
+- The dsh installer now takes `--package <spec>` for a fixed release or
+  `--checkout` for a local build. The published mode downloads the archive,
+  extracts the panel, and removes the legacy `@ai-hero` packages from the
+  profile. The launcher no longer installs or builds Kiln by itself;
+  `KILN_DEV=1` starts the checkout build instead.
+- The global `kiln` command is no longer a symlink to the checkout. It is a
+  real install of the packed release archive. A local build cannot change it.
+- The release workflow publishes with `NPM_TOKEN` and provenance. Publication
+  still needs the `@f10-io` npm scope and an automation token or a trusted
+  publisher. The repository has no npm login, so the first registry publish is
+  a manual step.
+- A fixed archive of the current checkout is installed globally and in the
+  local dsh profile. The next release should replace that archive with the
+  exact published version.
+- The local publish path is `npm run publish:kiln`. Without flags, it runs
+  the preflight only. With `--publish --yes`, it runs typecheck, the unit
+  tests, the local Docker/Podman tests, the build, the npm publish, the
+  registry check, and the global and dsh installs. It refuses a dirty tree,
+  an already published version, and pending changesets unless
+  `--allow-pending-changesets` is set.
+
+## Sandcastle package cutover (2026-12-14)
+
+- Added `@f10-io/sandcastle` as a workspace package at `packages/sandcastle`
+  with its own engine-only exports, sandbox subpaths, `sandcastle` binary, and
+  publication metadata. It builds the reusable run, agent, sandbox, Jujutsu,
+  scaffolding, and image helpers from the shared source tree.
+- `@f10-io/kiln` now pins `@f10-io/sandcastle` at the exact same version. Its
+  tsup build externalizes the engine package, and its root entry exports only
+  Kiln's orchestration, dashboard, issue-tracker, and server discovery APIs.
+  Kiln no longer ships the sandbox subpaths or the `sandcastle` binary.
+- All Kiln execution, Git/Jujutsu, environment, init, image, and host-tool
+  calls now go through the narrow Kiln adapter `src/kiln/sandcastle.ts` over
+  the Sandcastle public API. The adapter exposes queued promise calls as the
+  Effect values Kiln composes. Sandcastle's public types stay Effect-free.
+- Kiln keeps its own CLI display, error handler, terminal cleanup, and version
+  module, so its CLI presentation is no longer an engine import.
+- The engine public contract gained narrow additions: the Jujutsu command and
+  workspace API, host git and VCS helpers, environment helpers, init
+  scaffolding helpers, image helpers, the sandbox session helper, and public
+  error shapes. `CreateSandboxOptions` now publicly carries the retained
+  orchestration workspace, and `shellEscape` is public.
+- `run()` and the sandbox helpers were verified in an isolated world through
+  `@f10-io/sandcastle` with opencode and bwrap: the proof file was committed
+  as `KILN-VERIFY-OK`, and the ledger was clean. The Kiln CLI also started
+  from the world's installed package and printed its help.
+- The publish script now checks and publishes `@f10-io/sandcastle` before
+  `@f10-io/kiln`, and verifies both registry versions.

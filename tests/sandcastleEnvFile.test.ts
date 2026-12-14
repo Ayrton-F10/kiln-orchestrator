@@ -12,12 +12,12 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import type { BindMountSandboxHandle } from "@ai-hero/sandcastle";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { BindMountSandboxHandle } from "@f10-io/sandcastle";
 
 // The env a run() injects into its sandbox, from the host repo's
 // .sandcastle/.env (with process.env filling declared-but-empty keys). The

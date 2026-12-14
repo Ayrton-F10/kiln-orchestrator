@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import type { BindMountSandboxProvider } from "@ai-hero/sandcastle";
-import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
-import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
+import type { BindMountSandboxProvider } from "@f10-io/sandcastle";
+import { bwrap } from "@f10-io/sandcastle/sandboxes/bwrap";
+import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
 
 /**
  * The native sandbox providers the containment suite runs against. Each one

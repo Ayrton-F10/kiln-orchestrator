@@ -22,7 +22,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 
-import { readDeclaredEnv } from "./EnvResolver.js";
+import { readDeclaredEnv } from "./kiln/sandcastle.js";
 import { requiredCredential } from "./doctorCatalog.js";
 import { hostChecks } from "./doctorHost.js";
 import { sandboxChecks as doctorSandboxChecks } from "./doctorSandbox.js";
@@ -32,6 +32,7 @@ import type {
   DoctorOptions,
   DoctorReport,
 } from "./doctorReport.js";
+
 import { readPiCatalog } from "./kiln/provision/pi/piConfig.js";
 import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
 

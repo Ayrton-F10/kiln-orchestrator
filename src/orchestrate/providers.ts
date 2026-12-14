@@ -5,16 +5,19 @@ import {
   cursor,
   opencode,
   pi,
-} from "../AgentProvider.js";
-import type { AgentProvider } from "../AgentProvider.js";
-import { getAgent, getSandboxProvider } from "../InitService.js";
-import type { PackageCacheSetting } from "../packageCaches.js";
-import type { SandboxProvider } from "../SandboxProvider.js";
-import { bwrap } from "../sandboxes/bwrap.js";
-import { docker } from "../sandboxes/docker.js";
-import { noSandbox } from "../sandboxes/no-sandbox.js";
-import { podman } from "../sandboxes/podman.js";
-import { seatbelt } from "../sandboxes/seatbelt.js";
+  getAgent,
+  getSandboxProvider,
+  bwrap,
+  docker,
+  noSandbox,
+  podman,
+  seatbelt,
+} from "../kiln/sandcastle.js";
+import type {
+  AgentProvider,
+  PackageCacheSetting,
+  SandboxProvider,
+} from "../kiln/sandcastle.js";
 
 const availableAgents = (): string => listAgentNames().join(", ");
 

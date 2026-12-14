@@ -15,7 +15,7 @@ Every entry gives the **entry point** (what the user calls) and the **proof** (w
 
 ## Driving the JS API in a world
 
-The CLI has only `init` and the image commands (`src/cli.ts:692`); everything else is the JS API. Write a short script in the world's project that imports from `@ai-hero/sandcastle` (the packed build is installed there), commit it as a user would, and run it with the `tsx` verb. A script outside the project can't resolve the package.
+The CLI has only `init` and the image commands (`src/cli.ts:692`); everything else is the JS API. Write a short script in the world's project that imports from `@f10-io/kiln` (the packed build is installed there), commit it as a user would, and run it with the `tsx` verb. A script outside the project can't resolve the package.
 
 Ask the agent for one fixed artefact (one file holding one line, one commit), so the model's wording never decides the verdict.
 

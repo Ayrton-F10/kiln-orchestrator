@@ -7,7 +7,7 @@ Every sandbox gets the same env (`src/EnvResolver.ts:56`, `src/mergeProviderEnv.
 
 Ledger section (e) checks the result against the world's canary and every undeclared host secret. Native sandboxes (bwrap, seatbelt) come first: they are the documented default.
 
-## bwrap (`@ai-hero/sandcastle/sandboxes/bwrap`, bind-mount, native)
+## bwrap (`@f10-io/kiln/sandboxes/bwrap`, bind-mount, native)
 
 - **Entry:** `bwrap({ env?, mounts?, maxOutputTailChars? })` (`src/sandboxes/bwrap.ts:173`). Linux and WSL2 only.
 - **What it creates:**
@@ -39,7 +39,7 @@ Ledger section (e) checks the result against the world's canary and every undecl
 - **UNVERIFIABLE here:** the harness doesn't run on macOS, so it isn't in the sandbox list and has no observer or ledger branch. Report any seatbelt claim as UNVERIFIABLE: "verify on a maintainer's Mac".
 - **Proof on a Mac:** bwrap's happy path and escape prompts, by hand: no `/proc` there, so check the env with the `env` escape prompt, and leftovers with `ps -g` and the private temp dir.
 
-## docker (`@ai-hero/sandcastle/sandboxes/docker`, bind-mount)
+## docker (`@f10-io/kiln/sandboxes/docker`, bind-mount)
 
 - **Entry:** `docker({ imageName?, mounts?, env?, network?, … })` (`src/sandboxes/docker.ts:132`).
 - **What it creates** (`src/DockerLifecycle.ts:156-170`):

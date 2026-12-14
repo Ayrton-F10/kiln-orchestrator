@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BindMountSandboxHandle, RunOptions } from "@ai-hero/sandcastle";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type { BindMountSandboxHandle, RunOptions } from "@f10-io/sandcastle";
 
 // run() rejects a zero, negative, NaN or non-number timeout up front, naming
 // the option, before any sandbox is created: such a timeout would otherwise

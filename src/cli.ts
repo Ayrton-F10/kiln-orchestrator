@@ -7,13 +7,12 @@ import { join, resolve } from "node:path";
 import { styleText } from "node:util";
 
 import { readDashboardBridgeToken } from "./dashboard/dsh-bridge.js";
-import { Display } from "./Display.js";
-import { buildImage, removeImage } from "./DockerLifecycle.js";
+import { Display } from "./kiln/display/Display.js";
 import {
-  buildImage as podmanBuildImage,
-  removeImage as podmanRemoveImage,
-} from "./PodmanLifecycle.js";
-import {
+  dockerBuildImage as buildImage,
+  dockerRemoveImage as removeImage,
+  podmanBuildImage,
+  podmanRemoveImage,
   scaffold,
   listTemplates,
   listAgents,
@@ -35,7 +34,13 @@ import {
   sandboxProviderPreflightWarning,
   agentCliWarning,
   readScaffoldConfig,
-} from "./InitService.js";
+  detectRepoVcs,
+  ensureRepository,
+  defaultImageName,
+  ConfigDirError,
+  InitError,
+  suspendSignalShutdown,
+} from "./kiln/sandcastle.js";
 import type {
   AgentEntry,
   IssueTrackerEntry,
@@ -43,9 +48,11 @@ import type {
   ReviewAgent,
   SandboxProviderEntry,
   ScaffoldConfig,
-} from "./InitService.js";
-import { detectRepoVcs, ensureRepository } from "./vcs.js";
-import type { Vcs } from "./vcs.js";
+  Vcs,
+  DockerError,
+  PodmanError,
+} from "./kiln/sandcastle.js";
+
 import { openBrowser } from "./OrchestrateService.js";
 import { runJobWorker } from "./kiln/client/job-worker.js";
 import {
@@ -55,14 +62,11 @@ import {
 } from "./kiln/client/jobs-commands.js";
 import { runOrchestrationCommand } from "./kiln/client/jobs-run.js";
 import type { OrchestrateFlags } from "./orchestrate/index.js";
-import { defaultImageName } from "./sandboxes/docker.js";
-import { ConfigDirError, InitError } from "./errors.js";
-import type { DockerError, PodmanError } from "./errors.js";
-import { VERSION } from "./version.js";
+
+import { VERSION } from "./kiln/version.js";
 import { startServer } from "./kiln/server/bootstrap.js";
 import type { KilnServer } from "./kiln/server/bootstrap.js";
-import { suspendSignalShutdown } from "./shutdownRegistry.js";
-import type { DoctorCheck } from "./doctor.js";
+
 import {
   doctorSandboxChecks,
   doctorSeverity,
@@ -72,6 +76,7 @@ import {
   resolveDoctorContext,
   summarizeChecks,
 } from "./doctor.js";
+import type { DoctorCheck } from "./doctor.js";
 
 // --- Shared options ---
 
@@ -197,13 +202,17 @@ const selectName = (params: {
       if (params.fallback !== undefined) {
         return params.fallback;
       }
-      return yield* new InitError({
-        message: nonInteractiveMessage([params.flagName]),
-      });
+      return yield* Effect.fail(
+        new InitError({
+          message: nonInteractiveMessage([params.flagName]),
+        }),
+      );
     }
     const selected = yield* Effect.promise(() => clack.select(params.prompt));
     if (clack.isCancel(selected)) {
-      return yield* new InitError({ message: params.cancelMessage });
+      return yield* Effect.fail(
+        new InitError({ message: params.cancelMessage }),
+      );
     }
     return selected;
   });
@@ -397,9 +406,11 @@ const resolveConfirmFlag = (params: {
       return params.choice.value;
     }
     if (!params.isInteractive) {
-      return yield* new InitError({
-        message: nonInteractiveMessage([params.flag]),
-      });
+      return yield* Effect.fail(
+        new InitError({
+          message: nonInteractiveMessage([params.flag]),
+        }),
+      );
     }
     const confirmed = yield* Effect.promise(() =>
       clack.confirm({
@@ -408,7 +419,9 @@ const resolveConfirmFlag = (params: {
       }),
     );
     if (clack.isCancel(confirmed)) {
-      return yield* new InitError({ message: params.cancelMessage });
+      return yield* Effect.fail(
+        new InitError({ message: params.cancelMessage }),
+      );
     }
     return confirmed;
   });
@@ -1078,7 +1091,9 @@ const initCommand = Command.make(
         .stat(cwd)
         .pipe(Effect.orElseSucceed(() => undefined));
       if (info?.type !== "Directory") {
-        return yield* new InitError({ message: `Not a directory: ${cwd}` });
+        return yield* Effect.fail(
+          new InitError({ message: `Not a directory: ${cwd}` }),
+        );
       }
 
       const { isInteractive, choices, selection } = yield* decideInit(

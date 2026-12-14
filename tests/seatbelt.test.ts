@@ -18,8 +18,8 @@ import {
   createWorktree,
   interactive,
   NativeInteractiveNotSupportedError,
-} from "@ai-hero/sandcastle";
-import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
+} from "@f10-io/sandcastle";
+import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

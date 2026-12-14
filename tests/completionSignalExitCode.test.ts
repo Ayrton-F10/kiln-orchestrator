@@ -3,9 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { run } from "@ai-hero/sandcastle";
-import type { AgentProvider } from "@ai-hero/sandcastle";
-import { noSandbox } from "@ai-hero/sandcastle/sandboxes/no-sandbox";
+import { run } from "@f10-io/sandcastle";
+import type { AgentProvider } from "@f10-io/sandcastle";
+
+import { noSandbox } from "@f10-io/sandcastle/sandboxes/no-sandbox";
 
 // An agent that signals completion and then exits non-zero has finished its
 // work. The exit code is reported; the work is kept. See issue #92.

@@ -1,7 +1,11 @@
 import { Effect, Runtime } from "effect";
-import type { JjCommandRunnerOption } from "../JjWorkspaceManager.js";
-import { jjWorkspaceManagerService } from "../JjWorkspaceManager.js";
-import type { RunOptions, RunResult } from "../run.js";
+import { jjWorkspaceManagerService } from "../kiln/sandcastle.js";
+import type {
+  JjCommandRunnerOption,
+  RunOptions,
+  RunResult,
+} from "../kiln/sandcastle.js";
+
 import { createDashboardJj } from "./jj.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
 import { createRegistry } from "./registry.js";
@@ -61,7 +65,9 @@ export const makeWorkspace = (
     const { cwd, owner, persistence } = workspace;
     const { jjCommandRunner } = options;
     if (persistence.prepare !== undefined) {
-      yield* Effect.promise(() => persistence.prepare?.(cwd) ?? Promise.resolve());
+      yield* Effect.promise(
+        () => persistence.prepare?.(cwd) ?? Promise.resolve(),
+      );
     }
     const registry = yield* createRegistry(cwd, owner, persistence);
     const detectedVcs = yield* detectVcs(options, cwd, jjCommandRunner);

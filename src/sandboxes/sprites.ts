@@ -3,7 +3,7 @@
  * SandboxProvider.
  *
  * Usage:
- *   import { sprites } from "@ai-hero/sandcastle/sandboxes/sprites";
+ *   import { sprites } from "@f10-io/sandcastle/sandboxes/sprites";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: sprites() });
  */
 
@@ -17,6 +17,7 @@ import type {
   IsolatedSandboxHandle,
   IsolatedSandboxProvider,
 } from "../SandboxProvider.js";
+
 import { MAX_TAIL_CHARS } from "../boundedTail.js";
 import { execInSprite } from "./spritesExec.js";
 import { registerSpriteDeletion } from "./spritesShutdown.js";
@@ -181,7 +182,7 @@ const makeWorktreeDir = async (sprite: Sprite): Promise<void> => {
  *
  * @example
  * ```ts
- * import { sprites } from "@ai-hero/sandcastle/sandboxes/sprites";
+ *
  *
  * const provider = sprites({ env: { MY_VAR: "value" } });
  * ```

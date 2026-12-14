@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { claudeHostSessionPath, encodeProjectPath } from "@ai-hero/sandcastle";
+import { claudeHostSessionPath, encodeProjectPath } from "@f10-io/sandcastle";
 
 // Expected values were confirmed against real Claude Code 2.1.316 runs
 // (`claude -p` from each directory, then listing ~/.claude/projects).

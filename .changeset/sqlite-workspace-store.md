@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": minor
+"@f10-io/kiln": minor
 ---
 
 Make a SQLite database the workspace store, so the local server owns dashboard state instead of the legacy JSON file.

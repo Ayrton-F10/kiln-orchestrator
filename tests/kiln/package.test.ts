@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import * as Kiln from "@f10-io/kiln";
+import * as Kiln from "@f10-io/kiln-supervision";
 
-describe("@f10-io/kiln package contract", () => {
+describe("@f10-io/kiln-supervision package contract", () => {
   it("exports the supervision model and policy from its public entry point", () => {
     expect(Kiln.parseModel("provider/model#high")).toStrictEqual({
       model: "provider/model",

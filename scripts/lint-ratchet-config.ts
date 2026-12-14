@@ -11,6 +11,8 @@ export interface Exemption {
 /** Effect is run only here. Mirrors the first override in .oxlintrc.json. */
 export const ENTRY_POINTS: readonly string[] = [
   "src/main.ts",
+  "src/sandcastle-main.ts",
+  "src/sandcastle/*.ts",
   "src/run.ts",
   "src/interactive.ts",
   "src/createSandbox.ts",

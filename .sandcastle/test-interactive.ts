@@ -1,4 +1,4 @@
-import * as sandcastle from "@ai-hero/sandcastle";
+import * as sandcastle from "@f10-io/sandcastle";
 
 // /matt-pococks-projects/sandcastle
 const { commits, branch } = await sandcastle.interactive({

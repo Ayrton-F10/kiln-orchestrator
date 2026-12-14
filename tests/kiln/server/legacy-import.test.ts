@@ -13,11 +13,11 @@ import {
   createWorkspaceStore,
   importLegacyDashboardState,
   LEGACY_IMPORT_MARKER,
-} from "@ai-hero/sandcastle/kiln/server/store";
+} from "@f10-io/kiln/kiln/server/store";
 import type {
   StoreEvent,
   WorkspaceStore,
-} from "@ai-hero/sandcastle/kiln/server/store";
+} from "@f10-io/kiln/kiln/server/store";
 
 const roots: string[] = [];
 

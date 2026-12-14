@@ -123,7 +123,7 @@ const newWorld = (): number => {
   console.error(`home:     ${world.home}   (HOME of every verb)`);
   console.error(`image:    ${world.image}   (the default image name here)`);
   console.error(
-    `build:    @ai-hero/sandcastle from ${world.sandcastleCommit.slice(0, 7)}${world.sandcastleDirty ? " + uncommitted changes" : ""}`,
+    `build:    @f10-io/kiln from ${world.sandcastleCommit.slice(0, 7)}${world.sandcastleDirty ? " + uncommitted changes" : ""}`,
   );
   console.error(`run id:   ${world.runId}   <- pass it to every later verb`);
   console.log(world.runId);
@@ -147,8 +147,8 @@ const runIn = async (
         join(
           world.project,
           "node_modules",
-          "@ai-hero",
-          "sandcastle",
+          "@f10-io",
+          "kiln",
           "dist",
           "main.js",
         ),

@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import type { Server } from "node:net";
+
 import { release, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import {
@@ -25,7 +26,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { createSandbox } from "@ai-hero/sandcastle";
+import { createSandbox } from "@f10-io/sandcastle";
 import {
   NATIVE_PROVIDERS,
   assertUsable,

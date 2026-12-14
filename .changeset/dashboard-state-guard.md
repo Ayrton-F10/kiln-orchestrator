@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": patch
+"@f10-io/kiln": patch
 ---
 
 Protect the dashboard state from concurrent writers. A save now takes a

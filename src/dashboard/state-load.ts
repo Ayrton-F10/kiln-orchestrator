@@ -1,6 +1,7 @@
-import type { JjChangeInfo } from "../JjWorkspaceManager.js";
-import type { DashboardOwner } from "./orchestration-recovery.js";
+import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import { dashboardOwnerSchema } from "./orchestration-recovery.js";
+import type { DashboardOwner } from "./orchestration-recovery.js";
+
 import type { DashboardLaunch } from "./registry-types.js";
 import type { PersistedState } from "./state-format.js";
 import type {

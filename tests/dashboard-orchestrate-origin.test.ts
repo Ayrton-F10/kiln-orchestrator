@@ -5,8 +5,8 @@ import { IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startDashboard } from "@ai-hero/sandcastle";
-import type { SandcastleDashboard } from "@ai-hero/sandcastle";
+import { startDashboard } from "@f10-io/kiln";
+import type { SandcastleDashboard } from "@f10-io/kiln";
 
 interface PostResult {
   readonly status: number | undefined;

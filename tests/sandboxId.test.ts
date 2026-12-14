@@ -3,14 +3,15 @@ import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { IsolatedSandboxHandle } from "@ai-hero/sandcastle";
 import {
   createIsolatedSandboxProvider,
   createSandbox,
   createWorktree,
-} from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
-import { podman } from "@ai-hero/sandcastle/sandboxes/podman";
+} from "@f10-io/sandcastle";
+import type { IsolatedSandboxHandle } from "@f10-io/sandcastle";
+
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
+import { podman } from "@f10-io/sandcastle/sandboxes/podman";
 import { setUpFakeEngine } from "./helpers/fakeEngine.js";
 import type { FakeEngineWorld } from "./helpers/fakeEngine.js";
 

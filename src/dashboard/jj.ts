@@ -1,12 +1,16 @@
 /* oxlint-disable eslint/max-lines-per-function */
 import { Effect } from "effect";
 import { join } from "node:path";
-import { hostGit } from "../hostGit.js";
-import { JjError, jjWorkspaceManagerService } from "../JjWorkspaceManager.js";
+import {
+  hostGit,
+  JjError,
+  jjWorkspaceManagerService,
+} from "../kiln/sandcastle.js";
 import type {
   JjChangeInfo,
   JjCommandRunnerOption,
-} from "../JjWorkspaceManager.js";
+} from "../kiln/sandcastle.js";
+
 import type { DashboardRegistry } from "./registry-types.js";
 import { now } from "./run-factory.js";
 import type { DashboardRun } from "./types.js";

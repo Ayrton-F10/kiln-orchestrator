@@ -2,9 +2,10 @@ import { Effect } from "effect";
 import type { SandcastleDashboard } from "./dashboard/types.js";
 import { OrchestrateError } from "./orchestrate/index.js";
 import type { OrchestrateConfig } from "./orchestrate/index.js";
+
 import type { OrchestrateRepoOptions } from "./OrchestrateServicePrepare.js";
 import { attempt } from "./OrchestrateServiceShared.js";
-import { suspendSignalShutdown } from "./shutdownRegistry.js";
+import { suspendSignalShutdown } from "./kiln/sandcastle.js";
 
 /**
  * Start or reuse the local Kiln server and drive it through the remote client.

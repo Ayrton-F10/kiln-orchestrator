@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { sprites } from "@ai-hero/sandcastle/sandboxes/sprites";
+import { sprites } from "@f10-io/sandcastle/sandboxes/sprites";
 
 // sprites() runs the real @fly/sprites SDK against a fake Sprites API: `fetch`
 // and `WebSocket` are stubbed at that network boundary. The fake API creates

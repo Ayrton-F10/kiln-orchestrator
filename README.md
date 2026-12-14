@@ -8,6 +8,11 @@
 
 ## What is Sandcastle?
 
+Sandcastle is split into two packages:
+
+- `@f10-io/sandcastle`: the reusable run, agent and sandbox execution engine, including Jujutsu workspace support.
+- `@f10-io/kiln`: Kiln's orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. It depends on `@f10-io/sandcastle`.
+
 A TypeScript library for orchestrating AI coding agents in isolated sandboxes:
 
 1. You invoke agents with a single `sandcastle.run()`.
@@ -31,6 +36,31 @@ The docs live in [`docs/guide`](./docs/guide), one page per major term, with eve
 - Init: [Init](./docs/guide/init.md)
 - Display: [Run logs](./docs/guide/run-logs.md)
 - Reference: [`run()` and `createSandbox()`](./docs/guide/run.md), [CLI commands](./docs/guide/cli.md), [Glossary](./docs/guide/glossary.md)
+
+## Run a fixed release
+
+Install one exact version. An installed copy does not change when you edit this checkout.
+
+```bash
+npm install --global @f10-io/kiln@<version>
+kiln --version
+```
+
+To use the checkout for development, run its build directly:
+
+```bash
+npm install
+npm run build
+node dist/main.js --version
+```
+
+Do not use `npm link` for the version you run every day. To install the checkout in a DeepSeek Harness profile, use the checkout mode in [Install Kiln in DeepSeek Harness](./docs/install-kiln-in-dsh.md).
+
+For library use, install the engine package directly:
+
+```bash
+npm install --save-dev @f10-io/sandcastle@<version>
+```
 
 ## Development
 

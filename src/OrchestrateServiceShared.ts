@@ -8,8 +8,9 @@ import type {
 } from "./dashboard/types.js";
 import { describeError, OrchestrateError } from "./orchestrate/index.js";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
-import type { LoggingOption } from "./run.js";
-import type { DisplayService } from "./Display.js";
+
+import type { LoggingOption } from "./kiln/sandcastle.js";
+import type { DisplayService } from "./kiln/display/Display.js";
 
 /** Build an Effect from an async thunk, tagging any failure with a label. */
 export const attempt = <A>(label: string, thunk: () => Promise<A>) =>

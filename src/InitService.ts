@@ -4,11 +4,12 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertBwrapUsable } from "./bwrapPreflight.js";
 import { InitError } from "./errors.js";
+import { projectDockerfileSections } from "./projectDockerfile.js";
 import type {
   DockerfileToolchains,
   PackageCacheSetting,
 } from "./projectDockerfile.js";
-import { projectDockerfileSections } from "./projectDockerfile.js";
+
 import { assertSeatbeltUsable } from "./seatbeltPreflight.js";
 import { SANDBOX_REPO_DIR } from "./SandboxFactory.js";
 import { detectRepoVcs, ensureRepository } from "./vcs.js";
@@ -1494,7 +1495,7 @@ const applySandboxOptions = (
   const sandboxOptions = buildSandboxOptions(choices);
   const provider = sandboxProvider.name;
   const importRe = new RegExp(
-    `^import \\{ ${provider} \\} from "@ai-hero/sandcastle/sandboxes/${provider}";$`,
+    `^import \\{ ${provider} \\} from "@f10-io/sandcastle/sandboxes/${provider}";$`,
     "mu",
   );
   return editMainFile(choices, (content) =>

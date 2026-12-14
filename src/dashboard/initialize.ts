@@ -1,9 +1,9 @@
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { join } from "node:path";
-import { initializeWorkspace } from "../InitService.js";
-import type { InitializeWorkspaceOptions } from "../InitService.js";
-import { JjError } from "../JjWorkspaceManager.js";
+import { initializeWorkspace, JjError } from "../kiln/sandcastle.js";
+import type { InitializeWorkspaceOptions } from "../kiln/sandcastle.js";
+
 import { validateOrchestrationState } from "../OrchestrateServicePrepare.js";
 import type { OrchestrateFlags } from "../orchestrate/index.js";
 import type { RouteContext } from "./route-types.js";

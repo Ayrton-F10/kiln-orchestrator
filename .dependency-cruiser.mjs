@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
  * exports and tsup.config.ts `entry` (checked by scripts/entry-points.test.ts).
  */
 export const ENTRY_POINTS =
-  "^src/(index|dsh-dashboard|kiln/(server/(store|bootstrap)|client/dashboard)|sandboxes/(docker|vercel|podman|daytona|e2b|modal|no-sandbox|bwrap|seatbelt|sprites))[.]ts$";
-const KILN_ENTRY_POINT =
-  "^packages/kiln/(src/index[.]ts|dist/index[.]d[.]ts)$";
+  "^src/(index|dsh-dashboard|kiln/(server/(store|bootstrap)|client/dashboard))[.]ts$";
+/** The `@f10-io/sandcastle` entry points: the engine and its sandbox providers. */
+export const SANDCASTLE_ENTRY_POINTS =
+  "^src/(sandcastle|sandboxes/(docker|vercel|podman|daytona|e2b|modal|no-sandbox|bwrap|seatbelt|sprites))[.]ts$";
+const KILN_ENTRY_POINT = "^packages/kiln/(src/index[.]ts|dist/index[.]d[.]ts)$";
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 const config = {
@@ -19,7 +21,7 @@ const config = {
     {
       name: "tests-only-public-api",
       comment:
-        "Tests see each package through its public entry points, imported by package name (@ai-hero/sandcastle, @f10-io/kiln, and @ai-hero/sandcastle/sandboxes/*), and other files under tests/.",
+        "Tests see each package through its public entry points, imported by package name (@f10-io/kiln, @f10-io/kiln-supervision, @f10-io/sandcastle, and @f10-io/sandcastle/sandboxes/*), and other files under tests/.",
       severity: "error",
       from: { path: "^tests/" },
       to: {
@@ -30,7 +32,13 @@ const config = {
           "npm-peer",
           "core",
         ],
-        pathNot: [ENTRY_POINTS, KILN_ENTRY_POINT, "^tests/"],
+        pathNot: [
+          ENTRY_POINTS,
+          SANDCASTLE_ENTRY_POINTS,
+          KILN_ENTRY_POINT,
+          "^packages/sandcastle/dist/",
+          "^tests/",
+        ],
       },
     },
     {
@@ -40,7 +48,7 @@ const config = {
       severity: "error",
       from: { path: "^tests/" },
       to: {
-        path: [ENTRY_POINTS, KILN_ENTRY_POINT],
+        path: [ENTRY_POINTS, SANDCASTLE_ENTRY_POINTS, KILN_ENTRY_POINT],
         dependencyTypesNot: ["aliased-tsconfig-paths"],
       },
     },

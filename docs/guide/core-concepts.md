@@ -3,8 +3,8 @@
 Sandcastle runs on the [host](./glossary.md#host), creates a [sandbox](./glossary.md#sandbox), and invokes an [agent](./glossary.md#agent) inside it. One `run()` call does all three:
 
 ```typescript
-import { run, claudeCode } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { run, claudeCode } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 
 const result = await run({
   agent: claudeCode("claude-opus-4-8"),

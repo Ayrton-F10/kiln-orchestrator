@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { BindMountSandboxHandle } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import type { BindMountSandboxHandle } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 import { describeContainerProvider } from "./helpers/containerProviderSpec.js";
 import {
   WORKSPACE,

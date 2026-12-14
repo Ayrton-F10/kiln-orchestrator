@@ -9,7 +9,7 @@
 
 import type { FileSystem, HttpClient } from "@effect/platform";
 import { Data, Effect } from "effect";
-import type { Display } from "../../Display.js";
+import type { Display } from "../display/Display.js";
 import { orchestrateRepo } from "../../OrchestrateServiceRun.js";
 import { readServerEntry } from "../server/discovery.js";
 import { jobFlagsSchema, toOrchestrateFlags } from "../server/job-payload.js";

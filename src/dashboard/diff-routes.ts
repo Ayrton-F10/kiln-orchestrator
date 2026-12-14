@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { JjError } from "../JjWorkspaceManager.js";
+import type { JjError } from "../kiln/sandcastle.js";
 import { json } from "./http.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import type { RouteContext } from "./route-types.js";

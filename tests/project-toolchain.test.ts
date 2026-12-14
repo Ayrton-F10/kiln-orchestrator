@@ -4,7 +4,7 @@ import {
   packageManagerFor,
   projectPackageCaches,
   toolchainsFor,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
 
 // What a project needs from the host: the toolchains its manifests name, and
 // where each tool's package cache lives.

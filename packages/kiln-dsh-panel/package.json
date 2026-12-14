@@ -1,5 +1,5 @@
 {
-  "name": "@ai-hero/kiln-dsh-panel",
+  "name": "@f10-io/kiln-dsh-panel",
   "version": "0.0.0",
   "description": "Native Kiln orchestration panel for DeepSeek Harness Web",
   "type": "module",

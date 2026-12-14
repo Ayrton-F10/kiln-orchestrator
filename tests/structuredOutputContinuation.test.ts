@@ -9,17 +9,17 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type {
-  BindMountSandboxHandle,
-  SandboxProvider,
-} from "@ai-hero/sandcastle";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   claudeCode,
   createBindMountSandboxProvider,
   Output,
   run,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
+import type {
+  BindMountSandboxHandle,
+  SandboxProvider,
+} from "@f10-io/sandcastle";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 // Claude Code can continue one reply across several assistant messages, and
 // its final `result` event repeats only the last one. run() reads the whole

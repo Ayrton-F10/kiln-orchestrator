@@ -5,7 +5,7 @@ import type {
   BindMountSandboxHandle,
   ExecResult,
   SandboxProvider,
-} from "@ai-hero/sandcastle";
+} from "@f10-io/sandcastle";
 import { inject, onTestFinished } from "vitest";
 import { command } from "./command.js";
 import type { Engine, EngineImages } from "./engines.js";

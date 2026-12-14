@@ -13,7 +13,7 @@ A **world** is one run's isolated playground. It lives under `$TMPDIR/sandcastle
 
 - a scratch git project with a commit on `main`;
 - a local bare remote as its `origin`;
-- the Sandcastle under test, packed and installed into the project as `@ai-hero/sandcastle`, the way a user installs it;
+- the Sandcastle under test, packed and installed into the project as `@f10-io/kiln`, the way a user installs it;
 - a HOME and a TMPDIR (`<world>/tmp`) of its own.
 
 Inside a world you verify freely, as a user would: run `sandcastle init`, write prompts, commit, write a script that calls `run()`, run it twice, break it on purpose. Nothing you do reaches this checkout, Matt's HOME, or a real remote, and the ledger proves it.

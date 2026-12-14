@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { serverDiscoveryPath } from "@ai-hero/sandcastle";
-import type { OrchestrationPlan } from "@ai-hero/sandcastle";
-import { createRemoteDashboard } from "@ai-hero/sandcastle/kiln/client/dashboard";
-import { startServer } from "@ai-hero/sandcastle/kiln/server/bootstrap";
-import type { KilnServer } from "@ai-hero/sandcastle/kiln/server/bootstrap";
+import { serverDiscoveryPath } from "@f10-io/kiln";
+import type { OrchestrationPlan } from "@f10-io/kiln";
+import { createRemoteDashboard } from "@f10-io/kiln/kiln/client/dashboard";
+import { startServer } from "@f10-io/kiln/kiln/server/bootstrap";
+import type { KilnServer } from "@f10-io/kiln/kiln/server/bootstrap";
 
 // The remote client posts to a real server, so the default timeout is too
 // tight when the suite runs in parallel.
@@ -152,7 +152,9 @@ describe("remote dashboard client", () => {
     await dashboard.flush();
 
     const state = await stateOf(server);
-    const runEntry = state.runs.find((candidate) => candidate.runId === "run-a");
+    const runEntry = state.runs.find(
+      (candidate) => candidate.runId === "run-a",
+    );
     const planEntry = state.plans.find(
       (candidate) => candidate.orchestrationId === "orch-1",
     );

@@ -9,7 +9,7 @@
  *   node --import tsx tests/helpers/holdNativeSandbox.ts <provider> <repo> <seconds>
  */
 
-import { createSandbox } from "@ai-hero/sandcastle";
+import { createSandbox } from "@f10-io/sandcastle";
 import { NATIVE_PROVIDERS } from "./nativeProviders.js";
 
 const [providerName, repo, seconds] = process.argv.slice(2);

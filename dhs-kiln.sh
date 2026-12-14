@@ -4,6 +4,7 @@ set -euo pipefail
 usage() {
   echo "Usage: $0 [deepseek-harness checkout] [project directory]"
   echo "Defaults: \$HOME/projects/deepseek-harness and the current directory."
+  echo "Set KILN_DEV=1 to start the checkout's build instead of the installed profile copy."
 }
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
@@ -70,10 +71,13 @@ if ! dsh_built >/dev/null 2>&1; then
   fi
 fi
 
-# Use the installed Kiln build for both halves of the integration.
-modules=$DSH_HOME/profiles/web/node_modules/@ai-hero
-owner=$modules/sandcastle/dist/main.js
+# The dsh profile owns the installed Kiln. The checkout is only for development.
+modules=$DSH_HOME/profiles/web/node_modules/@f10-io
+owner=$modules/kiln/dist/main.js
 panel=$modules/kiln-dsh-panel/client.js
+if [[ ${KILN_DEV:-0} == 1 ]]; then
+  owner=$kiln_dir/dist/main.js
+fi
 resolved_port() {
   dsh --profile web --dump-config |
     (
@@ -84,8 +88,8 @@ resolved_port() {
         const rows = parse(readFileSync(0, "utf8"), {
           customTags: [{ tag: "tag:yaml.org,2002:js", resolve: (value) => ({ expression: value }) }],
         });
-        const plugin = rows.find((row) => row.name === "@ai-hero/sandcastle/dsh-dashboard");
-        const panel = rows.find((row) => row.name === "@ai-hero/kiln-dsh-panel");
+        const plugin = rows.find((row) => row.name === "@f10-io/kiln/dsh-dashboard");
+        const panel = rows.find((row) => row.name === "@f10-io/kiln-dsh-panel");
         if (!plugin || !panel) {
           console.log("missing");
         } else if (plugin.disabled === true) {
@@ -101,17 +105,24 @@ resolved_port() {
     )
 }
 
+missing_install() {
+  cat >&2 <<EOF
+Kiln is not installed in the dsh Web profile at $DSH_HOME.
+Install a fixed release:
+  npx tsx "$kiln_dir/scripts/install-kiln-in-dsh.ts" "$dsh_dir" --package @f10-io/kiln@<version>
+Or install this checkout for development:
+  npx tsx "$kiln_dir/scripts/install-kiln-in-dsh.ts" "$dsh_dir" --checkout
+This launcher does not build the checkout by itself.
+EOF
+  exit 1
+}
+
 if [[ ! -f $owner || ! -f $panel || ! -f $KILN_DSH_TOKEN_FILE ]]; then
-  node "$kiln_dir/scripts/install-kiln-in-dsh.mjs" "$dsh_dir"
+  missing_install
 fi
 port=$(resolved_port)
 if [[ $port == missing ]]; then
-  node "$kiln_dir/scripts/install-kiln-in-dsh.mjs" "$dsh_dir"
-  port=$(resolved_port)
-fi
-if [[ $port == missing ]]; then
-  echo "The Kiln plugin is missing from the resolved dsh Web profile." >&2
-  exit 1
+  missing_install
 fi
 
 scratch=$(mktemp -d)

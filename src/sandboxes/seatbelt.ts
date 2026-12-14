@@ -2,7 +2,7 @@
  * Seatbelt sandbox provider — a native sandbox provider for macOS.
  *
  * Usage:
- *   import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
+ *   import { seatbelt } from "@f10-io/sandcastle/sandboxes/seatbelt";
  *   await run({ agent: claudeCode("claude-opus-4-8"), sandbox: seatbelt() });
  * Each `exec` runs under the system `sandbox-exec` with a deny-by-default
  * profile: the system toolchain read-only, the worktree and git dirs

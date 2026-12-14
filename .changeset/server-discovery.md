@@ -1,5 +1,5 @@
 ---
-"@ai-hero/sandcastle": minor
+"@f10-io/kiln": minor
 ---
 
 Add a server discovery file so Kiln clients can find the local server. It lives at `$XDG_CONFIG_HOME/kiln/server.json` (falling back to `~/.config/kiln/server.json`) and records the server's URL, pid, bearer token, generation, start time and version. It is written atomically, so a reader never sees a half-written entry, and it is created owner-only because the token authenticates the server's ingest endpoints.

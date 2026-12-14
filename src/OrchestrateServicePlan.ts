@@ -10,7 +10,7 @@ import {
   fetchIssue,
   indexPlan,
 } from "./OrchestrateServiceDeclaredPlan.js";
-import type { DisplayService } from "./Display.js";
+import type { DisplayService } from "./kiln/display/Display.js";
 import {
   describeError,
   expandPlan,
@@ -25,6 +25,7 @@ import type {
   OrchestrateTask,
   PlanNode,
 } from "./orchestrate/index.js";
+
 import {
   attempt,
   finishPhase,
@@ -36,13 +37,13 @@ import type {
   OrchestrationState,
   Tracking,
 } from "./OrchestrateServiceShared.js";
+
 import type {
   Agent,
   MakeSandbox,
   SandboxProviderFactory,
 } from "./OrchestrateServiceSandbox.js";
-import { Output } from "./Output.js";
-import { run } from "./run.js";
+import { Output, run } from "./kiln/sandcastle.js";
 
 export interface PhasesParams {
   readonly cwd: string;

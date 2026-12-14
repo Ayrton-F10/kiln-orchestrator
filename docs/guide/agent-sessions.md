@@ -3,8 +3,8 @@
 Sandcastle captures the [agent session](./glossary.md#agent-session), the [agent](./glossary.md#agent)'s own record of the conversation, after each [iteration](./glossary.md#iteration). Continue it with `resume()` on the result:
 
 ```typescript
-import { run, codex } from "@ai-hero/sandcastle";
-import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
+import { run, codex } from "@f10-io/sandcastle";
+import { docker } from "@f10-io/sandcastle/sandboxes/docker";
 
 const first = await run({
   agent: codex("gpt-5.4"),

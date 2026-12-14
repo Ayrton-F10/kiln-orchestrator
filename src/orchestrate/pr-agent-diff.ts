@@ -8,8 +8,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Effect } from "effect";
-import { hostGit } from "../hostGit.js";
-import { jjCommandRunnerService } from "../JjWorkspaceManager.js";
+import { hostGit, jjCommandRunnerService } from "../kiln/sandcastle.js";
+
 import { describeError, OrchestrateError } from "./config.js";
 import type { PrAgentReviewRequest } from "./pr-agent-paths.js";
 

@@ -21,9 +21,9 @@ import type {
   SupervisionInput,
   SupervisionOutcome,
   SupervisionTask,
-} from "@f10-io/kiln";
+} from "@f10-io/kiln-supervision";
 import { latest, runsFor, toRun } from "./kiln/supervision/live.js";
-import { superviseFailure } from "@f10-io/kiln";
+import { superviseFailure } from "@f10-io/kiln-supervision";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
 import { runSupervisorInSandbox } from "./OrchestrateServiceSupervisionModel.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";
@@ -73,25 +73,25 @@ const inputFor = (params: {
 }): SupervisionInput => {
   const { request, planTask, run, runs } = params;
   return {
-  root: request.root,
-  orchestration: {
-    id: request.plan.orchestrationId,
-    name: request.plan.name,
-    issueRef: request.plan.issueRef,
-    outcome: request.plan.outcome?.status,
-  },
-  run: toRun(run),
-  task: taskOf(planTask, request.result),
-  siblings: runs
-    .filter((sibling) => sibling.runId !== run.runId)
-    .map((sibling) => toRun(sibling)),
-  now: request.now,
-  runModel: runSupervisorInSandbox({
-    sandbox: request.sandbox,
-    agentName: request.agentName,
-    supervisorModel: request.supervisorModel,
-    workerModel: request.workerModel,
-  }),
+    root: request.root,
+    orchestration: {
+      id: request.plan.orchestrationId,
+      name: request.plan.name,
+      issueRef: request.plan.issueRef,
+      outcome: request.plan.outcome?.status,
+    },
+    run: toRun(run),
+    task: taskOf(planTask, request.result),
+    siblings: runs
+      .filter((sibling) => sibling.runId !== run.runId)
+      .map((sibling) => toRun(sibling)),
+    now: request.now,
+    runModel: runSupervisorInSandbox({
+      sandbox: request.sandbox,
+      agentName: request.agentName,
+      supervisorModel: request.supervisorModel,
+      workerModel: request.workerModel,
+    }),
   };
 };
 

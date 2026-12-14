@@ -200,16 +200,21 @@ export const checkoutStatus = (): string[] =>
 // --- Creating and loading ------------------------------------------------------
 
 /** Pack the Sandcastle under test into `dir`, as npm would publish it. */
-const packSandcastle = (dir: string): string =>
+const packSandcastle = (dir: string, cwd: string = REPO_ROOT): string =>
   join(
     dir,
     must("npm", ["pack", "--silent", "--pack-destination", dir], {
-      cwd: REPO_ROOT,
+      cwd,
       timeoutMs: 300_000,
     })
       .split("\n")
       .pop() ?? "",
   );
+
+const worldTarballs = (dir: string) => ({
+  sandcastleTgz: packSandcastle(dir, join(REPO_ROOT, "packages", "sandcastle")),
+  kilnTgz: packSandcastle(dir),
+});
 
 /**
  * A fresh project at `project` with `tgz` installed, committed and pushed to
@@ -219,17 +224,29 @@ const initProject = ({
   project,
   projectName,
   remote,
-  tgz,
+  kilnTgz,
+  sandcastleTgz,
 }: {
   readonly project: string;
   readonly projectName: string;
   readonly remote: string;
-  readonly tgz: string;
+  readonly kilnTgz: string;
+  readonly sandcastleTgz: string;
 }): void => {
+  const sandcastleSpec = `file:${sandcastleTgz}`;
   writeFileSync(
     join(project, "package.json"),
     `${JSON.stringify(
-      { name: projectName, private: true, type: "module" },
+      {
+        name: projectName,
+        private: true,
+        type: "module",
+        devDependencies: {
+          "@f10-io/sandcastle": sandcastleSpec,
+          "@f10-io/kiln": `file:${kilnTgz}`,
+        },
+        overrides: { "@f10-io/sandcastle": sandcastleSpec },
+      },
       null,
       2,
     )}\n`,
@@ -240,18 +257,10 @@ const initProject = ({
   git("init", "-q", "-b", "main");
   git("config", "user.email", "verify@sandcastle.local");
   git("config", "user.name", "Sandcastle Verify");
-  must(
-    "npm",
-    [
-      "install",
-      "--no-audit",
-      "--no-fund",
-      "--prefer-offline",
-      "--save-dev",
-      tgz,
-    ],
-    { cwd: project, timeoutMs: 600_000 },
-  );
+  must("npm", ["install", "--no-audit", "--no-fund", "--prefer-offline"], {
+    cwd: project,
+    timeoutMs: 600_000,
+  });
   git("add", "-A");
   git("commit", "-q", "-m", "initial commit");
   must("git", ["init", "-q", "--bare", "-b", "main", remote], {
@@ -260,6 +269,14 @@ const initProject = ({
   git("remote", "add", "origin", remote);
   git("push", "-q", "-u", "origin", "main");
 };
+
+const worldBaseline = (remote: string): World["baseline"] => ({
+  remoteRefs: remoteRefs(remote),
+  checkoutStatus: checkoutStatus(),
+  containers: listContainers(),
+  images: listImages(),
+  tmpEntries: listTmpEntries(),
+});
 
 /** Create a world from this checkout's current `dist`. */
 export const createWorld = (): World => {
@@ -280,7 +297,12 @@ export const createWorld = (): World => {
   for (const d of [project, home, logs, tmp]) {
     mkdirSync(d, { recursive: true });
   }
-  initProject({ project, projectName, remote, tgz: packSandcastle(dir) });
+  initProject({
+    project,
+    projectName,
+    remote,
+    ...worldTarballs(dir),
+  });
 
   const world: World = {
     runId,
@@ -296,13 +318,7 @@ export const createWorld = (): World => {
     sandcastleDirty: checkoutStatus().length > 0,
     createdAt: now.toISOString(),
     canary: `canary-${randomBytes(12).toString("hex")}`,
-    baseline: {
-      remoteRefs: remoteRefs(remote),
-      checkoutStatus: checkoutStatus(),
-      containers: listContainers(),
-      images: listImages(),
-      tmpEntries: listTmpEntries(),
-    },
+    baseline: worldBaseline(remote),
   };
   saveWorld(world);
   return world;
