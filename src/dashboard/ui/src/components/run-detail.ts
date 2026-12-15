@@ -42,6 +42,7 @@ const styles = `
   review-report { margin: 18px 20px; }
   issue-link { display: inline-block; margin-top: 12px; }
   button { color: var(--danger); background: var(--danger-surface); border: 0; border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer; padding: 5px 9px; }
+  button:disabled { opacity: .6; cursor: wait; }
   .rerun { color: var(--accent); background: var(--bg); }
   .rerun:hover:enabled { background: var(--hover); }
   .rerun:disabled { opacity: .6; cursor: wait; }
@@ -51,6 +52,7 @@ const styles = `
 
 export class RunDetail extends HTMLElement {
   rerun?: (runId: string) => Promise<void>;
+  abortPending = false;
   job?: JobLoader;
   cwd = "";
   orchestrationTitle: string | undefined;
@@ -236,6 +238,7 @@ export class RunDetail extends HTMLElement {
     const markup = overviewMarkup(run, {
       orchestrationTitle: this.orchestrationTitle,
       pending: this.rerunning.has(run.runId),
+      abortPending: this.abortPending,
       rerunError:
         this.rerunError?.runId === run.runId
           ? this.rerunError.message

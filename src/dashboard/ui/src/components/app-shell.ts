@@ -29,6 +29,8 @@ import type { Workspace } from "./workspace-tabs.js";
 
 export class AppShell extends ShellElement {
   private source: DataSource = createDataSource();
+  private readonly aborting = new Set<string>();
+  private actionError: string | null = null;
   constructor() {
     super();
     defineThemeToggle();
@@ -98,6 +100,8 @@ export class AppShell extends ShellElement {
     this.state.error = null;
     this.selectedOrchestrationId = null;
     this.successBanner = "";
+    this.aborting.clear();
+    this.actionError = null;
     const source = createDataSource(cwd);
     this.source = source;
     this.render();
@@ -237,8 +241,29 @@ export class AppShell extends ShellElement {
       .querySelector<HTMLElement>(selector)
       ?.focus({ preventScroll: true });
   }
-  protected abortRun(runId: string): void {
-    void this.source.abort(runId);
+  protected async abortRun(runId: string): Promise<void> {
+    const { source } = this;
+    if (this.aborting.has(runId)) {
+      return;
+    }
+    this.aborting.add(runId);
+    this.actionError = null;
+    this.render();
+    try {
+      await source.abort(runId);
+    } catch (error) {
+      if (this.source === source && this.isConnected) {
+        this.actionError =
+          error instanceof Error ? error.message : String(error);
+      }
+    } finally {
+      if (this.source === source) {
+        this.aborting.delete(runId);
+      }
+      if (this.source === source && this.isConnected) {
+        this.render();
+      }
+    }
   }
   protected render(): void {
     renderShell({
@@ -252,9 +277,11 @@ export class AppShell extends ShellElement {
       successBanner: this.successBanner,
       settingsOpen: this.settings.hidden === false,
       workspaceLabel: this.tabs.workspace?.label,
+      abortingRunIds: this.aborting,
     });
     renderShellBanners(this.root, {
       error: this.state.error,
+      actionError: this.actionError,
       success: this.successBanner,
       stateError: this.state.stateError,
     });
@@ -262,6 +289,7 @@ export class AppShell extends ShellElement {
   protected renderBanners(): void {
     renderShellBanners(this.root, {
       error: this.state.error,
+      actionError: this.actionError,
       success: this.successBanner,
       stateError: this.state.stateError,
     });

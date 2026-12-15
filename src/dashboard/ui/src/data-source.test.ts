@@ -141,6 +141,47 @@ test("treats a missing job as no job", async () => {
   expect(result).toBeUndefined();
 });
 
+test("aborts a run with a POST request for the workspace", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ ok: true }));
+  vi.stubGlobal("fetch", fetcher);
+  await expect(
+    new RealDataSource("/project").abort("run/one"),
+  ).resolves.toBeUndefined();
+  const [url, init] = firstCall(fetcher.mock.calls);
+  expect(url).toBe("/api/runs/run%2Fone/abort?cwd=%2Fproject");
+  expect(init?.method).toBe("POST");
+});
+
+test.each([
+  [404, "Run not found"],
+  [409, "This run is no longer active."],
+])(
+  "shows the server message when abort returns %i",
+  async (status, message) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        Response.json({ error: message }, { status }),
+      ),
+    );
+    await expect(new RealDataSource("/project").abort("r1")).rejects.toThrow(
+      message,
+    );
+  },
+);
+
+test("reports a network failure when abort cannot reach the server", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => {
+      throw new Error("network down");
+    }),
+  );
+  await expect(new RealDataSource("/project").abort("r1")).rejects.toThrow(
+    "network down",
+  );
+});
+
 test("reopens the prefixed event stream after Kiln returns a 503", async () => {
   vi.useFakeTimers();
   const originalUrl = location.href;

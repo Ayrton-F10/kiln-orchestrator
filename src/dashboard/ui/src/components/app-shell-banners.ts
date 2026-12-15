@@ -6,6 +6,7 @@ const escapeHtml = (value: string): string =>
 
 export interface ShellBannerInput {
   readonly error: string | null;
+  readonly actionError: string | null;
   readonly success: string;
   readonly stateError: string | null;
 }
@@ -15,6 +16,11 @@ const bannerParts = (input: ShellBannerInput): string[] => {
   if (input.error !== null) {
     parts.push(
       `<div class="banner error">Failed to load runs. ${escapeHtml(input.error)} <button type="button" data-retry>Retry</button></div>`,
+    );
+  }
+  if (input.actionError !== null && input.actionError !== "") {
+    parts.push(
+      `<div class="banner error" role="alert">${escapeHtml(input.actionError)}</div>`,
     );
   }
   if (input.stateError !== null && input.stateError !== "") {

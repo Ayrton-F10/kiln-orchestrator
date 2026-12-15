@@ -2,6 +2,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, Layer, ManagedRuntime, Ref } from "effect";
 import { SilentDisplay } from "../kiln/display/Display.js";
 import type { DisplayEntry } from "../kiln/display/DisplayService.js";
+import { canonicalIssueRef } from "../kiln/sandcastle.js";
 import { orchestratePrompt, orchestrateRepo } from "../OrchestrateService.js";
 import type { OrchestrateRepoOptions } from "../OrchestrateService.js";
 import type { DashboardLaunch, DashboardRegistry } from "./registry-types.js";
@@ -25,9 +26,10 @@ const recordLaunchFailure = (input: {
   readonly dashboard: SandcastleDashboard;
   readonly orchestrationId: string;
   readonly orchestrationName: string;
+  readonly issueRef: string | undefined;
   readonly error: unknown;
 }): void => {
-  const { dashboard, orchestrationId, orchestrationName } = input;
+  const { dashboard, orchestrationId, orchestrationName, issueRef } = input;
   const runId = `${orchestrationId}:planner`;
   const message =
     input.error instanceof Error ? input.error.message : String(input.error);
@@ -40,6 +42,9 @@ const recordLaunchFailure = (input: {
     const entry = dashboard.runs.get(runId);
     if (entry === undefined) {
       return;
+    }
+    if (issueRef !== undefined) {
+      entry.issueRef = issueRef;
     }
     entry.status = "failed";
     entry.error = message;
@@ -88,6 +93,10 @@ const launchFailureHandler =
           dashboard: input.dashboard,
           orchestrationId: input.orchestrationId,
           orchestrationName: launchName(input.launch.name),
+          issueRef:
+            input.launch.flags.issue === undefined
+              ? undefined
+              : canonicalIssueRef(input.launch.flags.issue),
           error,
         });
       }

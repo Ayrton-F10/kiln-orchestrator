@@ -81,6 +81,27 @@ describe("groupRuns", () => {
     expect(grouped.orchestrations[0].issue).toStrictEqual(issue);
   });
 
+  it("keeps a failed pre-plan launch linked to its issue and failed", () => {
+    const grouped = groupRuns(
+      [
+        run("planner", "planner", {
+          overrides: {
+            status: "failed",
+            issueRef: "o/r#7",
+            error: "Planner failed",
+          },
+        }),
+      ],
+      [],
+    );
+    expect(grouped.orchestrations).toHaveLength(1);
+    expect(grouped.orchestrations[0]).toMatchObject({
+      issueRef: "o/r#7",
+      status: "failed",
+      globalChips: [{ phase: "planner", status: "failed" }],
+    });
+  });
+
   it("binds runs to their declared deliverable and phase", () => {
     const grouped = groupRuns(
       [

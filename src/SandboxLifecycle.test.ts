@@ -18,7 +18,7 @@ import { SilentDisplay } from "./Display.js";
 import type { DisplayEntry } from "./Display.js";
 import type { ExecResult, SandboxService } from "./SandboxFactory.js";
 import { makeLocalSandbox } from "./testSandbox.js";
-import { SyncError } from "./errors.js";
+import { AgentError, SyncError } from "./errors.js";
 import { withSandboxLifecycle, runHostHooks } from "./SandboxLifecycle.js";
 
 /**
@@ -958,6 +958,51 @@ describe("withSandboxLifecycle (worktree mode)", () => {
         ).pipe(Effect.provide(testDisplayLayer)),
       ),
     ).rejects.toThrow("sync failed");
+  });
+
+  it("attempts applyToHost when work fails and preserves the work failure if sync fails", async () => {
+    const { hostDir, worktreeDir, sandbox } = await setupWorktree();
+    let synced = false;
+
+    const error = await Effect.runPromise(
+      withSandboxLifecycle(
+        {
+          hostRepoDir: hostDir,
+          sandboxRepoDir: worktreeDir,
+          applyToHost: () =>
+            Effect.sync(() => {
+              synced = true;
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(new SyncError({ message: "sync failed" })),
+              ),
+            ),
+        },
+        sandbox,
+        () => Effect.fail(new AgentError({ message: "agent failed" })),
+      ).pipe(Effect.provide(testDisplayLayer)),
+    ).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    );
+
+    expect(synced).toBe(true);
+    expect(String(error)).toContain("agent failed");
+    expect(String(error)).not.toContain("sync failed");
+  });
+
+  it("keeps a work failure when applyToHost is not provided", async () => {
+    const { hostDir, worktreeDir, sandbox } = await setupWorktree();
+
+    await expect(
+      Effect.runPromise(
+        withSandboxLifecycle(
+          { hostRepoDir: hostDir, sandboxRepoDir: worktreeDir },
+          sandbox,
+          () => Effect.fail(new AgentError({ message: "agent failed" })),
+        ).pipe(Effect.provide(testDisplayLayer)),
+      ),
+    ).rejects.toThrow("agent failed");
   });
 
   it("logs 'No commits to sync out' when applyToHost is provided but no commits", async () => {

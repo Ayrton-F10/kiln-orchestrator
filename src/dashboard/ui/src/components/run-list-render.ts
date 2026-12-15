@@ -124,6 +124,7 @@ interface OrchestrationCardElement extends HTMLElement {
 interface RunCardElement extends HTMLElement {
   run: DashboardRun | null;
   active: boolean;
+  abortPending: boolean;
 }
 
 const isOrchestrationCard = (
@@ -152,6 +153,7 @@ export interface RenderItemsInput {
   readonly existing: Map<string, HTMLElement>;
   readonly selectedRunId: string | null;
   readonly selectedOrchestrationId: string | null;
+  readonly abortingRunIds: ReadonlySet<string>;
   readonly compact: boolean;
 }
 const createCard = (item: ListItem, input: RenderItemsInput): HTMLElement => {
@@ -179,6 +181,7 @@ const showItem = (
   if (isRunCard(entry)) {
     entry.run = item.run;
     entry.active = item.run.runId === input.selectedRunId;
+    entry.abortPending = input.abortingRunIds.has(item.run.runId);
   }
 };
 
@@ -255,6 +258,7 @@ export interface RenderSectionsInput {
   readonly groupByStatus: boolean;
   readonly selectedRunId: string | null;
   readonly selectedOrchestrationId: string | null;
+  readonly abortingRunIds: ReadonlySet<string>;
   readonly compact: boolean;
 }
 
@@ -268,6 +272,7 @@ const itemsInput = (
   existing: input.existing,
   selectedRunId: input.selectedRunId,
   selectedOrchestrationId: input.selectedOrchestrationId,
+  abortingRunIds: input.abortingRunIds,
   compact: input.compact,
 });
 

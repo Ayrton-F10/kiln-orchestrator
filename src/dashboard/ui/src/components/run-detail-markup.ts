@@ -15,6 +15,7 @@ import type {
 export interface OverviewOptions {
   readonly orchestrationTitle: string | undefined;
   readonly pending: boolean;
+  readonly abortPending: boolean;
   readonly rerunError: string | undefined;
 }
 
@@ -39,14 +40,18 @@ const contextLine = (run: DashboardRun, name: string | undefined): string => {
     .join(" · ");
 };
 
-const factsMarkup = (run: DashboardRun, pending: boolean): string => `
+const factsMarkup = (
+  run: DashboardRun,
+  pending: boolean,
+  abortPending: boolean,
+): string => `
       <dl class="facts">
         <div><dt>Run ID</dt><dd><code>${escapeHtml(run.displayId ?? run.runId)}</code></dd></div>
         <div><dt>Started</dt><dd><time datetime="${escapeHtml(run.startedAt)}">${formatRunDate(run.startedAt)}</time></dd></div>
         <div><dt>Duration</dt><dd class="duration"></dd></div>
         <div><dt>Iteration</dt><dd>${run.iteration}</dd></div>
         <div><dt>Workspace</dt><dd>${escapeHtml(run.workspaceName ?? "Working copy")}</dd></div>
-        ${run.status === "running" ? '<div><button class="abort" type="button">Abort run</button></div>' : ""}
+        ${run.status === "running" ? `<div><button class="abort" type="button" ${abortPending ? "disabled" : ""}>${abortPending ? "Aborting…" : "Abort run"}</button></div>` : ""}
         ${run.status === "failed" && run.canRerun === true ? `<div><button class="rerun" type="button" ${pending ? "disabled" : ""}>${pending ? "Starting…" : "Rerun step"}</button></div>` : ""}
       </dl>`;
 
@@ -94,7 +99,7 @@ export const overviewMarkup = (
         ${statusBadge(run.status)}
       </div>
       ${context === "" ? "" : `<p class="context">${escapeHtml(context)}</p>`}
-      ${factsMarkup(run, options.pending)}
+      ${factsMarkup(run, options.pending, options.abortPending)}
       ${rerunErrorMarkup(options.rerunError)}
       ${errorMarkup(run)}
       ${issueMarkup(run)}

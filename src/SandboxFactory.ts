@@ -278,9 +278,18 @@ const cleanupWorktree = (
     readonly temp:
       | { readonly hostRepoDir: string; readonly branch: string }
       | undefined;
+    readonly reused?: boolean;
   },
 ): Effect.Effect<string | undefined, WorktreeError> => {
-  const { signal, temp } = options;
+  const { signal, temp, reused } = options;
+  // A reused worktree belongs to another handle too. Do not remove it.
+  if (reused === true) {
+    printWorktreePreservedMessage(
+      worktreePath,
+      `Reused worktree preserved at ${worktreePath}`,
+    );
+    return Effect.succeed(worktreePath);
+  }
   // An interrupted run keeps its worktree, clean or dirty, so the caller can
   // inspect it (ADR-0004). An abort after a successful run is a no-op.
   if (!Exit.isSuccess(exit) && signal?.aborted === true) {
@@ -291,7 +300,14 @@ const cleanupWorktree = (
     return Effect.succeed(worktreePath);
   }
   return WorktreeManager.hasUncommittedChanges(worktreePath).pipe(
-    Effect.catchAll(() => Effect.succeed(false)),
+    Effect.catchAll((error) =>
+      Effect.sync(() => {
+        console.error(
+          `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.`,
+        );
+        return true;
+      }),
+    ),
     Effect.flatMap((isDirty) => {
       if (isDirty) {
         printWorktreePreservedMessage(
@@ -490,6 +506,7 @@ export const WorktreeDockerSandboxFactory = {
         worktreeInfo: {
           path: string;
           branch: string;
+          reused?: boolean;
           unregisterShutdown: () => void;
         },
         exit: Exit.Exit<unknown, unknown>,
@@ -499,6 +516,7 @@ export const WorktreeDockerSandboxFactory = {
             cleanupWorktree(worktreeInfo.path, exit, {
               signal,
               temp: tempBranchOf(worktreeInfo),
+              ...(worktreeInfo.reused === true ? { reused: true } : {}),
             }),
           ),
         );

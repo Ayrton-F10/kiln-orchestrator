@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { servePickFolder } from "./folder-picker.js";
 import { serveIssues } from "./issue-routes.js";
 import type { Route, RouteContext, RouteEffect } from "./route-types.js";
+import { resolveWorkspace } from "./route-workspace.js";
 import {
   serveAgents,
   serveConfig,
@@ -11,13 +12,8 @@ import {
 import { readUi, serveAsset } from "./ui-assets.js";
 import { serveWorkspaces } from "./workspace-routes.js";
 
-const registryCwd = (context: RouteContext, url: URL): string => {
-  const workspace =
-    context.state.getWorkspace(
-      url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-    ) ?? context.state.defaultWorkspace;
-  return workspace.registry.cwd;
-};
+const registryCwd = (context: RouteContext, url: URL): string | undefined =>
+  resolveWorkspace(context, url)?.registry.cwd;
 
 const serveRoot = (context: RouteContext): RouteEffect =>
   readUi().pipe(
@@ -69,22 +65,26 @@ export const systemRoutes: readonly Route[] = [
   {
     method: "GET",
     matches: (url) => path(url) === "/api/review-agent",
-    handle: (context, url) =>
-      serveReviewAgent(context, registryCwd(context, url)),
+    handle: (context, url) => {
+      const cwd = registryCwd(context, url);
+      return cwd === undefined ? Effect.void : serveReviewAgent(context, cwd);
+    },
   },
   {
     method: "GET",
     matches: (url) => path(url) === "/api/config",
     handle: (context, url) => {
-      const cwd =
-        url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd;
-      return serveConfig(context, cwd);
+      const cwd = registryCwd(context, url);
+      return cwd === undefined ? Effect.void : serveConfig(context, cwd);
     },
   },
   {
     method: "GET",
     matches: (url) => path(url) === "/api/issues",
-    handle: (context, url) => serveIssues(context, registryCwd(context, url)),
+    handle: (context, url) => {
+      const cwd = registryCwd(context, url);
+      return cwd === undefined ? Effect.void : serveIssues(context, cwd);
+    },
   },
   {
     method: "GET",

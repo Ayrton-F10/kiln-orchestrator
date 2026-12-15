@@ -63,6 +63,7 @@ import type {
   JjCommandRunnerOption,
   JjWorkspace,
 } from "./kiln/jj/JjWorkspaceManager.js";
+import { forgetWorkspaceAfterStartFailure } from "./kiln/jj/jjSandboxCleanup.js";
 
 import type { VcsChange } from "./extensions/types.js";
 import { startSandbox } from "./startSandbox.js";
@@ -1316,10 +1317,12 @@ const setUpWorktreeSandbox = (
     yield* WorktreeManager.pruneStale(hostRepoDir).pipe(
       Effect.catchAll(() => Effect.void),
     );
-    const { path: worktreePath } = yield* WorktreeManager.create(hostRepoDir, {
+    const info = yield* WorktreeManager.create(hostRepoDir, {
       branch: options.branch,
       baseBranch: options.baseBranch,
     });
+    const { path: worktreePath } = info;
+    const reused = info.reused === true;
 
     const prepared = yield* prepareSandboxOnWorktree(options, {
       hostRepoDir,
@@ -1327,14 +1330,18 @@ const setUpWorktreeSandbox = (
       mountsToClean,
     }).pipe(
       Effect.onError(() =>
-        WorktreeManager.remove(worktreePath).pipe(
-          Effect.catchAll(() => Effect.void),
-          Effect.andThen(removeMountTempDirs(mountsToClean)),
-        ),
+        (reused
+          ? Effect.sync(() => {
+              console.error(`Reused worktree preserved at ${worktreePath}`);
+            })
+          : WorktreeManager.remove(worktreePath).pipe(
+              Effect.catchAll(() => Effect.void),
+            )
+        ).pipe(Effect.andThen(removeMountTempDirs(mountsToClean))),
       ),
     );
 
-    return { hostRepoDir, worktreePath, ...prepared };
+    return { hostRepoDir, worktreePath, reused, ...prepared };
   });
 
 /** @internal Tells the user where a worktree left behind by a shutdown is. */
@@ -1352,18 +1359,34 @@ const closeSandboxAndWorktree = (target: {
   readonly providerHandle: ProviderHandle | undefined;
   readonly mountsToClean: readonly MountEntry[];
   readonly worktreePath: string;
+  readonly reused: boolean;
 }): Effect.Effect<CloseResult> =>
   Effect.gen(function* () {
-    const { providerHandle, mountsToClean, worktreePath } = target;
+    const { providerHandle, mountsToClean, worktreePath, reused } = target;
     if (providerHandle) {
       yield* Effect.promise(() => providerHandle.close());
     }
     yield* removeMountTempDirs(mountsToClean);
 
-    // Preserve the worktree when it has uncommitted changes; otherwise remove it.
+    // A reused worktree belongs to another handle too. Leave it in place.
+    if (reused) {
+      return { preservedWorktreePath: worktreePath };
+    }
+
+    // Preserve the worktree when it has uncommitted changes, or when the
+    // dirty check fails: a failed check must not remove the worktree.
     const isDirty = yield* WorktreeManager.hasUncommittedChanges(
       worktreePath,
-    ).pipe(Effect.catchAll(() => Effect.succeed(false)));
+    ).pipe(
+      Effect.catchAll((error) =>
+        Effect.sync(() => {
+          console.error(
+            `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.`,
+          );
+          return true;
+        }),
+      ),
+    );
     if (isDirty) {
       return { preservedWorktreePath: worktreePath };
     }
@@ -1561,18 +1584,32 @@ const createJjSandbox = async (
       "The retained orchestration workspace does not belong to this repository.",
     );
   }
+  const createdByCall = retained === undefined;
   const workspace =
     retained ??
     (await Effect.runPromise(
       manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
     ));
 
-  const { providerHandle, sandbox, sandboxRepoDir, overlayDir } =
-    await startJjSandbox({
+  let started: Awaited<ReturnType<typeof startJjSandbox>>;
+  try {
+    started = await startJjSandbox({
       options,
       hostRepoDir,
       workspacePath: workspace.path,
     });
+  } catch (error) {
+    await Effect.runPromise(
+      forgetWorkspaceAfterStartFailure({
+        createdByCall,
+        hostRepoDir,
+        workspace,
+        jjCommandRunner,
+      }),
+    );
+    throw error;
+  }
+  const { providerHandle, sandbox, sandboxRepoDir, overlayDir } = started;
 
   const unregisterShutdown = registerShutdown(() => {
     process.stderr.write(`\nWorktree preserved at ${workspace.path}\n`);
@@ -1626,12 +1663,18 @@ export const createSandbox = async (
   const mountsToClean: MountEntry[] = [];
 
   // Resolve cwd, create the worktree, and set up the sandbox in a single Effect.
-  const { hostRepoDir, worktreePath, providerHandle, sandbox, sandboxRepoDir } =
-    await Effect.runPromise(
-      setUpWorktreeSandbox(options, mountsToClean).pipe(
-        Effect.provide(NodeContext.layer),
-      ),
-    );
+  const {
+    hostRepoDir,
+    worktreePath,
+    reused,
+    providerHandle,
+    sandbox,
+    sandboxRepoDir,
+  } = await Effect.runPromise(
+    setUpWorktreeSandbox(options, mountsToClean).pipe(
+      Effect.provide(NodeContext.layer),
+    ),
+  );
 
   // Route cleanup through the shared registry so concurrent sandboxes share one
   // SIGINT/SIGTERM/exit listener instead of tripping MaxListenersExceededWarning.
@@ -1646,7 +1689,12 @@ export const createSandbox = async (
     }
     closed = true;
     return Effect.runPromise(
-      closeSandboxAndWorktree({ providerHandle, mountsToClean, worktreePath }),
+      closeSandboxAndWorktree({
+        providerHandle,
+        mountsToClean,
+        worktreePath,
+        reused,
+      }),
     );
   };
 

@@ -368,6 +368,23 @@ describe("issue-list", () => {
     });
   });
 
+  it("shows a failed pre-plan launch linked to the issue", async () => {
+    const failed: DashboardRun = {
+      ...plannedRun("failed"),
+      issueRef: "o/r#7",
+    };
+    const { list } = mount({ issues: [issue()], runs: [failed] });
+    const root = rootOf(list);
+    await waitFor(() => {
+      expect(query(root, ".chip", HTMLButtonElement).textContent).toBe(
+        "Failed",
+      );
+    });
+    expect(query(root, ".chip", HTMLButtonElement).className).toContain(
+      "failed",
+    );
+  });
+
   it("shows the backend's explanation for an unsupported tracker", async () => {
     const { list } = mount({
       issues: [],

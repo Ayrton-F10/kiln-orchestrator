@@ -314,14 +314,38 @@ describe("syncOut", () => {
     }
   });
 
-  it("aborts stale git am session before applying patches", async () => {
+  it("does not abort an existing user git am session and preserves artifacts", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "host-"));
     await initRepo(hostDir);
     await commitFile(
       hostDir,
-      { name: "initial.txt", content: "initial" },
+      { name: "initial.txt", content: "base\n" },
       "initial commit",
     );
+
+    // Start a real user git am session on the host that stops on a conflict.
+    await execAsync("git checkout -b patch-side", { cwd: hostDir });
+    await writeFile(join(hostDir, "initial.txt"), "patch side\n");
+    await execAsync('git add "initial.txt"', { cwd: hostDir });
+    await execAsync('git commit -m "patch side"', { cwd: hostDir });
+    const { stdout: userPatch } = await execAsync(
+      "git format-patch -1 --stdout",
+      { cwd: hostDir },
+    );
+    await execAsync("git checkout main", { cwd: hostDir });
+    await execAsync("git branch -D patch-side", { cwd: hostDir });
+    await writeFile(join(hostDir, "initial.txt"), "host side\n");
+    await execAsync('git add "initial.txt"', { cwd: hostDir });
+    await execAsync('git commit -m "host side"', { cwd: hostDir });
+    const userPatchDir = await mkdtemp(join(tmpdir(), "am-"));
+    const userPatchPath = join(userPatchDir, "user.patch");
+    await writeFile(userPatchPath, userPatch);
+    await expect(
+      execAsync(`git am --3way "${userPatchPath}"`, { cwd: hostDir }),
+    ).rejects.toThrow();
+
+    const rebaseApply = join(hostDir, ".git", "rebase-apply");
+    expect(existsSync(rebaseApply)).toBe(true);
 
     const provider = testIsolated();
     const handle = await provider.create({ env: {} });
@@ -333,16 +357,161 @@ describe("syncOut", () => {
       await handle.exec("git add new.txt", { cwd: wp });
       await handle.exec('git commit -m "add new"', { cwd: wp });
 
-      // Simulate a stale git am session on the host by creating rebase-apply dir
-      await execAsync("mkdir -p .git/rebase-apply", { cwd: hostDir });
-      await writeFile(join(hostDir, ".git/rebase-apply/applying"), "");
+      const stderrChunks: string[] = [];
+      const originalError = console.error;
+      console.error = (...args: unknown[]) => {
+        stderrChunks.push(args.map(String).join(" "));
+      };
+      try {
+        await Effect.runPromise(syncOut(hostDir, handle));
+      } finally {
+        console.error = originalError;
+      }
 
-      // syncOut should succeed despite the stale session
-      await Effect.runPromise(syncOut(hostDir, handle));
-
+      // The session belongs to the user, so syncOut leaves it untouched.
+      expect(existsSync(rebaseApply)).toBe(true);
       const log = await getLog(hostDir);
       expect(log).toHaveLength(2);
-      expect(log[0]).toContain("add new");
+      expect(log.some((line) => line.includes("add new"))).toBe(false);
+      expect(existsSync(join(hostDir, "new.txt"))).toBe(false);
+      const patchesDir = join(hostDir, ".sandcastle", "patches");
+      const timestampDirs = await readdir(patchesDir);
+      expect(timestampDirs).toHaveLength(1);
+      const [timestampDir] = timestampDirs;
+      assert.isDefined(timestampDir);
+      const patchFiles = await readdir(join(patchesDir, timestampDir));
+      const patchFile = patchFiles.find((name) => name.endsWith(".patch"));
+      assert.isDefined(patchFile);
+
+      const syncBaseResult = await handle.exec(
+        "git rev-parse --verify --quiet refs/sandcastle/sync-base",
+        { cwd: wp },
+      );
+      expect(syncBaseResult.exitCode).not.toBe(0);
+
+      const stderrOutput = stderrChunks.join("\n");
+      expect(stderrOutput).toContain("git am --continue");
+      expect(stderrOutput).toContain(
+        `.sandcastle/patches/${timestampDir}/${patchFile}`,
+      );
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it("applies a multi-patch sync partially and retries from the last landed patch", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "host-"));
+    await initRepo(hostDir);
+    await commitFile(
+      hostDir,
+      { name: "initial.txt", content: "initial\n" },
+      "initial commit",
+    );
+    await commitFile(
+      hostDir,
+      { name: "shared.txt", content: "base\n" },
+      "add shared",
+    );
+
+    const provider = testIsolated();
+    const handle = await provider.create({ env: {} });
+    try {
+      await Effect.runPromise(syncIn(hostDir, handle));
+
+      const wp = handle.worktreePath;
+      await handle.exec('echo "a" > a.txt', { cwd: wp });
+      await handle.exec("git add a.txt", { cwd: wp });
+      await handle.exec('git commit -m "add a"', { cwd: wp });
+      const shaA = (
+        await handle.exec("git rev-parse HEAD", { cwd: wp })
+      ).stdout.trim();
+
+      await handle.exec('printf "sandbox b\\n" > shared.txt', { cwd: wp });
+      await handle.exec("git add shared.txt", { cwd: wp });
+      await handle.exec('git commit -m "edit shared"', { cwd: wp });
+
+      await handle.exec('echo "c" > c.txt', { cwd: wp });
+      await handle.exec("git add c.txt", { cwd: wp });
+      await handle.exec('git commit -m "add c"', { cwd: wp });
+      const sandboxHead = (
+        await handle.exec("git rev-parse HEAD", { cwd: wp })
+      ).stdout.trim();
+
+      // Change shared.txt on the host so the second patch conflicts.
+      await writeFile(join(hostDir, "shared.txt"), "host change\n");
+
+      const stderrChunks: string[] = [];
+      const originalError = console.error;
+      console.error = (...args: unknown[]) => {
+        stderrChunks.push(args.map(String).join(" "));
+      };
+      try {
+        await Effect.runPromise(syncOut(hostDir, handle));
+      } finally {
+        console.error = originalError;
+      }
+
+      // Patch 1 landed; patch 2 conflicted and was aborted cleanly.
+      const hostLog = await getLog(hostDir);
+      expect(hostLog).toHaveLength(3);
+      expect(hostLog[0]).toContain("add a");
+      expect(hostLog.some((line) => line.includes("edit shared"))).toBe(false);
+      expect(hostLog.some((line) => line.includes("add c"))).toBe(false);
+      expect(existsSync(join(hostDir, ".git", "rebase-apply"))).toBe(false);
+
+      const syncBaseAfterFailure = (
+        await handle.exec("git rev-parse refs/sandcastle/sync-base", {
+          cwd: wp,
+        })
+      ).stdout.trim();
+      expect(syncBaseAfterFailure).toBe(shaA);
+
+      const patchesDir = join(hostDir, ".sandcastle", "patches");
+      const timestampDirs = await readdir(patchesDir);
+      expect(timestampDirs).toHaveLength(1);
+      const [timestampDir] = timestampDirs;
+      assert.isDefined(timestampDir);
+      const patchFiles = (await readdir(join(patchesDir, timestampDir))).sort();
+      expect(patchFiles).toHaveLength(3);
+      const [firstPatch, secondPatch, thirdPatch] = patchFiles;
+      assert.isDefined(firstPatch);
+      assert.isDefined(secondPatch);
+      assert.isDefined(thirdPatch);
+
+      const patchDirRel = `.sandcastle/patches/${timestampDir}`;
+      const stderrOutput = stderrChunks.join("\n");
+      expect(stderrOutput).not.toContain("git am --continue");
+      expect(stderrOutput).toContain(`"${patchDirRel}/${secondPatch}"`);
+      expect(stderrOutput).toContain(`"${patchDirRel}/${thirdPatch}"`);
+      expect(stderrOutput).not.toContain(`"${patchDirRel}/${firstPatch}"`);
+
+      // Resolve the host conflict, then retry. Patch 1 must not re-apply.
+      await writeFile(join(hostDir, "shared.txt"), "base\n");
+
+      await Effect.runPromise(syncOut(hostDir, handle));
+
+      const retriedLog = await getLog(hostDir);
+      expect(retriedLog.filter((line) => line.includes("add a"))).toHaveLength(
+        1,
+      );
+      expect(
+        retriedLog.filter((line) => line.includes("edit shared")),
+      ).toHaveLength(1);
+      expect(retriedLog.filter((line) => line.includes("add c"))).toHaveLength(
+        1,
+      );
+      const shared = await readFile(join(hostDir, "shared.txt"), "utf8");
+      expect(shared).toBe("sandbox b\n");
+      const cContent = await readFile(join(hostDir, "c.txt"), "utf8");
+      expect(cContent.trim()).toBe("c");
+      expect(existsSync(join(hostDir, ".git", "rebase-apply"))).toBe(false);
+
+      const syncBaseAfterRetry = (
+        await handle.exec("git rev-parse refs/sandcastle/sync-base", {
+          cwd: wp,
+        })
+      ).stdout.trim();
+      expect(syncBaseAfterRetry).toBe(sandboxHead);
     } finally {
       await handle.close();
     }
@@ -487,7 +656,7 @@ describe("syncOut", () => {
       // Verify recovery message was printed
       const stderrOutput = stderrChunks.join("\n");
       expect(stderrOutput).toContain("Patch application failed");
-      expect(stderrOutput).toContain("git am --continue");
+      expect(stderrOutput).toContain("git am --3way");
     } finally {
       await handle.close();
     }

@@ -1,6 +1,7 @@
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { resolve } from "node:path";
+import { hostGit } from "./kiln/sandcastle.js";
 import type { DashboardRun, SandcastleDashboard } from "./dashboard/types.js";
 import {
   assertCleanWorkingTree,
@@ -15,6 +16,7 @@ import type {
   OrchestrateFlags,
   OrchestrateTask,
 } from "./orchestrate/index.js";
+import { validateOrchestrationChoices } from "./orchestrate/providers.js";
 import { parseDirectTaskDocument } from "./orchestrate/scheduler.js";
 
 /** What the CLI passes to the orchestration service. */
@@ -92,6 +94,22 @@ const parseDirectTask = (
   });
 };
 
+/** Reject a Git repository that has no commit yet. */
+export const validateGitHead = (
+  cwd: string,
+): Effect.Effect<void, OrchestrateError> =>
+  hostGit(["rev-parse", "--verify", "HEAD"], cwd).pipe(
+    Effect.catchAll(() =>
+      Effect.fail(
+        new OrchestrateError({
+          message:
+            "The Git repository has no commits yet. Make an initial commit before orchestrating.",
+        }),
+      ),
+    ),
+    Effect.asVoid,
+  );
+
 /**
  * Validate the state an orchestration needs before it starts and return the
  * resolved config. The dashboard calls this before it reports a launch, so a
@@ -115,6 +133,13 @@ export const validateOrchestrationState = (
       file: fileConfig,
       detectedVcs,
     });
+    const choiceError = validateOrchestrationChoices(config);
+    if (choiceError !== undefined) {
+      return yield* new OrchestrateError({ message: choiceError });
+    }
+    if (retryRun === undefined && config.vcs === "git") {
+      yield* validateGitHead(cwd);
+    }
     if (retryRun === undefined) {
       yield* assertCleanWorkingTree(cwd, config.vcs);
     }

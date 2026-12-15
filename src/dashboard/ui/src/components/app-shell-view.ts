@@ -180,6 +180,7 @@ export interface ShellRenderInput {
   readonly successBanner: string;
   readonly settingsOpen: boolean;
   readonly workspaceLabel: string | undefined;
+  readonly abortingRunIds: ReadonlySet<string>;
 }
 const selectedGroup = (
   list: RunList | null,
@@ -222,6 +223,8 @@ const renderDetail = (input: ShellRenderInput, list: RunList | null): void => {
     parent === undefined
       ? undefined
       : orchestrationTitle(parent.name, parent.tasks);
+  detail.abortPending =
+    selected !== undefined && input.abortingRunIds.has(selected.runId);
   detail.run = selected ?? null;
 };
 export const renderShell = (input: ShellRenderInput): void => {
@@ -234,6 +237,7 @@ export const renderShell = (input: ShellRenderInput): void => {
     state.loading,
     input.selectedOrchestrationId,
     state.orchestrationHistory,
+    input.abortingRunIds,
   );
   renderOverview(input, list);
   renderDetail(input, list);

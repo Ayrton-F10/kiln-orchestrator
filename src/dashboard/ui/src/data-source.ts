@@ -205,11 +205,10 @@ export class RealDataSource implements DataSource {
   }
 
   async abort(runId: string): Promise<void> {
-    await fetch(
-      this.withCwd(
-        dashboardApi(`/api/runs/${encodeURIComponent(runId)}/abort`),
-      ),
+    await this.request(
+      `/api/runs/${encodeURIComponent(runId)}/abort`,
       { method: "POST" },
+      (status) => `Could not abort run (HTTP ${String(status)}).`,
     );
   }
 }

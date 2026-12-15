@@ -153,6 +153,42 @@ describe("buildRecoveryMessage", () => {
     expect(msg).not.toContain("&& \\");
   });
 
+  it("commits failure without an am session lists the remaining patches", () => {
+    const msg = buildRecoveryMessage({
+      patchDir,
+      failedStep: "commits",
+      hasCommits: true,
+      hasDiff: true,
+      hasUntracked: false,
+      amSession: false,
+      remainingPatches: ["0002-second.patch", "0003-third.patch"],
+    });
+
+    expect(msg).not.toContain("git am --continue");
+    expect(msg).toContain(
+      `git am --3way "${patchDir}/0002-second.patch" "${patchDir}/0003-third.patch" && \\`,
+    );
+    expect(msg).toContain(`git apply ${patchDir}/changes.patch`);
+  });
+
+  it("commits failure with an existing am session continues before the remaining patches", () => {
+    const msg = buildRecoveryMessage({
+      patchDir,
+      failedStep: "commits",
+      hasCommits: true,
+      hasDiff: false,
+      hasUntracked: false,
+      amSession: true,
+      remainingPatches: ["0001-first.patch"],
+    });
+
+    expect(msg).toContain("git am --continue");
+    expect(msg).toContain(
+      "After the git am session finishes, run the remaining steps:",
+    );
+    expect(msg).toContain(`git am --3way "${patchDir}/0001-first.patch"`);
+  });
+
   describe("--branch recovery commands", () => {
     const branch = "feature/test";
 

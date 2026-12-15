@@ -36,6 +36,7 @@ export class RunList extends HTMLElement {
   private showArchived = false;
   private availableTags = "";
   private selectedTag = "";
+  private abortingRunIds: ReadonlySet<string> = new Set();
 
   constructor() {
     super();
@@ -187,8 +188,16 @@ export class RunList extends HTMLElement {
   }
 
   update(...args: UpdateArgs): void {
-    const [runs, plans, selectedId, loading, orchestrationId = null, history] =
-      args;
+    const [
+      runs,
+      plans,
+      selectedId,
+      loading,
+      orchestrationId = null,
+      history,
+      abortingRunIds = new Set(),
+    ] = args;
+    this.abortingRunIds = abortingRunIds;
     if (
       this._runs !== runs ||
       this._plans !== plans ||
@@ -283,6 +292,7 @@ export class RunList extends HTMLElement {
       groupByStatus: this.groupByStatus,
       selectedRunId: this.selectedId,
       selectedOrchestrationId: this.selectedOrchestrationId,
+      abortingRunIds: this.abortingRunIds,
       compact: this.hasAttribute("pane"),
     });
     for (const entry of existing.values()) {

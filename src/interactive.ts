@@ -353,7 +353,7 @@ export const interactive = async (
       return startResult.handle;
     }).pipe(
       Effect.tapError(() =>
-        worktreeInfo
+        worktreeInfo && worktreeInfo.reused !== true
           ? WorktreeManager.remove(worktreeInfo.path).pipe(
               Effect.catchAll(() => Effect.void),
             )
@@ -435,11 +435,24 @@ export const interactive = async (
       // Check for uncommitted changes (worktree mode only)
       let preservedWorktreePath: string | undefined;
       if (worktreeInfo) {
-        const hasUncommitted = yield* WorktreeManager.hasUncommittedChanges(
-          worktreeInfo.path,
-        ).pipe(Effect.catchAll(() => Effect.succeed(false)));
-        if (hasUncommitted) {
+        if (worktreeInfo.reused === true) {
           preservedWorktreePath = worktreeInfo.path;
+        } else {
+          const hasUncommitted = yield* WorktreeManager.hasUncommittedChanges(
+            worktreeInfo.path,
+          ).pipe(
+            Effect.catchAll((error) =>
+              Effect.sync(() => {
+                console.error(
+                  `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.`,
+                );
+                return true;
+              }),
+            ),
+          );
+          if (hasUncommitted) {
+            preservedWorktreePath = worktreeInfo.path;
+          }
         }
       }
 
@@ -467,9 +480,10 @@ export const interactive = async (
         exitCode,
       };
     }).pipe(
-      // On error, always clean up worktree (on success, handled above with preserve check)
+      // On error, clean up a worktree this call created (on success, handled
+      // above with the preserve check). Never remove a reused worktree.
       Effect.tapError(() =>
-        worktreeInfo
+        worktreeInfo && worktreeInfo.reused !== true
           ? WorktreeManager.remove(worktreeInfo.path).pipe(
               Effect.catchAll(() => Effect.void),
             )

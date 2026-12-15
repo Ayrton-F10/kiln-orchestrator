@@ -91,7 +91,7 @@ export abstract class ShellElement extends HTMLElement {
     this.unsubscribe?.();
     this.unsubscribe = null;
   }
-  protected abstract abortRun(runId: string): void;
+  protected abstract abortRun(runId: string): Promise<void>;
   protected abstract backToRuns(): void;
   protected abstract closeProjectSettings(): void;
   protected abstract initTheme(): void;
@@ -283,7 +283,7 @@ export abstract class ShellElement extends HTMLElement {
   private onAbortRun(event: Event): void {
     const detail = runSelectDetail(event);
     if (detail !== undefined) {
-      this.abortRun(detail.runId);
+      void this.abortRun(detail.runId);
     }
   }
   private captureListPosition(event: Event): void {

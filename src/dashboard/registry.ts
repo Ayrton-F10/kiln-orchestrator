@@ -133,6 +133,23 @@ export const createRegistry = (
       activeOrchestrations,
       publish,
     });
+    // Standalone runs have no orchestration owner to probe. A persisted run
+    // that is still marked running has no live controller in this process, so
+    // recover it instead of leaving it Running forever.
+    const interruptedAt = now();
+    for (const run of runs.values()) {
+      if (run.meta === undefined && run.status === "running") {
+        run.status = "aborted";
+        run.finishedAt = interruptedAt;
+        run.error = interruptedDetail;
+        publish({
+          type: "run_aborted",
+          runId: run.runId,
+          timestamp: interruptedAt,
+          error: interruptedDetail,
+        });
+      }
+    }
     const registry: DashboardRegistry = {
       cwd,
       sessionId: owner.sessionId,

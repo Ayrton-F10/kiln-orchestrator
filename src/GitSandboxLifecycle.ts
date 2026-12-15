@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Console, Effect, Exit } from "effect";
 import { Display } from "./Display.js";
 import type { SandboxError } from "./errors.js";
 import { hostGit } from "./hostGit.js";
@@ -228,8 +228,23 @@ export const withGitLifecycle = <A>(
       Effect.orDie,
     );
 
-    // Run the caller's work
-    const result = yield* work({ sandbox, sandboxRepoDir, baseHead });
+    // Run the caller's work. If it fails, still attempt to sync isolated work
+    // to the host; otherwise the sandbox closes and all of its commits and
+    // files are lost. The onExit finalizer also runs for defects such as an
+    // abort, and preserves the original exit after the sync attempt.
+    const result = yield* work({ sandbox, sandboxRepoDir, baseHead }).pipe(
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit)
+          ? Effect.void
+          : syncToHost(run, baseHead).pipe(
+              Effect.catchAll((syncError) =>
+                Console.error(
+                  `Could not sync work after the run failed: ${syncError.message}`,
+                ),
+              ),
+            ),
+      ),
+    );
     yield* syncToHost(run, baseHead);
     if (options.captureRecordedDiff !== undefined) {
       yield* options.captureRecordedDiff({

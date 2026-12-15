@@ -291,41 +291,11 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
         );
       });
 
-      // Create parent directories for file mounts and chown to the container user
-      for (const dir of parentDirsToCreate) {
-        await new Promise<void>((resolve, reject) => {
-          execFile(
-            "podman",
-            [
-              "exec",
-              "--user",
-              "0:0",
-              containerName,
-              "sh",
-              "-c",
-              `mkdir -p "$1" && chown "$2" "$1"`,
-              "sh",
-              dir,
-              `${containerUid}:${containerGid}`,
-            ],
-            (error) => {
-              if (error) {
-                reject(
-                  new Error(
-                    `Failed to create parent directory '${dir}' in container: ${error.message}`,
-                  ),
-                );
-              } else {
-                resolve();
-              }
-            },
-          );
-        });
-      }
-
-      // Register synchronous container cleanup via the shared shutdown registry
-      // so concurrent sandboxes share a single exit/SIGINT/SIGTERM listener
-      // instead of tripping Node's MaxListenersExceededWarning.
+      // Register synchronous container cleanup immediately after the container
+      // starts. Post-start setup can fail, and an unregistered container would
+      // keep running after this create call rejects.
+      // The shared shutdown registry gives concurrent sandboxes one
+      // exit/SIGINT/SIGTERM listener instead of one per container.
       // `--time 0`: PID 1 is `sleep infinity`, which ignores SIGTERM, so a
       // plain `rm -f` waits out the 10 s StopTimeout before SIGKILL. The 5 s
       // timeout below would kill that `rm` mid-stop and leave the container
@@ -341,6 +311,44 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
         }
       };
       const unregisterShutdown = registerShutdown(removeContainerSync);
+
+      // Create parent directories for file mounts and chown to the container user
+      try {
+        for (const dir of parentDirsToCreate) {
+          await new Promise<void>((resolve, reject) => {
+            execFile(
+              "podman",
+              [
+                "exec",
+                "--user",
+                "0:0",
+                containerName,
+                "sh",
+                "-c",
+                `mkdir -p "$1" && chown "$2" "$1"`,
+                "sh",
+                dir,
+                `${containerUid}:${containerGid}`,
+              ],
+              (error) => {
+                if (error) {
+                  reject(
+                    new Error(
+                      `Failed to create parent directory '${dir}' in container: ${error.message}`,
+                    ),
+                  );
+                } else {
+                  resolve();
+                }
+              },
+            );
+          });
+        }
+      } catch (error) {
+        unregisterShutdown();
+        removeContainerSync();
+        throw error;
+      }
 
       const handle: BindMountSandboxHandle = {
         worktreePath,

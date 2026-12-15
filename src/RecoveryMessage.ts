@@ -7,6 +7,10 @@ export interface RecoveryInput {
   readonly hasDiff: boolean;
   readonly hasUntracked: boolean;
   readonly branch?: string;
+  /** Whether a `git am` session is still open for the user to continue. */
+  readonly amSession?: boolean;
+  /** The patch files that still need to be applied after a commits failure. */
+  readonly remainingPatches?: readonly string[];
 }
 
 interface RecoveryStep {
@@ -26,13 +30,18 @@ const stepsWithChanges = (input: RecoveryInput): RecoveryStep[] => {
 };
 
 /** git am failure — lean on git's built-in workflow, then the rest. */
-const gitAmResolution = (remaining: string[]): string[] => [
+const gitAmResolution = (
+  remaining: string[],
+  includeCommitPatches: boolean,
+): string[] => [
   "Resolve conflicts, then continue with:",
   `  git am --continue`,
   ...(remaining.length > 0
     ? [
         "",
-        "After all commits are applied, run the remaining steps:",
+        includeCommitPatches
+          ? "After the git am session finishes, run the remaining steps:"
+          : "After all commits are applied, run the remaining steps:",
         formatCommandBlock(remaining),
       ]
     : []),
@@ -77,14 +86,29 @@ export const buildRecoveryMessage = (input: RecoveryInput): string => {
       ]
     : [];
 
-  // git am resumes the failed step itself, so only the later steps remain.
+  // A live git am session resumes the failed step itself, so only the later
+  // steps remain. When no session is open, list the saved patches that still
+  // need to be applied. An existing session owned by the user leaves every
+  // commit patch pending, even though `git am --continue` comes first.
+  const amSession = input.amSession ?? true;
+  const hasPendingPatches =
+    input.remainingPatches !== undefined && input.remainingPatches.length > 0;
   const resolution =
-    failedStep === "commits"
+    failedStep === "commits" && amSession
       ? gitAmResolution(
-          buildRemainingCommands(cmdPatchDir, steps.slice(failedIndex + 1)),
+          buildRemainingCommands(
+            cmdPatchDir,
+            steps.slice(failedIndex + (hasPendingPatches ? 0 : 1)),
+            hasPendingPatches ? input.remainingPatches : undefined,
+          ),
+          hasPendingPatches,
         )
       : applyResolution(
-          buildRemainingCommands(cmdPatchDir, steps.slice(failedIndex)),
+          buildRemainingCommands(
+            cmdPatchDir,
+            steps.slice(failedIndex),
+            input.remainingPatches,
+          ),
         );
 
   return [
@@ -98,6 +122,7 @@ export const buildRecoveryMessage = (input: RecoveryInput): string => {
 const buildRemainingCommands = (
   patchDir: string,
   steps: { key: FailedStep; has: boolean }[],
+  remainingPatches?: readonly string[],
 ): string[] => {
   const commands: string[] = [];
   for (const step of steps) {
@@ -105,7 +130,11 @@ const buildRemainingCommands = (
       continue;
     }
     if (step.key === "commits") {
-      commands.push(`git am --3way ${patchDir}/*.patch`);
+      const patches =
+        remainingPatches !== undefined && remainingPatches.length > 0
+          ? remainingPatches.map((patch) => `"${patchDir}/${patch}"`).join(" ")
+          : `${patchDir}/*.patch`;
+      commands.push(`git am --3way ${patches}`);
     } else if (step.key === "diff") {
       commands.push(`git apply ${patchDir}/changes.patch`);
     } else if (step.key === "untracked") {

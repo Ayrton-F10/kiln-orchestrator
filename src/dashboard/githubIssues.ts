@@ -5,7 +5,7 @@ import { hasCode } from "./http.js";
 import type { CreatedIssue, IssueDraft } from "./issue-tracker.js";
 import type { ListedIssue } from "./types.js";
 
-/** Why `gh issue list` could not produce a list. */
+/** Why `gh api` could not produce an issue list. */
 export class GitHubIssueListError extends Data.TaggedError(
   "GitHubIssueListError",
 )<{
@@ -33,18 +33,58 @@ const ghIssueSchema = Schema.Struct({
 
 type GhIssue = Schema.Schema.Type<typeof ghIssueSchema>;
 
-const ghIssuesSchema = Schema.parseJson(Schema.Array(ghIssueSchema));
+const ghRestIssueSchema = Schema.Struct({
+  number: Schema.Number,
+  title: Schema.String,
+  body: Schema.optional(Schema.NullOr(Schema.String)),
+  html_url: Schema.String,
+  state: Schema.String,
+  labels: Schema.Array(ghLabelSchema),
+  updated_at: Schema.String,
+  pull_request: Schema.optional(Schema.Unknown),
+});
+
+type GhRestIssue = Schema.Schema.Type<typeof ghRestIssueSchema>;
+
+const ghIssuePagesSchema = Schema.Array(Schema.Array(ghRestIssueSchema));
+
+const ghIssuesSchema = Schema.parseJson(
+  Schema.Union(ghIssuePagesSchema, Schema.Array(ghIssueSchema)),
+);
 
 const GH_ISSUE_LIST_ARGS = [
-  "issue",
-  "list",
-  "--state",
-  "open",
-  "--limit",
-  "100",
-  "--json",
-  "number,title,body,url,state,labels,updatedAt",
+  "api",
+  "--paginate",
+  "--slurp",
+  "repos/{owner}/{repo}/issues?state=open&per_page=100",
 ] as const;
+
+const restIssueToGhIssue = (issue: GhRestIssue): GhIssue => ({
+  number: issue.number,
+  title: issue.title,
+  ...(issue.body === undefined ? {} : { body: issue.body }),
+  url: issue.html_url,
+  state: issue.state,
+  labels: issue.labels,
+  updatedAt: issue.updated_at,
+});
+
+const isGhIssuePages = (
+  issues: readonly (readonly GhRestIssue[])[] | readonly GhIssue[],
+): issues is readonly (readonly GhRestIssue[])[] => issues.some(Array.isArray);
+
+const flattenGhIssues = (
+  issues: readonly (readonly GhRestIssue[])[] | readonly GhIssue[],
+): readonly GhIssue[] =>
+  isGhIssuePages(issues)
+    ? issues
+        .flat()
+        .filter(
+          (issue) =>
+            issue.pull_request === undefined || issue.pull_request === null,
+        )
+        .map(restIssueToGhIssue)
+    : issues;
 
 const toListedIssue = (issue: GhIssue): ListedIssue => ({
   ref: canonicalIssueRef(issue.url),
@@ -87,7 +127,7 @@ const ghFailure = (error: unknown): GitHubIssueListError => {
     });
   }
   return new GitHubIssueListError({
-    message: `\`gh issue list\` failed: ${failureDetail(error, stderr)}`,
+    message: `\`gh api\` failed: ${failureDetail(error, stderr)}`,
   });
 };
 
@@ -119,11 +159,11 @@ export const listGitHubIssues = (
       Effect.mapError(
         (error) =>
           new GitHubIssueListError({
-            message: `Could not read \`gh issue list\` output: ${error.message}`,
+            message: `Could not read \`gh api\` output: ${error.message}`,
           }),
       ),
     );
-    return issues.map((issue) => toListedIssue(issue));
+    return flattenGhIssues(issues).map((issue) => toListedIssue(issue));
   });
 
 const createTimeoutMs = 60_000;

@@ -1,7 +1,19 @@
 import { Effect } from "effect";
 import { z } from "zod";
 import { getAgent, getSandboxProvider } from "../kiln/sandcastle.js";
+import { validateGitHead } from "../OrchestrateServicePrepare.js";
+import {
+  detectVcs,
+  readOrchestrateConfigFile,
+  resolveOrchestrateConfig,
+} from "../orchestrate/index.js";
 import type { OrchestrateFlags } from "../orchestrate/index.js";
+import {
+  validateAgentName,
+  validateModelName,
+  validateOrchestrationChoices,
+  validateSandboxName,
+} from "../orchestrate/providers.js";
 import {
   directTaskSchema,
   encodeDirectTask,
@@ -14,6 +26,7 @@ import {
 } from "./initialize.js";
 import { checkReviewEngine } from "./review-agent.js";
 import type { RouteContext } from "./route-types.js";
+import { resolveWorkspace } from "./route-workspace.js";
 import { now } from "./run-factory.js";
 
 const orchestrateBody = z.object({
@@ -118,6 +131,64 @@ interface Rejection {
   readonly body: unknown;
 }
 
+const validateRequestChoices = (input: {
+  readonly cwd: string;
+  readonly parsed: ParsedOrchestration;
+  readonly flags: OrchestrateFlags;
+}) =>
+  Effect.gen(function* () {
+    const { cwd, parsed, flags } = input;
+    if (parsed.parsed.agent !== undefined) {
+      const agentError = validateAgentName(parsed.parsed.agent);
+      if (agentError !== undefined) {
+        return agentError;
+      }
+    }
+    if (parsed.parsed.sandbox !== undefined) {
+      const sandboxError = validateSandboxName(parsed.parsed.sandbox);
+      if (sandboxError !== undefined) {
+        return sandboxError;
+      }
+    }
+    const fileResult = yield* readOrchestrateConfigFile(cwd).pipe(
+      Effect.match({
+        onFailure: (error) => ({ error: error.message }),
+        onSuccess: (file) => ({ file }),
+      }),
+    );
+    if ("error" in fileResult) {
+      return fileResult.error;
+    }
+    const detectedVcs = yield* detectVcs(cwd);
+    const config = resolveOrchestrateConfig({
+      flags,
+      file: fileResult.file,
+      detectedVcs,
+    });
+    if (parsed.parsed.model !== undefined) {
+      const modelError = validateModelName(config.agent, parsed.parsed.model);
+      if (modelError !== undefined) {
+        return modelError;
+      }
+    }
+    const choiceError = validateOrchestrationChoices(config);
+    if (choiceError !== undefined) {
+      return choiceError;
+    }
+    if (config.vcs === "git") {
+      const headError = yield* validateGitHead(cwd).pipe(
+        Effect.match({
+          onFailure: (error) => error.message,
+          onSuccess: () => undefined,
+        }),
+      );
+      if (headError !== undefined) {
+        return headError;
+      }
+    }
+    return undefined;
+  });
+
 /** Initialize the workspace, then validate its state and review engine. */
 const prepareLaunch = (input: {
   readonly context: RouteContext;
@@ -127,6 +198,12 @@ const prepareLaunch = (input: {
 }) =>
   Effect.gen(function* () {
     const { context, cwd, parsed, flags } = input;
+    // Reject invalid choices before initializing a fresh workspace, so a
+    // rejected launch cannot leave a config with default values behind.
+    const choiceError = yield* validateRequestChoices({ cwd, parsed, flags });
+    if (choiceError !== undefined) {
+      return { status: 400, body: { error: choiceError } } satisfies Rejection;
+    }
     // The launch's own choices seed the config when this workspace has never
     // been initialized. Run this before opening the workspace so its VCS is
     // detected from the repository init just created.
@@ -159,10 +236,10 @@ export const serveOrchestrate = (context: RouteContext, url: URL) =>
       json(context.response, 400, { error: parsed.error });
       return;
     }
-    const workspace =
-      context.state.getWorkspace(
-        url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-      ) ?? context.state.defaultWorkspace;
+    const workspace = resolveWorkspace(context, url);
+    if (workspace === undefined) {
+      return;
+    }
     const cwd = parsed.parsed.cwd ?? workspace.registry.cwd;
     if (context.orchestration.isRunning(cwd)) {
       json(context.response, 409, {
