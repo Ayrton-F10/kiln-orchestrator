@@ -52,7 +52,7 @@ jobs:
       # dist/ is missing or stale; after this step it is fresh, so they skip.)
       - run: npm run build
       # api-report/ must match the built .d.ts: a public API change shows up
-      # in the PR as a report diff, which CODEOWNERS routes to Matt.
+      # in the PR as a report diff, which CODEOWNERS routes to the maintainer.
       - run: npm run api:report -- --check
       - run: npm run lint
       # `npm test`, split so the e2e tests run once: the floor runs the e2e

@@ -186,7 +186,7 @@ const usage = (): void => {
       "  npx tsx scripts/install-kiln-in-dsh.ts <dsh-checkout> --package <spec>",
       "  npx tsx scripts/install-kiln-in-dsh.ts <dsh-checkout> --checkout",
       "",
-      "  --package @f10-io/kiln@0.16.0  Install a fixed published release.",
+      "  --package @f10-io/kiln@<version>  Install a fixed published release.",
       "  --checkout                     Build and install the local checkout.",
     ].join("\n"),
   );

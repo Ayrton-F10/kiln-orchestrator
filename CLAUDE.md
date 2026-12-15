@@ -20,7 +20,7 @@ Use short sentences. Use the active voice. Use one idea per sentence. Use approv
 
 ## Fork maintenance
 
-`@f10-io/kiln` is the upstream package. This repository is a fork of it.
+`@ai-hero/sandcastle` is the upstream package. This repository is a fork of it.
 
 The goal is to absorb upstream changes with little conflict. Thus, keep the diff to upstream small.
 
@@ -44,9 +44,9 @@ A change to user-facing copy is not fork-breaking. A change to identifiers, path
 
 ## User docs
 
-The user docs are the markdown pages in `docs/guide/`. [aihero.dev/sandcastle](https://www.aihero.dev/sandcastle) renders them as a docs site, and `README.md` links to them.
+The user docs are the markdown pages in `docs/guide/`. `README.md` links to them.
 
-- One page per major term in `GLOSSARY.md`, at `docs/guide/<slug>.md`, with its related terms folded in. The file name is the page's URL: `docs/guide/prompts.md` is `aihero.dev/sandcastle/prompts`. The first line is the page's `# Title`, and its sections are `##` and below.
+- One page per major term in `GLOSSARY.md`, at `docs/guide/<slug>.md`, with its related terms folded in. The file name is the page's URL slug. The first line is the page's `# Title`, and its sections are `##` and below.
 - A term page opens with a short runnable example, then the details, then a `## Related terms` list of links. It does not repeat definitions: those live on one page.
 - `docs/guide/glossary.md` (last in the `Reference` group) defines each user-facing term for readers, one `## Term` entry each, in alphabetical order. It is hand-written, not copied: `GLOSSARY.md` stays the agents' source, and each entry's name must be a term `GLOSSARY.md` defines. When a term is added, renamed or changes meaning in `GLOSSARY.md`, update its entry.
 - On every other guide page, the first mention of each glossary term links to its entry (`[worktrees](./glossary.md#worktree)`). A mention is the entry's name, whole word, case-insensitive, plural allowed (`-s`, `-es`, `-y` to `-ies`), outside code, headings and other links; a hyphen joins words, so `no-sandbox` is not a mention of `sandbox`, and a longer term wins, so `agent provider` is not a mention of `agent`. If a word is a mention by these rules but means something else (an interactive "prompt"), reword it.
@@ -62,7 +62,7 @@ The user docs are the markdown pages in `docs/guide/`. [aihero.dev/sandcastle](h
 
 ### Issue tracker
 
-Issues live as GitHub issues in `mattpocock/sandcastle`; external PRs are also a triage surface. See `docs/agents/issue-tracker.md`.
+Issues live as GitHub issues in this repository; external PRs are also a triage surface. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

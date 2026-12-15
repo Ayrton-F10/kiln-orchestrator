@@ -1,10 +1,18 @@
 node_modules
 dist
+.env
 .env.*
+!.env.example
+!**/.env.example
 .vercel
-.claude/settings.local.jsoncoverage
+.claude/settings.local.json
+coverage
+*.tgz
+.DS_Store
 
 .sandcastle-dashboard/
+.sandcastle/dashboard-diffs/
+.sandcastle/dashboard-ids/
 .sandcastle/dashboard-state.json
 .sandcastle/dashboard-state.lock
 .sandcastle/dashboard-state.corrupt-*.json
