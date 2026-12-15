@@ -175,14 +175,10 @@ const upsert = <T>(
 
 const runKey = (run: StoredRun): string => String(run["runId"]);
 
-/** Fold one event into the state. */
-export const applyEvent = (
+const applyStateEvent = (
   state: StoreState,
-  event: StoreEvent,
+  event: StoreStateEvent,
 ): StoreState => {
-  if (!isStateEvent(event)) {
-    return { ...state, history: [...state.history, event] };
-  }
   switch (event.kind) {
     case "run": {
       return { ...state, runs: upsert(state.runs, event.run, runKey) };
@@ -228,3 +224,9 @@ export const applyEvent = (
     }
   }
 };
+
+/** Fold one event into the state. */
+export const applyEvent = (state: StoreState, event: StoreEvent): StoreState =>
+  isStateEvent(event)
+    ? applyStateEvent(state, event)
+    : { ...state, history: [...state.history, event] };
