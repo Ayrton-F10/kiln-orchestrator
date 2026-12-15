@@ -78,6 +78,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # The e2e tests import the private supervision workspace by package
+      # name, so its dist must exist before they run.
+      - run: npm run build:kiln
       - run: npm run build:ui
       # Coverage for scripts/coverage-gate.ts: code that runs only on win32
       # can count toward deleting a legacy test. The gate merges this artifact

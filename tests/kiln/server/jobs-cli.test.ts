@@ -54,6 +54,7 @@ const makeWorld = async (): Promise<World> => {
 interface CliResult {
   readonly exitCode: number;
   readonly output: string;
+  readonly stdout: string;
 }
 
 const kiln = async (args: readonly string[], cwd: string): Promise<CliResult> =>
@@ -63,15 +64,17 @@ const kiln = async (args: readonly string[], cwd: string): Promise<CliResult> =>
       env: process.env,
     });
     let output = "";
+    let stdout = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk;
+      stdout += chunk;
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk;
     });
     child.on("error", reject);
     child.on("close", (exitCode) => {
-      resolve({ exitCode: exitCode ?? -1, output });
+      resolve({ exitCode: exitCode ?? -1, output, stdout });
     });
   });
 
@@ -128,8 +131,9 @@ test("jobs list --json prints the jobs as JSON", async () => {
   const result = await kiln(["jobs", "list", "--json"], world.cwd);
   expect(result.exitCode).toBe(0);
   // The CLI restores the terminal cursor on exit, even when piped; strip that
-  // control sequence before parsing the JSON.
-  const json = result.output.replaceAll("\u001B[?25h", "").trim();
+  // control sequence before parsing the JSON. Read stdout only, so Node's
+  // experimental SQLite warning on stderr cannot corrupt the JSON.
+  const json = result.stdout.replaceAll("\u001B[?25h", "").trim();
   const jobs = z
     .array(z.object({ id: z.string(), status: z.string() }))
     .parse(JSON.parse(json));
