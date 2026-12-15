@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { prAgentDoctor, startDashboard } from "@f10-io/kiln";
+import { prAgentDoctor, startDashboard } from "@f10-io/kiln-orchestrator";
 
 const present = <T>(value: T | undefined): T => {
   if (value === undefined) {

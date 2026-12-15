@@ -200,9 +200,7 @@ const appendEvents = async (
   });
 };
 
-const loadDashboardState = (
-  context: StoreContext,
-): PersistedDashboardState => {
+const loadDashboardState = (context: StoreContext): PersistedDashboardState => {
   const loaded = loadPersistedState(context.db, context.workspaceId);
   refresh(context, loaded);
   return {

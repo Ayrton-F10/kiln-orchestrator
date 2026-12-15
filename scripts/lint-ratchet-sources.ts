@@ -271,12 +271,11 @@ export const collectRawGitSpawns = async (): Promise<Violation[]> => {
  * A type assertion other than `as const` in tests/, each counted. The rule
  * is in scripts/lint-ratchet-test-casts.ts.
  */
-export const collectTestTypeAssertions =
-  async (): Promise<Violation[]> =>
-    testTypeAssertionViolations({
+export const collectTestTypeAssertions = async (): Promise<Violation[]> =>
+  testTypeAssertionViolations({
     files: await listFiles(),
     read: async (file) => readFile(path.join(ROOT, file), "utf8"),
-    });
+  });
 
 /**
  * Compiler errors in the repo's own tooling (.sandcastle/tsconfig.typecheck.json).

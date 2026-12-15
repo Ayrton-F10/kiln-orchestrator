@@ -11,9 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { startDashboard } from "@f10-io/kiln";
-import type { DashboardRun, SandcastleDashboard } from "@f10-io/kiln";
-import { createWorkspaceStore } from "@f10-io/kiln/kiln/server/store";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
+import type {
+  DashboardRun,
+  SandcastleDashboard,
+} from "@f10-io/kiln-orchestrator";
+import { createWorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/store";
 
 const dashboards: SandcastleDashboard[] = [];
 const dirs: string[] = [];

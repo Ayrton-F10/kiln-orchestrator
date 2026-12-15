@@ -7,11 +7,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ayrton-F10/kiln"
+    "url": "https://github.com/Ayrton-F10/kiln-orchestrator"
   },
-  "homepage": "https://github.com/Ayrton-F10/kiln#readme",
+  "homepage": "https://github.com/Ayrton-F10/kiln-orchestrator#readme",
   "bugs": {
-    "url": "https://github.com/Ayrton-F10/kiln/issues"
+    "url": "https://github.com/Ayrton-F10/kiln-orchestrator/issues"
   },
   "engines": {
     "node": "^22 || ^24 || >=26"

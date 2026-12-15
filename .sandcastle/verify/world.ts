@@ -238,7 +238,7 @@ const initProject = ({
         private: true,
         type: "module",
         devDependencies: {
-          "@f10-io/kiln": `file:${kilnTgz}`,
+          "@f10-io/kiln-orchestrator": `file:${kilnTgz}`,
         },
       },
       null,

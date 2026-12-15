@@ -16,11 +16,7 @@ import {
 } from "../../dashboard/server-transport.js";
 import { makeLossReporter } from "./bootstrap-loss.js";
 import type { LossReporter } from "./bootstrap-loss.js";
-import {
-  newToken,
-  ownedByAnother,
-  ownedHandle,
-} from "./bootstrap-support.js";
+import { newToken, ownedByAnother, ownedHandle } from "./bootstrap-support.js";
 import type {
   KilnServer,
   StartError,

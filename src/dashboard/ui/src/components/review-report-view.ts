@@ -153,7 +153,10 @@ const findings = (fragment: DocumentFragment, model: ReportModel): void => {
   fragment.append(container);
 };
 
-const fileList = (title: string, files: readonly string[]): HTMLElement | null => {
+const fileList = (
+  title: string,
+  files: readonly string[],
+): HTMLElement | null => {
   if (files.length === 0) {
     return null;
   }

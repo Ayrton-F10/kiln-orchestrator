@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest published `@f10-io/kiln` version receives security fixes.
+Only the latest published `@f10-io/kiln-orchestrator` version receives security fixes.
 
 ## Report a vulnerability
 
@@ -10,7 +10,7 @@ Do not open a public GitHub issue for a security problem.
 
 Use GitHub private vulnerability reporting:
 
-<https://github.com/Ayrton-F10/kiln/security/advisories/new>
+<https://github.com/Ayrton-F10/kiln-orchestrator/security/advisories/new>
 
 Include:
 

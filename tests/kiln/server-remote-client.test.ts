@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { serverDiscoveryPath } from "@f10-io/kiln";
-import type { OrchestrationPlan } from "@f10-io/kiln";
-import { createRemoteDashboard } from "@f10-io/kiln/kiln/client/dashboard";
-import { startServer } from "@f10-io/kiln/kiln/server/bootstrap";
-import type { KilnServer } from "@f10-io/kiln/kiln/server/bootstrap";
+import { serverDiscoveryPath } from "@f10-io/kiln-orchestrator";
+import type { OrchestrationPlan } from "@f10-io/kiln-orchestrator";
+import { createRemoteDashboard } from "@f10-io/kiln-orchestrator/kiln/client/dashboard";
+import { startServer } from "@f10-io/kiln-orchestrator/kiln/server/bootstrap";
+import type { KilnServer } from "@f10-io/kiln-orchestrator/kiln/server/bootstrap";
 
 // The remote client posts to a real server, so the default timeout is too
 // tight when the suite runs in parallel.

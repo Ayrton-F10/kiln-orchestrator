@@ -2,13 +2,14 @@ import { readFileSync, statSync } from "node:fs";
 import { isSeq, parseDocument, stringify } from "yaml";
 import { errorCode, isRecord } from "./install-dsh-support.js";
 
-export const pluginName = "@f10-io/kiln/dsh-dashboard";
+export const pluginName = "@f10-io/kiln-orchestrator/dsh-dashboard";
 export const pluginId = "kiln-dashboard";
 export const panelName = "@f10-io/kiln-dsh-panel";
 
 /** Package names from the combined Sandcastle distribution. */
 const legacyNames: readonly [string, string][] = [
   ["@ai-hero/sandcastle/dsh-dashboard", pluginName],
+  ["@f10-io/kiln/dsh-dashboard", pluginName],
   ["@ai-hero/kiln-dsh-panel", panelName],
 ];
 const pluginRows = [

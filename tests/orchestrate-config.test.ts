@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveOrchestrateConfig } from "@f10-io/kiln";
+import { resolveOrchestrateConfig } from "@f10-io/kiln-orchestrator";
 import { defaultSandboxProvider } from "@kiln/engine";
 
 const DEFAULTS = {

@@ -21,7 +21,7 @@ const config = {
     {
       name: "tests-only-public-api",
       comment:
-        "Tests see each package through its public entry points, imported by package name (@f10-io/kiln, @f10-io/kiln-supervision, and the internal @kiln/engine test entry), and other files under tests/.",
+        "Tests see each package through its public entry points, imported by package name (@f10-io/kiln-orchestrator, @f10-io/kiln-supervision, and the internal @kiln/engine test entry), and other files under tests/.",
       severity: "error",
       from: { path: "^tests/" },
       to: {

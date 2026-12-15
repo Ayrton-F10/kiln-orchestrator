@@ -48,9 +48,7 @@ export const readText = (
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<string, JobClientError> =>
   response.text.pipe(
-    Effect.mapError(
-      (cause) => new JobClientError({ message: cause.message }),
-    ),
+    Effect.mapError((cause) => new JobClientError({ message: cause.message })),
   );
 
 /** Read a response body as JSON. */

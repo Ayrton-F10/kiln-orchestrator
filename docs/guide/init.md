@@ -3,15 +3,15 @@
 Run [init](./glossary.md#init) in a new repo, or again in an existing one. It asks for each choice, or takes them all as flags:
 
 ```bash
-npx @f10-io/kiln init
+npx @f10-io/kiln-orchestrator init
 
 # Or, non-interactively:
-npx @f10-io/kiln init --agent claude-code --sandbox docker \
+npx @f10-io/kiln-orchestrator init --agent claude-code --sandbox docker \
   --issue-tracker github-issues --template simple-loop \
   --create-label true --build-image true
 
 # Initialize another folder, without changing directory:
-npx @f10-io/kiln init ../my-project
+npx @f10-io/kiln-orchestrator init ../my-project
 ```
 
 ## What init does
@@ -120,7 +120,7 @@ Every project has its own toolchain, dependencies, and build steps. If an agent 
 - **Build the image after setup.** After adding your dependencies or changing `.sandcastle/Dockerfile`, run build-image so the updated image is ready:
 
   ```bash
-  npx @f10-io/kiln docker build-image
+  npx @f10-io/kiln-orchestrator docker build-image
   ```
 
   Use `podman build-image` instead if using Podman.
@@ -143,14 +143,14 @@ As your project changes, keep its sandboxes up to date:
 - **Rebuild when dependencies change.** When you add dependencies, update lockfiles, or change your build tools, rebuild your sandbox image:
 
   ```bash
-  npx @f10-io/kiln docker build-image
+  npx @f10-io/kiln-orchestrator docker build-image
   ```
 - **Delete obsolete images.** When you rename your project, switch to native sandboxes, or clean up disk space, remove old container images with [remove-image](./glossary.md#remove-image):
 
   ```bash
-  npx @f10-io/kiln docker remove-image
+  npx @f10-io/kiln-orchestrator docker remove-image
   ```
-- **Re-run init after Sandcastle upgrades.** Running `npx @f10-io/kiln init` again on an existing repo adds any new configuration options to `.sandcastle/config.json` without overwriting your customized `Dockerfile`, `main.mts`, or `.env`.
+- **Re-run init after Sandcastle upgrades.** Running `npx @f10-io/kiln-orchestrator init` again on an existing repo adds any new configuration options to `.sandcastle/config.json` without overwriting your customized `Dockerfile`, `main.mts`, or `.env`.
 
 ## Related terms
 

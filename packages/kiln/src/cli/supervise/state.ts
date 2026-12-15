@@ -129,7 +129,9 @@ export const loadState = async (root: string): Promise<PersistedState> => {
   if (!parsed.success) {
     throw new SupervisionError({
       message: `${path} is not a dashboard state file:\n${parsed.error.issues
-        .map((issue) => `- ${issue.path.join(".") || "<root>"}: ${issue.message}`)
+        .map(
+          (issue) => `- ${issue.path.join(".") || "<root>"}: ${issue.message}`,
+        )
         .join("\n")}`,
     });
   }
@@ -184,9 +186,7 @@ const lastFailedTask = (
   return undefined;
 };
 
-const latestRun = (
-  runs: readonly PersistedRun[],
-): PersistedRun | undefined =>
+const latestRun = (runs: readonly PersistedRun[]): PersistedRun | undefined =>
   runs.reduce<PersistedRun | undefined>(
     (best, run) =>
       best === undefined || stamp(run.startedAt) >= stamp(best.startedAt)
@@ -202,7 +202,9 @@ const latestRun = (
 export const latestFailedSubject = (
   state: PersistedState,
 ): Subject | undefined => {
-  let chosen: { readonly plan: PersistedPlan; readonly task: PersistedTask } | undefined;
+  let chosen:
+    | { readonly plan: PersistedPlan; readonly task: PersistedTask }
+    | undefined;
   for (const plan of state.plans) {
     const task = lastFailedTask(plan.tasks);
     if (task === undefined) {

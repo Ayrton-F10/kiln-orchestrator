@@ -5,10 +5,10 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { serverDiscoveryPath } from "@f10-io/kiln";
-import { createWorkspaceStore } from "@f10-io/kiln/kiln/server/store";
-import { startServer } from "@f10-io/kiln/kiln/server/bootstrap";
-import type { KilnServer } from "@f10-io/kiln/kiln/server/bootstrap";
+import { serverDiscoveryPath } from "@f10-io/kiln-orchestrator";
+import { createWorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/store";
+import { startServer } from "@f10-io/kiln-orchestrator/kiln/server/bootstrap";
+import type { KilnServer } from "@f10-io/kiln-orchestrator/kiln/server/bootstrap";
 
 // Each server boots the dashboard plugins and a real listener.
 vi.setConfig({ testTimeout: 30_000 });

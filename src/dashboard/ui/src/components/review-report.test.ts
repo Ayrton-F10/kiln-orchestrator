@@ -107,9 +107,9 @@ test("renders a verdict, findings grouped by file and coverage", async () => {
   report.runId = "orchestration:reviewer:task";
   const root = shadowRootOf(report);
 
-  await expect.poll(() => root.querySelector(".verdict")?.textContent).toBe(
-    "Changes requested",
-  );
+  await expect
+    .poll(() => root.querySelector(".verdict")?.textContent)
+    .toBe("Changes requested");
   expect(root.querySelector(".finding-file")?.textContent).toBe("src/a.ts");
   expect(root.querySelector(".finding-header strong")?.textContent).toBe(
     "Bad thing",
@@ -149,9 +149,9 @@ test("says approved when there are no findings or security concerns", async () =
   report.runId = "orchestration:reviewer:task";
   const root = shadowRootOf(report);
 
-  await expect.poll(() => root.querySelector(".verdict")?.textContent).toBe(
-    "Approved",
-  );
+  await expect
+    .poll(() => root.querySelector(".verdict")?.textContent)
+    .toBe("Approved");
   expect(root.querySelector(".finding-groups")).toBeNull();
   expect(root.querySelector(".full-report")).toBeNull();
 });

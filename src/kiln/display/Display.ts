@@ -12,10 +12,9 @@ export type {
 } from "./DisplayService.js";
 export { terminalStyle } from "./clackDisplayService.js";
 
-export class Display extends Context.Tag("@f10-io/kiln/kiln/display/Display")<
-  Display,
-  DisplayService
->() {}
+export class Display extends Context.Tag(
+  "@f10-io/kiln-orchestrator/kiln/display/Display",
+)<Display, DisplayService>() {}
 
 const silentDisplayService = (
   ref: Ref.Ref<readonly DisplayEntry[]>,

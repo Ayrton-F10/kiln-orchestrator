@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { expandPlan, parsePlan, planOrchestrationWaves } from "@f10-io/kiln";
-import type { OrchestrateTask, PlanNode } from "@f10-io/kiln";
+import {
+  expandPlan,
+  parsePlan,
+  planOrchestrationWaves,
+} from "@f10-io/kiln-orchestrator";
+import type { OrchestrateTask, PlanNode } from "@f10-io/kiln-orchestrator";
 
 const task = (
   key: string,

@@ -78,7 +78,9 @@ const requireRecord = (
   isRecord(value) ? value : fail(`The ${field} is not a JSON object.`);
 
 const requirePlan = (value: unknown): StoreStateEvent =>
-  isPlan(value) ? { kind: "plan", plan: value } : fail("The plan is malformed.");
+  isPlan(value)
+    ? { kind: "plan", plan: value }
+    : fail("The plan is malformed.");
 
 const requireHistory = (value: unknown): StoreStateEvent =>
   isOrchestrationHistory(value)
@@ -174,7 +176,10 @@ const upsert = <T>(
 const runKey = (run: StoredRun): string => String(run["runId"]);
 
 /** Fold one event into the state. */
-export const applyEvent = (state: StoreState, event: StoreEvent): StoreState => {
+export const applyEvent = (
+  state: StoreState,
+  event: StoreEvent,
+): StoreState => {
   if (!isStateEvent(event)) {
     return { ...state, history: [...state.history, event] };
   }

@@ -109,9 +109,7 @@ const doctor = (world?: World): number => {
   console.log(`keys file: ${file ?? "none (keys come from the shell only)"}`);
   doctorSandboxes();
   doctorAgents();
-  console.log(
-    "\nAdd missing keys with .sandcastle/setup-verify-keys.sh",
-  );
+  console.log("\nAdd missing keys with .sandcastle/setup-verify-keys.sh");
   return fails === 0 ? 0 : 1;
 };
 
@@ -123,7 +121,7 @@ const newWorld = (): number => {
   console.error(`home:     ${world.home}   (HOME of every verb)`);
   console.error(`image:    ${world.image}   (the default image name here)`);
   console.error(
-    `build:    @f10-io/kiln from ${world.sandcastleCommit.slice(0, 7)}${world.sandcastleDirty ? " + uncommitted changes" : ""}`,
+    `build:    @f10-io/kiln-orchestrator from ${world.sandcastleCommit.slice(0, 7)}${world.sandcastleDirty ? " + uncommitted changes" : ""}`,
   );
   console.error(`run id:   ${world.runId}   <- pass it to every later verb`);
   console.log(world.runId);

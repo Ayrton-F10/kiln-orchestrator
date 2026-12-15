@@ -23,7 +23,10 @@ import type { SupervisionVerdict } from "./verdict.js";
 export const preparePrompt = (
   input: SupervisionInput,
 ): Effect.Effect<
-  { readonly evidence: ReturnType<typeof buildEvidence>; readonly prompt: string },
+  {
+    readonly evidence: ReturnType<typeof buildEvidence>;
+    readonly prompt: string;
+  },
   never,
   FileSystem.FileSystem
 > =>
@@ -34,7 +37,9 @@ export const preparePrompt = (
     return { evidence, prompt: buildPrompt(evidence) };
   });
 
-const parse = (raw: string): Effect.Effect<SupervisionVerdict, SupervisionError> =>
+const parse = (
+  raw: string,
+): Effect.Effect<SupervisionVerdict, SupervisionError> =>
   Effect.try({
     try: () => parseVerdict(raw),
     catch: (cause) =>
@@ -59,11 +64,7 @@ const requireActionable = (
 /** Run the supervisor once and write its case. */
 export const superviseFailure = (
   input: SupervisionInput,
-): Effect.Effect<
-  SupervisionOutcome,
-  SupervisionError,
-  FileSystem.FileSystem
-> =>
+): Effect.Effect<SupervisionOutcome, SupervisionError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const { evidence, prompt } = yield* preparePrompt(input);
     const raw = yield* input.runModel(prompt);

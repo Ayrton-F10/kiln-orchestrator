@@ -50,9 +50,7 @@ export const decodeSnapshot = (text: string): PersistedState => {
     const snapshot = parsePersistedState(raw);
     return {
       ...snapshot,
-      history: snapshot.history.map((event) =>
-        rehydrateDashboardEvent(event),
-      ),
+      history: snapshot.history.map((event) => rehydrateDashboardEvent(event)),
     };
   } catch (error) {
     throw new StoreError({

@@ -4,7 +4,10 @@
  */
 
 import { z } from "zod";
-import type { DashboardEvent, OrchestrationPlan } from "../../dashboard/types.js";
+import type {
+  DashboardEvent,
+  OrchestrationPlan,
+} from "../../dashboard/types.js";
 
 const phaseSchema = z.enum([
   "planner",
@@ -35,8 +38,8 @@ const planShape = z.looseObject({
 });
 
 /** A plan the server can render; tasks are trusted from the token holder. */
-export const planSchema = z.custom<OrchestrationPlan>((value) =>
-  planShape.safeParse(value).success,
+export const planSchema = z.custom<OrchestrationPlan>(
+  (value) => planShape.safeParse(value).success,
 );
 
 export const runSchema = z.object({
@@ -59,8 +62,8 @@ const eventShape = z.looseObject({
 });
 
 /** A dashboard event with its timestamp still in JSON form. */
-export const eventSchema = z.custom<DashboardEvent>((value) =>
-  eventShape.safeParse(value).success,
+export const eventSchema = z.custom<DashboardEvent>(
+  (value) => eventShape.safeParse(value).success,
 );
 
 export const blockSchema = z.object({

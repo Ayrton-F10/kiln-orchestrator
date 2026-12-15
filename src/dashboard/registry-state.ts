@@ -78,7 +78,9 @@ export const loadState = (
 const mergedForSave = (
   registry: PersistableRegistry,
   persistence: DashboardStatePersistence,
-): { readonly state: PersistedState; readonly error: string | undefined } | undefined => {
+):
+  | { readonly state: PersistedState; readonly error: string | undefined }
+  | undefined => {
   const revision = persistence.revision(registry.cwd);
   const sameRevision = revision === registry.stateRevision;
   const onDisk = sameRevision ? undefined : persistence.load(registry.cwd);

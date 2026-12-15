@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { once } from "node:events";
 import { claudeCode } from "@ai-hero/sandcastle";
-import { startDashboard } from "@f10-io/kiln";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 
 const cwd = resolve(process.argv[2] ?? process.cwd());

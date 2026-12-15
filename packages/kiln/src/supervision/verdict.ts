@@ -84,8 +84,7 @@ export const parseVerdict = (raw: string): SupervisionVerdict => {
     throw new SupervisionVerdictError({
       message: `The supervisor's verdict does not match the contract:\n${parsed.error.issues
         .map(
-          (issue) =>
-            `- ${issue.path.join(".") || "<root>"}: ${issue.message}`,
+          (issue) => `- ${issue.path.join(".") || "<root>"}: ${issue.message}`,
         )
         .join("\n")}`,
     });

@@ -1,12 +1,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect, Option, Schema } from "effect";
 import type { ServerLockError } from "./errors.js";
-import {
-  hasCode,
-  lockIoError,
-  nextTemp,
-  pidAlive,
-} from "./lockFile.js";
+import { hasCode, lockIoError, nextTemp, pidAlive } from "./lockFile.js";
 
 /**
  * The takeover guard: a second, short-lived file that serializes every mutation

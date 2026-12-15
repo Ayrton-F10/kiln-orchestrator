@@ -65,11 +65,13 @@ export const renderedEvents = (
   const structured = events.filter(
     (event) => event.type === "text" || event.type === "toolCall",
   );
-  return structured.slice(-MAX_EVENTS).map((event) =>
-    event.type === "text"
-      ? `text: ${(event.message ?? "").replaceAll(/\s+/gu, " ").slice(0, 220)}`
-      : `tool: ${event.name ?? "?"}(${(event.formattedArgs ?? "").replaceAll(/\s+/gu, " ").slice(0, 180)})`,
-  );
+  return structured
+    .slice(-MAX_EVENTS)
+    .map((event) =>
+      event.type === "text"
+        ? `text: ${(event.message ?? "").replaceAll(/\s+/gu, " ").slice(0, 220)}`
+        : `tool: ${event.name ?? "?"}(${(event.formattedArgs ?? "").replaceAll(/\s+/gu, " ").slice(0, 180)})`,
+    );
 };
 
 /** Assemble the bundle from the subject, its log and the cases already seen. */

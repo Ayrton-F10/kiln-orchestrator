@@ -211,7 +211,11 @@ export const writePersistedState = (
     clearRows(db, input.workspaceId);
     writeRuns(db, input.workspaceId, input.state.runs);
     writePlans(db, input.workspaceId, input.state.plans);
-    writeHistoryEntries(db, input.workspaceId, input.state.orchestrationHistory);
+    writeHistoryEntries(
+      db,
+      input.workspaceId,
+      input.state.orchestrationHistory,
+    );
     writeLaunches(db, input.workspaceId, input.state.launches);
     writeGraph(db, input.workspaceId, input.state.graph);
     writeActiveOrchestrations(

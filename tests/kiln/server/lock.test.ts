@@ -1,6 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -318,11 +325,7 @@ describe("server lock", () => {
 
   it("treats a malformed lock file as stale", async () => {
     const dataDir = await makeDataDir();
-    await writeFile(
-      join(dataDir, "lock.json"),
-      "{ this is not a lock",
-      "utf8",
-    );
+    await writeFile(join(dataDir, "lock.json"), "{ this is not a lock", "utf8");
 
     const result = await acquire({
       dataDir,

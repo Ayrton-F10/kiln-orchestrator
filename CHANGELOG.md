@@ -1,4 +1,4 @@
-# @f10-io/kiln
+# @f10-io/kiln-orchestrator
 
 ## 0.16.0
 
@@ -45,9 +45,9 @@
   Pass `--no-supervisor` to turn it off, or `--supervisor-model` to pick the model;
   the default is a different family from the worker on the same provider.
 
-- 6ae50c1: Consume the upstream `@ai-hero/sandcastle` package for the execution engine. This repository publishes only `@f10-io/kiln`; it does not publish a Sandcastle package.
+- 6ae50c1: Consume the upstream `@ai-hero/sandcastle` package for the execution engine. This repository publishes only `@f10-io/kiln-orchestrator`; it does not publish a Sandcastle package.
 
-  Kiln owns Jujutsu support: workspace creation, metadata mounts, change capture, integration, and Jujutsu sandbox lifecycle stay in Kiln. Git and Jujutsu orchestration still work through the Kiln adapter. The `@f10-io/kiln` package declares the tested upstream `@ai-hero/sandcastle` dependency.
+  Kiln owns Jujutsu support: workspace creation, metadata mounts, change capture, integration, and Jujutsu sandbox lifecycle stay in Kiln. Git and Jujutsu orchestration still work through the Kiln adapter. The `@f10-io/kiln-orchestrator` package declares the tested upstream `@ai-hero/sandcastle` dependency.
 
 - ea243e5: Run orchestrations as jobs owned by the local Kiln server, so a run survives the CLI that started it.
 
@@ -59,13 +59,13 @@
 
 - ee57611: Add the `piProvisioner` sandbox provisioner. It carries the host's pi model catalog — `models.json` — into a sandbox's pi config dir before the agent runs, so pi resolves a `provider/model` id the host knows through a custom provider. A sandbox that already shares the host's catalog is left alone.
 
-  `piProvisioner` is exported from `@f10-io/kiln`, together with the `SandboxProvisioner`, `SandboxProvisionerInput` and `SandboxProvisionerSandbox` types a caller supplies to register a provisioner.
+  `piProvisioner` is exported from `@f10-io/kiln-orchestrator`, together with the `SandboxProvisioner`, `SandboxProvisionerInput` and `SandboxProvisionerSandbox` types a caller supplies to register a provisioner.
 
 - 3132c6f: Add a `SandboxProvisioner` extension point. `SandcastleExtensions` now accepts `provisioners`, whose `beforeAgentRun` hook receives the sandbox operations, the agent provider, the repository directory inside the sandbox and the sandbox's home directory, and prepares a sandbox before the agent starts in it. A provisioner that throws or rejects never fails the run; its failure is surfaced on the run's display and log so it can be diagnosed instead of reappearing later as a confusing agent error. This is the seam the pi model catalog will move behind.
-- 6ae50c1: Publish the package as `@f10-io/kiln`. Install one exact version to run Kiln without the checkout:
+- 6ae50c1: Publish the package as `@f10-io/kiln-orchestrator`. Install one exact version to run Kiln without the checkout:
 
   ```sh
-  npm install --global @f10-io/kiln@<version>
+  npm install --global @f10-io/kiln-orchestrator@<version>
   ```
 
   The package name, CLI install specifier, dashboard plugin names and template imports change from `@ai-hero/sandcastle`. The private supervision workspace becomes `@f10-io/kiln-supervision`. The dsh panel ships inside the package at `dist/dsh-panel`, so one release installs the CLI, the library and the DeepSeek Harness plugin.
@@ -78,9 +78,9 @@
 
 - e153016: `kiln serve` starts one local server for the project, and `kiln orchestrate` and `kiln dashboard` discover or start it and drive it as clients. The server owns the dashboard state and UI, answers `GET /api/health`, registers an owner-only discovery file, holds a process-level lock and accepts token-authenticated plan, run, event and block ingest over localhost. The orchestration still runs in the CLI process.
 
-  `createRemoteDashboard` (from `@f10-io/kiln/kiln/client/dashboard`) implements the dashboard surface over HTTP and SSE, so a CLI can publish what it runs and read back the runs and plans it created. `--local`, or `KILN_LOCAL=1`, keeps the embedded dashboard for tests, CI and nested sandboxes. Hosted and multi-user use is out of scope.
+  `createRemoteDashboard` (from `@f10-io/kiln-orchestrator/kiln/client/dashboard`) implements the dashboard surface over HTTP and SSE, so a CLI can publish what it runs and read back the runs and plans it created. `--local`, or `KILN_LOCAL=1`, keeps the embedded dashboard for tests, CI and nested sandboxes. Hosted and multi-user use is out of scope.
 
-- 0bd6e87: Add a local Kiln server bootstrap. `startServer` (from `@f10-io/kiln/kiln/server/bootstrap`) starts the one server for a workspace: it reuses the live server the discovery file points at, otherwise binds an ephemeral port and takes the store's process-level lock before opening the workspace store (running the one-shot legacy import) and serving the existing dashboard UI/API/SSE plus a new `GET /api/health` that reports pid, version, generation and workspaces. It registers itself in the discovery file and refreshes the lock heartbeat. A stale discovery entry or stale lock is taken over while a live one is reused, two starts for one store resolve to a single owner, and a corrupt store is quarantined and surfaced through the dashboard, never silently replaced.
+- 0bd6e87: Add a local Kiln server bootstrap. `startServer` (from `@f10-io/kiln-orchestrator/kiln/server/bootstrap`) starts the one server for a workspace: it reuses the live server the discovery file points at, otherwise binds an ephemeral port and takes the store's process-level lock before opening the workspace store (running the one-shot legacy import) and serving the existing dashboard UI/API/SSE plus a new `GET /api/health` that reports pid, version, generation and workspaces. It registers itself in the discovery file and refreshes the lock heartbeat. A stale discovery entry or stale lock is taken over while a live one is reused, two starts for one store resolve to a single owner, and a corrupt store is quarantined and surfaced through the dashboard, never silently replaced.
 
   An owned server that loses its lock to another server stops serving instead of running on, and reports it through the returned handle's `lost` promise. Closing a server is idempotent under concurrent calls, and a close only clears the discovery entry it wrote — the token tells same-process owners apart. The store and the lock file are derived from the one data root resolved at start, so they cannot disagree if the environment changes mid-start.
 

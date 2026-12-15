@@ -12,7 +12,7 @@ export type {
 } from "./DisplayService.js";
 export { terminalStyle } from "./clackDisplayService.js";
 
-export class Display extends Context.Tag("@f10-io/kiln/Display")<
+export class Display extends Context.Tag("@f10-io/kiln-orchestrator/Display")<
   Display,
   DisplayService
 >() {}

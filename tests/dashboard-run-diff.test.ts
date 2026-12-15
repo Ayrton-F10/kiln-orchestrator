@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, assert, expect, test } from "vitest";
-import { startDashboard } from "@f10-io/kiln";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
 import { createSandbox } from "@kiln/engine";
 import type { AgentProvider } from "@kiln/engine";
 

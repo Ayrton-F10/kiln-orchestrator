@@ -1,4 +1,4 @@
-// Publish `@f10-io/kiln` from this machine and install the exact version.
+// Publish `@f10-io/kiln-orchestrator` from this machine and install the exact version.
 // Without flags it runs the preflight only. `npm run publish:kiln -- --publish --yes`
 // runs the checks, publishes Kiln, and installs it. Kiln consumes the upstream
 // `@ai-hero/sandcastle` package; this repository does not publish it.

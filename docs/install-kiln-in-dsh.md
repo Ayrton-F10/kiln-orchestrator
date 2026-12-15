@@ -6,10 +6,10 @@ The dsh Web profile can use a published Kiln release. Pick one exact version and
 
 ```sh
 cd /path/to/kiln
-mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness --package @f10-io/kiln@<version>
+mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness --package @f10-io/kiln-orchestrator@<version>
 ```
 
-The installer downloads the release, adds the dashboard plugin and its native panel to `${DSH_HOME:-$HOME/.dsh}/profiles/web`, and creates a private bridge token file. The `@f10-io/kiln` package brings the upstream `@ai-hero/sandcastle` dependency with it. The profile keeps the package archives in `${DSH_HOME:-$HOME/.dsh}/cache/kiln`.
+The installer downloads the release, adds the dashboard plugin and its native panel to `${DSH_HOME:-$HOME/.dsh}/profiles/web`, and creates a private bridge token file. The `@f10-io/kiln-orchestrator` package brings the upstream `@ai-hero/sandcastle` dependency with it. The profile keeps the package archives in `${DSH_HOME:-$HOME/.dsh}/cache/kiln`.
 
 To update, run the same command with the new version. Do not use `latest`: an exact version keeps the profile stable.
 
@@ -55,7 +55,7 @@ Start Kiln from the project you want it to manage. Use the port in your Web prof
 ```sh
 export KILN_DSH_TOKEN_FILE="$HOME/.config/kiln/dsh-token"
 cd /path/to/your/project
-node "${DSH_HOME:-$HOME/.dsh}/profiles/web/node_modules/@f10-io/kiln/dist/main.js" dashboard --port 4747
+node "${DSH_HOME:-$HOME/.dsh}/profiles/web/node_modules/@f10-io/kiln-orchestrator/dist/main.js" dashboard --port 4747
 ```
 
 You can also use the installed `kiln` command when it points at the same fixed release:

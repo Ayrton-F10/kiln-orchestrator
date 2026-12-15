@@ -162,9 +162,7 @@ describe("collector failure", () => {
       expect(message).not.toContain("0 violations");
       expect(message).not.toContain("none new");
 
-      const write = vi
-        .spyOn(process.stderr, "write")
-        .mockReturnValue(true);
+      const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
       try {
         expect(reportCollectorFailure(failure)).toBe(true);
         const output = write.mock.calls

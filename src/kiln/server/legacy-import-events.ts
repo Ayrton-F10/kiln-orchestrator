@@ -105,9 +105,7 @@ const stateEventInStore = (
       return sameGraph(store.state.graph, event.graph);
     }
     case "active_orchestration": {
-      return store.state.activeOrchestrations.some(
-        ([id]) => id === event.id,
-      );
+      return store.state.activeOrchestrations.some(([id]) => id === event.id);
     }
   }
 };

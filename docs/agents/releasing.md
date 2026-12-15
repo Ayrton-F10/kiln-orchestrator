@@ -9,14 +9,14 @@ Releases go through [changesets](https://github.com/changesets/changesets). On e
 
 This repository publishes one package:
 
-- `@f10-io/kiln`, from the repository root: Kiln orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. Its dsh panel ships inside `dist/dsh-panel`.
+- `@f10-io/kiln-orchestrator`, from the repository root: Kiln orchestration, jobs, local server, dashboard, supervision, and the `kiln` CLI. Its dsh panel ships inside `dist/dsh-panel`.
 
 Kiln consumes the upstream `@ai-hero/sandcastle` package declared in `dependencies`. That package is not part of this repository and is not published from here. Kiln pins a tested upstream version, so update the dependency and test the change before you release.
 
-The release workflow needs one of these for `@f10-io/kiln`:
+The release workflow needs one of these for `@f10-io/kiln-orchestrator`:
 
 - an npm automation token with publish access to the `@f10-io` scope, stored as the `NPM_TOKEN` repository secret;
-- npm trusted publishing for `@f10-io/kiln`, set to this repository and `.github/workflows/release.yml`.
+- npm trusted publishing for `@f10-io/kiln-orchestrator`, set to this repository and `.github/workflows/release.yml`.
 
 The workflow publishes with provenance. If the scope or the token is missing, the Version Packages PR still opens, but the publish step fails. Set the token or trusted publisher before you merge that PR.
 
@@ -38,7 +38,7 @@ To publish, run the checks, build, publish Kiln, verify the registry and install
 npm run publish:kiln -- --publish --yes
 ```
 
-To publish, the script runs `npm run typecheck`, `npm test`, `npm run test:local`, and `npm run build`. It publishes `@f10-io/kiln`, verifies the registry version, installs the published Kiln version with `npm install --global`, and installs it in the DeepSeek Harness Web profile when that checkout is built.
+To publish, the script runs `npm run typecheck`, `npm test`, `npm run test:local`, and `npm run build`. It publishes `@f10-io/kiln-orchestrator`, verifies the registry version, installs the published Kiln version with `npm install --global`, and installs it in the DeepSeek Harness Web profile when that checkout is built.
 
 | Option                       | Description                                                       |
 | ---------------------------- | ----------------------------------------------------------------- |

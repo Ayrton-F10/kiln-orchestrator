@@ -88,7 +88,7 @@ resolved_port() {
         const rows = parse(readFileSync(0, "utf8"), {
           customTags: [{ tag: "tag:yaml.org,2002:js", resolve: (value) => ({ expression: value }) }],
         });
-        const plugin = rows.find((row) => row.name === "@f10-io/kiln/dsh-dashboard");
+        const plugin = rows.find((row) => row.name === "@f10-io/kiln-orchestrator/dsh-dashboard");
         const panel = rows.find((row) => row.name === "@f10-io/kiln-dsh-panel");
         if (!plugin || !panel) {
           console.log("missing");
@@ -109,7 +109,7 @@ missing_install() {
   cat >&2 <<EOF
 Kiln is not installed in the dsh Web profile at $DSH_HOME.
 Install a fixed release:
-  npx tsx "$kiln_dir/scripts/install-kiln-in-dsh.ts" "$dsh_dir" --package @f10-io/kiln@<version>
+  npx tsx "$kiln_dir/scripts/install-kiln-in-dsh.ts" "$dsh_dir" --package @f10-io/kiln-orchestrator@<version>
 Or install this checkout for development:
   npx tsx "$kiln_dir/scripts/install-kiln-in-dsh.ts" "$dsh_dir" --checkout
 This launcher does not build the checkout by itself.

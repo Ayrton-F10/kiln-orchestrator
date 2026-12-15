@@ -17,8 +17,8 @@ import {
   readServerDiscovery,
   serverDiscoveryPath,
   writeServerDiscovery,
-} from "@f10-io/kiln";
-import type { HealthProbe, ServerEntry } from "@f10-io/kiln";
+} from "@f10-io/kiln-orchestrator";
+import type { HealthProbe, ServerEntry } from "@f10-io/kiln-orchestrator";
 
 // Discovery is the file that tells a Kiln client where the local server is.
 // These tests pin its read path — missing, live, stale — and that a write and

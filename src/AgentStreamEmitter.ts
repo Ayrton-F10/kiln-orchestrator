@@ -39,7 +39,7 @@ export interface AgentStreamEmitterService {
 }
 
 export class AgentStreamEmitter extends Context.Tag(
-  "@f10-io/kiln/AgentStreamEmitter",
+  "@f10-io/kiln-orchestrator/AgentStreamEmitter",
 )<AgentStreamEmitter, AgentStreamEmitterService>() {}
 
 /**

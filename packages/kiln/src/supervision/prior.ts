@@ -21,9 +21,7 @@ const parse = (name: string, text: string): PriorIncident => ({
   fingerprint: name.replace(/\.md$/u, ""),
   title: /^# (?<title>.+)$/mu.exec(text)?.groups?.["title"] ?? name,
   class: /^- class: (?<class>.+)$/mu.exec(text)?.groups?.["class"],
-  occurrences: /^- occurrences: (?<count>\d+)$/mu.exec(text)?.groups?.[
-    "count"
-  ],
+  occurrences: /^- occurrences: (?<count>\d+)$/mu.exec(text)?.groups?.["count"],
   resolution: firstLine(
     /^## Resolution\n+(?<body>[\s\S]*?)(?=\n## |$)/mu.exec(text)?.groups?.[
       "body"
@@ -49,15 +47,13 @@ export const readPriorIncidents = (
         .filter((name) => name.endsWith(".md"))
         .slice(0, MAX_PRIOR_INCIDENTS),
       (name) =>
-        fs
-          .readFileString(`${root}/.sandcastle/incidents/${name}`)
-          .pipe(
-            Effect.option,
-            Effect.map((text) => {
-              const value = Option.getOrUndefined(text);
-              return value === undefined ? undefined : parse(name, value);
-            }),
-          ),
+        fs.readFileString(`${root}/.sandcastle/incidents/${name}`).pipe(
+          Effect.option,
+          Effect.map((text) => {
+            const value = Option.getOrUndefined(text);
+            return value === undefined ? undefined : parse(name, value);
+          }),
+        ),
       { concurrency: "unbounded" },
     );
     return loaded.filter(

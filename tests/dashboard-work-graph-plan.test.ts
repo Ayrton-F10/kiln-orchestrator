@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { startDashboard } from "@f10-io/kiln";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
 
 const graphSchema = z.object({
   graph: z.object({

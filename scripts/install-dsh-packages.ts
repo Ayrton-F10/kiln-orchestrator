@@ -12,7 +12,7 @@ interface PackOptions {
   readonly packDir: string;
   readonly cache: string;
   readonly env: NodeJS.ProcessEnv;
-  /** A package specifier such as `@f10-io/kiln@0.16.0`. Defaults to `cwd`. */
+  /** A package specifier such as `@f10-io/kiln-orchestrator@0.16.0`. Defaults to `cwd`. */
   readonly spec?: string;
 }
 

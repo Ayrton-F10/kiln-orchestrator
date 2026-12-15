@@ -41,7 +41,7 @@ jobs:
           title: "Version Packages (run npm run test:local before merging)"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Publish `@f10-io/kiln` with an automation token for the scope, or
+          # Publish `@f10-io/kiln-orchestrator` with an automation token for the scope, or
           # configure npm trusted publishing for this workflow instead.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"

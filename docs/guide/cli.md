@@ -1,6 +1,6 @@
 # CLI commands
 
-`@f10-io/kiln` provides the `kiln` CLI. The upstream `@ai-hero/sandcastle` package provides its own `sandcastle` CLI and engine library; see the [upstream Sandcastle documentation](https://www.aihero.dev/sandcastle).
+`@f10-io/kiln-orchestrator` provides the `kiln` CLI. The upstream `@ai-hero/sandcastle` package provides its own `sandcastle` CLI and engine library; see the [upstream Sandcastle documentation](https://www.aihero.dev/sandcastle).
 
 ## `kiln init`
 

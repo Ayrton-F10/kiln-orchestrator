@@ -126,7 +126,9 @@ export interface SupervisionInput {
   readonly siblings: readonly SupervisionRun[];
   readonly now: Date;
   /** Ask a model, given the prompt. The caller decides where it runs. */
-  readonly runModel: (prompt: string) => Effect.Effect<string, SupervisionError>;
+  readonly runModel: (
+    prompt: string,
+  ) => Effect.Effect<string, SupervisionError>;
 }
 
 /** What a supervision pass produced. */

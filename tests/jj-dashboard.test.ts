@@ -14,7 +14,7 @@ import {
   test,
 } from "vitest";
 import { z } from "zod";
-import { startDashboard } from "@f10-io/kiln";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
 import { createBindMountSandboxProvider } from "@kiln/engine";
 import type { AgentProvider, JjCommandRunnerOption } from "@kiln/engine";
 

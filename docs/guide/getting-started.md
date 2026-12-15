@@ -23,16 +23,16 @@ Sandcastle is provider-agnostic. It ships with native sandboxes that use your OS
 
 ## Quick start
 
-1. Install the engine and the Kiln CLI. `@ai-hero/sandcastle` runs agents in sandboxes. `@f10-io/kiln` provides the `kiln` CLI, the local server, and the dashboard:
+1. Install the engine and the Kiln CLI. `@ai-hero/sandcastle` runs agents in sandboxes. `@f10-io/kiln-orchestrator` provides the `kiln` CLI, the local server, and the dashboard:
 
 ```bash
-npm install --save-dev @ai-hero/sandcastle @f10-io/kiln
+npm install --save-dev @ai-hero/sandcastle @f10-io/kiln-orchestrator
 ```
 
-2. Run `npx @f10-io/kiln init`. [Init](./glossary.md#init) is the one-time setup command: it scaffolds a `.sandcastle` directory with all the files needed, lists your OS's native sandbox first, marked "(recommended)", and checks that it works on your machine.
+2. Run `npx @f10-io/kiln-orchestrator init`. [Init](./glossary.md#init) is the one-time setup command: it scaffolds a `.sandcastle` directory with all the files needed, lists your OS's native sandbox first, marked "(recommended)", and checks that it works on your machine.
 
 ```bash
-npx @f10-io/kiln init
+npx @f10-io/kiln-orchestrator init
 ```
 
 3. Copy `.sandcastle/.env.example` to `.sandcastle/.env`, then fill in your default values for `CLAUDE_CODE_OAUTH_TOKEN` (run `claude setup-token` on your host to get one). To use an Anthropic API key instead, uncomment and fill in `ANTHROPIC_API_KEY`. A native sandbox hides your host's stored logins from the agent, so the agent logs in only through these env vars.

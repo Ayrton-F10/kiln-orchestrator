@@ -1,6 +1,6 @@
 # Implement the kiln jj/parallel-planner roadmap
 
-You are implementing GitHub issues #2–#9 for `Ayrton-F10/kiln` (parent #1).
+You are implementing GitHub issues #2–#9 for `Ayrton-F10/kiln-orchestrator` (parent #1).
 Work in dependency order and keep Git as the default VCS throughout.
 
 ## Issues to implement (in order)

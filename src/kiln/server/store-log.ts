@@ -90,17 +90,15 @@ export const quarantineLog = (
       /events\.jsonl$/u,
       `events.corrupt-${stamp}.jsonl`,
     );
-    yield* fs
-      .rename(path, destination)
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new StoreError({
-              message: describeCause(cause),
-              operation: "quarantine",
-              path,
-            }),
-        ),
-      );
+    yield* fs.rename(path, destination).pipe(
+      Effect.mapError(
+        (cause) =>
+          new StoreError({
+            message: describeCause(cause),
+            operation: "quarantine",
+            path,
+          }),
+      ),
+    );
     return destination;
   });

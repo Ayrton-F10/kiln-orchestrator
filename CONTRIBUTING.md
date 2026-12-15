@@ -1,6 +1,6 @@
-# Contributing to Kiln
+# Contributing to Kiln Orchestrator
 
-Thank you for your interest in Kiln. This guide shows how to set up the repository, run the checks, and send a change.
+Thank you for your interest in Kiln Orchestrator. This guide shows how to set up the repository, run the checks, and send a change.
 
 ## Set up
 

@@ -1,6 +1,6 @@
-# Kiln
+# Kiln Orchestrator
 
-Kiln is a command-line program and a local server for orchestrating AI coding agents. It turns a task document into a plan of deliverables. It runs each deliverable through implement, review, and fix loops in parallel sandboxes. It then integrates the approved work.
+Kiln Orchestrator (Kiln) is a command-line program and a local server for orchestrating AI coding agents. It turns a task document into a plan of deliverables. It runs each deliverable through implement, review, and fix loops in parallel sandboxes. It then integrates the approved work.
 
 Kiln saves orchestration state in jobs that continue after a restart. The local server runs the jobs. A live dashboard shows progress, phases, diffs, review reports, and issues. Kiln also includes supervision and `kiln doctor`.
 
@@ -12,7 +12,7 @@ Kiln is an orchestration agent for Sandcastle. Kiln uses Sandcastle to run each 
 
 Jujutsu support is a Kiln feature. Kiln owns Jujutsu workspace creation, metadata mounts, change capture, diff capture, integration, and the Jujutsu sandbox lifecycle. The upstream `@ai-hero/sandcastle` package does not provide Jujutsu workspaces.
 
-This repository publishes only `@f10-io/kiln`. It does not publish a package named Sandcastle. The upstream Sandcastle package is independent: it does not depend on Kiln, and it works without Kiln. Install `@ai-hero/sandcastle` directly when your code calls `run()`, a sandbox provider, `createSandbox()`, or `createWorktree()`. See the [upstream Sandcastle documentation](https://www.aihero.dev/sandcastle).
+This repository publishes only `@f10-io/kiln-orchestrator`. It does not publish a package named Sandcastle. The upstream Sandcastle package is independent: it does not depend on Kiln, and it works without Kiln. Install `@ai-hero/sandcastle` directly when your code calls `run()`, a sandbox provider, `createSandbox()`, or `createWorktree()`. See the [upstream Sandcastle documentation](https://www.aihero.dev/sandcastle).
 
 ## Install a fixed release
 
@@ -25,7 +25,7 @@ Requirements:
 Install one exact version of Kiln. The install includes the tested upstream `@ai-hero/sandcastle` dependency.
 
 ```bash
-npm install --global @f10-io/kiln@<version>
+npm install --global @f10-io/kiln-orchestrator@<version>
 kiln --version
 ```
 
@@ -43,7 +43,7 @@ kiln doctor
 When npm caches package metadata from just before a new release, the install can fail with `ETARGET`. Retry the install with `--prefer-online`:
 
 ```bash
-npm install --global @f10-io/kiln@<version> --prefer-online
+npm install --global @f10-io/kiln-orchestrator@<version> --prefer-online
 ```
 
 ## Use Kiln in a project
@@ -76,11 +76,11 @@ kiln dashboard --port 4747
 
 ## Install for DeepSeek Harness
 
-The dsh Web profile can use one fixed Kiln release. The installer adds the Kiln dashboard plugin and its panel to the profile. `@f10-io/kiln` brings its upstream `@ai-hero/sandcastle` dependency with it. The profile keeps its copy separate from the checkout.
+The dsh Web profile can use one fixed Kiln release. The installer adds the Kiln dashboard plugin and its panel to the profile. `@f10-io/kiln-orchestrator` brings its upstream `@ai-hero/sandcastle` dependency with it. The profile keeps its copy separate from the checkout.
 
 ```bash
 cd /path/to/kiln
-mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness --package @f10-io/kiln@<version>
+mise exec node@24.22.3 -- npx tsx scripts/install-kiln-in-dsh.ts /path/to/deepseek-harness --package @f10-io/kiln-orchestrator@<version>
 ```
 
 Do not use `latest` in the profile. To update, run the same command with the new version. See [Install Kiln in DeepSeek Harness](./docs/install-kiln-in-dsh.md) for checkout mode, the launcher, and the launch steps.
@@ -131,9 +131,9 @@ The normal test suite does not start real containers. Run the local container te
 npm run test:local
 ```
 
-The build creates one distribution: `dist/` contains `@f10-io/kiln`, including the `kiln` command, the local server, and the dashboard. The repository does not build or publish a separate Sandcastle package.
+The build creates one distribution: `dist/` contains `@f10-io/kiln-orchestrator`, including the `kiln` command, the local server, and the dashboard. The repository does not build or publish a separate Sandcastle package.
 
-The changeset release workflow publishes only `@f10-io/kiln`. See [Releasing](./docs/agents/releasing.md) for the publish process.
+The changeset release workflow publishes only `@f10-io/kiln-orchestrator`. See [Releasing](./docs/agents/releasing.md) for the publish process.
 
 ## Documentation
 

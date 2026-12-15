@@ -1,5 +1,8 @@
 # Decoupling Kiln from Sandcastle
 
+> The package and repository are now `@f10-io/kiln-orchestrator` and
+> `Ayrton-F10/kiln-orchestrator`. This record uses the earlier names.
+
 ## Problem and proposed approach
 
 Kiln's orchestration and supervision should evolve independently while continuing

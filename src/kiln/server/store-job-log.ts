@@ -52,13 +52,7 @@ const startAttempt = (
     db.prepare(
       `INSERT INTO attempts (id, job_id, attempt, status, started_at, data)
        VALUES (?, ?, ?, 'running', ?, ?)`,
-    ).run(
-      id,
-      input.jobId,
-      attempt,
-      nowIso(),
-      JSON.stringify(input.data ?? {}),
-    );
+    ).run(id, input.jobId, attempt, nowIso(), JSON.stringify(input.data ?? {}));
     const row = db.prepare("SELECT * FROM attempts WHERE id = ?").get(id);
     if (row === undefined) {
       throw new StoreError({
@@ -69,10 +63,7 @@ const startAttempt = (
     return attemptFromRow(row);
   });
 
-const finishAttempt = (
-  db: DatabaseSync,
-  input: FinishAttemptInput,
-): void => {
+const finishAttempt = (db: DatabaseSync, input: FinishAttemptInput): void => {
   db.prepare(
     "UPDATE attempts SET status = ?, finished_at = ?, error = ? WHERE id = ?",
   ).run(input.status, nowIso(), input.error ?? null, input.id);

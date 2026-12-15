@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 
-export const PACKAGE = "@f10-io/kiln";
+export const PACKAGE = "@f10-io/kiln-orchestrator";
 export const UPSTREAM_PACKAGE = "@ai-hero/sandcastle";
 export const LEGACY_PACKAGE = "@ai-hero/sandcastle";
 export const ROOT = join(import.meta.dirname, "..");

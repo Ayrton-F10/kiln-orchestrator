@@ -1,11 +1,11 @@
 {
-  "name": "@f10-io/kiln",
+  "name": "@f10-io/kiln-orchestrator",
   "version": "0.16.0",
   "workspaces": [
     ".",
     "packages/kiln"
   ],
-  "description": "Kiln: CLI for orchestrating AI agents in isolated sandbox environments",
+  "description": "Kiln Orchestrator: CLI for orchestrating AI agents in isolated sandbox environments",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -79,11 +79,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ayrton-F10/kiln"
+    "url": "https://github.com/Ayrton-F10/kiln-orchestrator"
   },
-  "homepage": "https://github.com/Ayrton-F10/kiln#readme",
+  "homepage": "https://github.com/Ayrton-F10/kiln-orchestrator#readme",
   "bugs": {
-    "url": "https://github.com/Ayrton-F10/kiln/issues"
+    "url": "https://github.com/Ayrton-F10/kiln-orchestrator/issues"
   },
   "publishConfig": {
     "access": "public"

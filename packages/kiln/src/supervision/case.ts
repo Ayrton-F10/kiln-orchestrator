@@ -16,11 +16,7 @@ import type { Evidence } from "./types.js";
 import type { SupervisionVerdict } from "./verdict.js";
 
 const normalize = (text: string): string =>
-  text
-    .replaceAll(/\d+/gu, "N")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .slice(0, 220);
+  text.replaceAll(/\d+/gu, "N").replaceAll(/\s+/gu, " ").trim().slice(0, 220);
 
 /** A stable id for the failure, independent of the model's prose. */
 export const fingerprintFor = (
@@ -30,9 +26,7 @@ export const fingerprintFor = (
   const key = [
     evidence.run.phase ?? "unknown",
     normalize(
-      evidence.task?.outcome.detail ??
-        evidence.run.error ??
-        verdict.diagnosis,
+      evidence.task?.outcome.detail ?? evidence.run.error ?? verdict.diagnosis,
     ),
     normalize(verdict.evidence[0] ?? evidence.log.errorWindows[0] ?? ""),
   ].join("\n");

@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { startServer } from "@f10-io/kiln/kiln/server/bootstrap";
-import type { KilnServer } from "@f10-io/kiln/kiln/server/bootstrap";
+import { startServer } from "@f10-io/kiln-orchestrator/kiln/server/bootstrap";
+import type { KilnServer } from "@f10-io/kiln-orchestrator/kiln/server/bootstrap";
 
 // The CLI runs as a subprocess against a real local server, so it exercises
 // discovery, the bearer token and the HTTP client the same way a user does.

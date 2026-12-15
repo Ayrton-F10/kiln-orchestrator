@@ -2,7 +2,7 @@
 // does nothing otherwise. Wired in as `pretest`, `prelint`, `prelint:report`
 // and `preapi:report`: the CLI tests spawn dist/main.js, lint's type-aware
 // rules read the package's types (the scripts in .sandcastle/ import
-// @f10-io/kiln, typed from dist), and the API report reads dist/*.d.ts.
+// @f10-io/kiln-orchestrator, typed from dist), and the API report reads dist/*.d.ts.
 // A fresh checkout, or a stale dist/ after a branch switch, gets built once;
 // repeat runs skip straight to the command.
 //

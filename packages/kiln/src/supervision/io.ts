@@ -11,11 +11,7 @@ import { FileSystem } from "@effect/platform";
 import { Effect, Option } from "effect";
 import { join } from "node:path";
 import { SupervisionError } from "./errors.js";
-import {
-  renderBody,
-  renderHeader,
-  renderResume,
-} from "./incident.js";
+import { renderBody, renderHeader, renderResume } from "./incident.js";
 import type { Evidence } from "./types.js";
 import type { SupervisionVerdict } from "./verdict.js";
 
@@ -58,8 +54,10 @@ export const writeIncident = (params: {
     const previous = Option.getOrUndefined(
       yield* fs.readFileString(path).pipe(Effect.option),
     );
-    const occurrences = previous === undefined ? 1 : occurrencesOf(previous) + 1;
-    const seenAt = previous === undefined ? now.toISOString() : firstSeen(previous, now);
+    const occurrences =
+      previous === undefined ? 1 : occurrencesOf(previous) + 1;
+    const seenAt =
+      previous === undefined ? now.toISOString() : firstSeen(previous, now);
     const occurrence =
       previous === undefined
         ? ""

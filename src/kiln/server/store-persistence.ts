@@ -30,10 +30,7 @@ interface StoreRegistry {
   readonly open: (cwd: string) => Promise<WorkspaceStore>;
 }
 
-const requireStore = (
-  registry: StoreRegistry,
-  cwd: string,
-): WorkspaceStore => {
+const requireStore = (registry: StoreRegistry, cwd: string): WorkspaceStore => {
   const store = registry.stores.get(cwd);
   if (store === undefined) {
     throw new Error(

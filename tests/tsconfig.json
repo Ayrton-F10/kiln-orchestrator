@@ -10,11 +10,17 @@
     "declarationMap": false,
     "paths": {
       "@f10-io/kiln-supervision": ["../packages/kiln/src/index.ts"],
-      "@f10-io/kiln": ["../src/index.ts"],
-      "@f10-io/kiln/dsh-dashboard": ["../src/dsh-dashboard.ts"],
-      "@f10-io/kiln/kiln/server/store": ["../src/kiln/server/store.ts"],
-      "@f10-io/kiln/kiln/server/bootstrap": ["../src/kiln/server/bootstrap.ts"],
-      "@f10-io/kiln/kiln/client/dashboard": ["../src/kiln/client/dashboard.ts"],
+      "@f10-io/kiln-orchestrator": ["../src/index.ts"],
+      "@f10-io/kiln-orchestrator/dsh-dashboard": ["../src/dsh-dashboard.ts"],
+      "@f10-io/kiln-orchestrator/kiln/server/store": [
+        "../src/kiln/server/store.ts"
+      ],
+      "@f10-io/kiln-orchestrator/kiln/server/bootstrap": [
+        "../src/kiln/server/bootstrap.ts"
+      ],
+      "@f10-io/kiln-orchestrator/kiln/client/dashboard": [
+        "../src/kiln/client/dashboard.ts"
+      ],
       "@kiln/engine": ["../src/kiln/engine/index.ts"],
       "@kiln/engine/sandboxes/*": ["../src/sandboxes/*.ts"]
     }

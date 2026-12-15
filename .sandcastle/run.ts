@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import * as sandcastle from "@ai-hero/sandcastle";
-import { startDashboard } from "@f10-io/kiln";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { z } from "zod";
 

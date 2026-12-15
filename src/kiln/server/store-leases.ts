@@ -12,11 +12,7 @@ import type {
   LeaseRecord,
   UpdateLeaseOwnerInput,
 } from "./job-types.js";
-import {
-  changedRows,
-  isoAfter,
-  leaseFromRow,
-} from "./store-job-rows.js";
+import { changedRows, isoAfter, leaseFromRow } from "./store-job-rows.js";
 import { inImmediateTransaction, nowIso } from "./store-db.js";
 
 type LeaseOperations = Pick<
@@ -78,20 +74,16 @@ const acquire = (
     return leaseFromRow(row);
   });
 
-const heartbeat = (
-  db: DatabaseSync,
-  input: HeartbeatLeaseInput,
-): boolean => {
+const heartbeat = (db: DatabaseSync, input: HeartbeatLeaseInput): boolean => {
   const result = db
-    .prepare("UPDATE leases SET heartbeat_at = ?, expires_at = ? WHERE token = ?")
+    .prepare(
+      "UPDATE leases SET heartbeat_at = ?, expires_at = ? WHERE token = ?",
+    )
     .run(nowIso(), isoAfter(input.ttlMs), input.token);
   return changedRows(result) > 0;
 };
 
-const setOwner = (
-  db: DatabaseSync,
-  input: UpdateLeaseOwnerInput,
-): boolean => {
+const setOwner = (db: DatabaseSync, input: UpdateLeaseOwnerInput): boolean => {
   const result = db
     .prepare("UPDATE leases SET owner = ? WHERE token = ?")
     .run(JSON.stringify(input.owner), input.token);

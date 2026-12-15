@@ -148,7 +148,10 @@ const takeOver = (
         existing.lock !== undefined &&
         heldByLiveServer(existing.lock, context.nowMs, context.staleMs)
       ) {
-        const owned: ServerLockResult = { status: "owned", lock: existing.lock };
+        const owned: ServerLockResult = {
+          status: "owned",
+          lock: existing.lock,
+        };
         return owned;
       }
       const lock = lockFrom(context);

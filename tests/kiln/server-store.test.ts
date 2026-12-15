@@ -11,11 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { createWorkspaceStore } from "@f10-io/kiln/kiln/server/store";
+import { createWorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/store";
 import type {
   StoreEvent,
   WorkspaceStore,
-} from "@f10-io/kiln/kiln/server/store";
+} from "@f10-io/kiln-orchestrator/kiln/server/store";
 
 const homes: string[] = [];
 const stores: WorkspaceStore[] = [];

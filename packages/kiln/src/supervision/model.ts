@@ -32,7 +32,9 @@ export const parseModel = (spec: string): SupervisorModel => {
 };
 
 /** The supervisor to use for a run whose worker model is `workerModel`. */
-export const defaultSupervisorModel = (workerModel: string): SupervisorModel => {
+export const defaultSupervisorModel = (
+  workerModel: string,
+): SupervisorModel => {
   const [provider] = workerModel.split("/");
   return parseModel(
     provider === "tokenharbor" ? DEFAULT_SUPERVISOR_MODEL : workerModel,

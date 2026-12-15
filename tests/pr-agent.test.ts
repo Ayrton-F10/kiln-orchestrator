@@ -5,7 +5,7 @@ import {
   hasSecurityConcerns,
   prAgentReviewPaths,
   reviewPolicy,
-} from "@f10-io/kiln";
+} from "@f10-io/kiln-orchestrator";
 
 describe("reviewPolicy", () => {
   it("approves a clean report", () => {

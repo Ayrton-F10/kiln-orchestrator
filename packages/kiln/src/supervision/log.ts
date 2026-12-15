@@ -17,11 +17,7 @@ const MAX_LOG_LINES = 6000;
 
 const linesOf = (
   path: string,
-): Effect.Effect<
-  readonly string[] | undefined,
-  never,
-  FileSystem.FileSystem
-> =>
+): Effect.Effect<readonly string[] | undefined, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const text = yield* fs.readFileString(path).pipe(Effect.option);

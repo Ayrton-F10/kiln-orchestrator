@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startDashboard } from "@f10-io/kiln";
+import { startDashboard } from "@f10-io/kiln-orchestrator";
 import { Context } from "@deepseek-ai/cordis";
 import { WebServer } from "@deepseek-ai/dsh-host-webserver";
 import type {
@@ -9,7 +9,7 @@ import type {
   WebAuthRequest,
 } from "@deepseek-ai/dsh-host-webserver";
 import { assert, expect, test, vi } from "vitest";
-import * as plugin from "@f10-io/kiln/dsh-dashboard";
+import * as plugin from "@f10-io/kiln-orchestrator/dsh-dashboard";
 
 const bytesOf = (value: unknown): Uint8Array => {
   if (!(value instanceof Uint8Array)) {

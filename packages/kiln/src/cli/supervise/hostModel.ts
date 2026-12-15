@@ -115,8 +115,7 @@ export const resolveSupervisorModel = (
 
 /** A canned verdict, read once per call, for tests and dry runs. */
 export const cannedModel =
-  (file: string) =>
-  (): Effect.Effect<string, Kiln.SupervisionError> =>
+  (file: string) => (): Effect.Effect<string, Kiln.SupervisionError> =>
     Effect.tryPromise({
       try: () => readFile(file, "utf8"),
       catch: (cause) =>

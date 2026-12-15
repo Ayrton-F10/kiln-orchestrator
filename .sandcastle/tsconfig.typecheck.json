@@ -6,7 +6,7 @@
   // - Bundler resolution: the scripts run through tsx, which takes
   //   extensionless relative imports. NodeNext rejects them, and each
   //   unresolved import cascades into implicit-any errors that are not real.
-  // - @f10-io/kiln resolves to src, as in tests/tsconfig.json, so no
+  // - @f10-io/kiln-orchestrator resolves to src, as in tests/tsconfig.json, so no
   //   build is needed.
   // - Not named tsconfig.json: oxlint's type-aware rules would pick it up for
   //   these files and their counts in scripts/lint-baseline.json would move.
@@ -22,7 +22,7 @@
     "declarationMap": false,
     "plugins": [],
     "paths": {
-      "@f10-io/kiln": ["../src/index.ts"],
+      "@f10-io/kiln-orchestrator": ["../src/index.ts"],
       "@ai-hero/sandcastle": ["../src/kiln/engine/index.ts"],
       "@ai-hero/sandcastle/sandboxes/*": ["../src/sandboxes/*.ts"]
     }

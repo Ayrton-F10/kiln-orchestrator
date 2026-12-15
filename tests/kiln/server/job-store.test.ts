@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { createWorkspaceStore } from "@f10-io/kiln/kiln/server/store";
-import type { WorkspaceStore } from "@f10-io/kiln/kiln/server/store";
+import { createWorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/store";
+import type { WorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/store";
 
 const roots: string[] = [];
 

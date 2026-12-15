@@ -45,7 +45,10 @@ export const loadForRecovery = (
     ) {
       result = yield* inspect();
       if (result.revision !== persistence.revision(cwd)) {
-        return { state: loadState(cwd, persistence), stopped: new Set<string>() };
+        return {
+          state: loadState(cwd, persistence),
+          stopped: new Set<string>(),
+        };
       }
     }
     return result;

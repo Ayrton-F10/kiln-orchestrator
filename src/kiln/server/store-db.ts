@@ -17,9 +17,8 @@ import { MIGRATIONS } from "./store-schema.js";
 // `node:sqlite` into the non-existent package `sqlite`. Read the built-in at
 // runtime instead, so the bundle keeps working. `node:sqlite` needs Node 22.5+,
 // and `process.getBuiltinModule` needs Node 20.16+.
-const { DatabaseSync: SqliteDatabase } = process.getBuiltinModule(
-  "node:sqlite",
-);
+const { DatabaseSync: SqliteDatabase } =
+  process.getBuiltinModule("node:sqlite");
 
 /** The SQLite database file inside a workspace store directory. */
 export const STORE_DATABASE_FILE = "store.db";
@@ -35,8 +34,7 @@ export const databaseSidecars = (path: string): readonly string[] => [
 ];
 
 /** The current time as an ISO string, from Effect's clock rather than `Date`. */
-export const nowIso = (): string =>
-  DateTime.formatIso(DateTime.unsafeNow());
+export const nowIso = (): string => DateTime.formatIso(DateTime.unsafeNow());
 
 /** Open a SQLite database and apply the settings the store relies on. */
 export const openDatabase = (path: string): DatabaseSync => {
@@ -49,7 +47,10 @@ export const openDatabase = (path: string): DatabaseSync => {
 };
 
 /** Read a text column without asserting its runtime shape. */
-export const textColumn = (row: Record<string, unknown>, key: string): string => {
+export const textColumn = (
+  row: Record<string, unknown>,
+  key: string,
+): string => {
   const value = row[key];
   return typeof value === "string" ? value : "";
 };
