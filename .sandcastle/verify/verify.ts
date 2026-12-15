@@ -110,7 +110,7 @@ const doctor = (world?: World): number => {
   doctorSandboxes();
   doctorAgents();
   console.log(
-    "\nA missing key is Matt's to add: .sandcastle/setup-verify-keys.sh",
+    "\nAdd missing keys with .sandcastle/setup-verify-keys.sh",
   );
   return fails === 0 ? 0 : 1;
 };

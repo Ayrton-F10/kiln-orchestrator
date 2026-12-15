@@ -1,4 +1,4 @@
-# @ai-hero/sandcastle
+# @f10-io/kiln
 
 ## 0.16.0
 
@@ -348,7 +348,6 @@
 - e445b70: Add `verbose` option to the `logging` configuration on `run()`, `createSandbox().run()`, and `createWorktree().run()`.
 
   When set to `true`:
-
   - In file mode (`{ type: "file", path, verbose: true }`), every raw stdout line the agent emits is appended verbatim to the same log file at `path` in real time, interleaved with the human-readable log output.
   - In stdout/terminal mode (`{ type: "stdout", verbose: true }`), raw lines are written to `process.stdout`.
 
@@ -737,14 +736,12 @@
 ### Minor Changes
 
 - 5b04e73: ### Breaking changes
-
   - `sandbox` is now a required option on `run()` and `createSandbox()`
   - `imageName` removed from top-level `RunOptions` and `CreateSandboxOptions` — image configuration now lives inside the sandbox provider (e.g. `docker({ imageName })`)
   - `docker()` factory is exported exclusively from `@ai-hero/sandcastle/sandboxes/docker`
   - `sandcastle build-image` and `sandcastle remove-image` are now `sandcastle docker build-image` and `sandcastle docker remove-image`
 
   ### New features
-
   - Pluggable sandbox provider abstraction with bind-mount and isolated provider types
   - `createBindMountSandboxProvider` and `createIsolatedSandboxProvider` factories
   - Filesystem-based test isolated provider
@@ -805,7 +802,6 @@
 - 783b4cd: Base worktree cleanup on uncommitted changes rather than run success/failure.
 
   Previously, worktrees were always preserved on failure and always removed on success. Now the decision is based on whether the worktree has uncommitted changes (unstaged modifications, staged changes, or untracked files):
-
   - Success + clean worktree: remove silently (same as before)
   - Success + dirty worktree: preserve and print "uncommitted changes" message
   - Failure + clean worktree: remove and print "no uncommitted changes" message
@@ -820,7 +816,6 @@
 - 5eef716: Inject `{{SOURCE_BRANCH}}` and `{{TARGET_BRANCH}}` as built-in prompt arguments. These are available in any prompt without passing them via `promptArgs`. Passing either key in `promptArgs` now fails with an error.
 - 78ef034: Fix sandbox crash on macOS by setting `HOME=/home/agent` in the container environment. Previously, Docker's `--user` flag caused `HOME` to default to `/`, making `git config --global` fail with a permission error on `//.gitconfig`.
 - fed9a66: Replace wall-clock timeout with idle-based timeout that resets on each agent output event.
-
   - Rename `timeoutSeconds` → `idleTimeoutSeconds` in `RunOptions` and `OrchestrateOptions`
   - Change default from 1200s (20 min) to 300s (5 min)
   - Timeout now tracks from last received message (text or tool call), not run start
@@ -892,7 +887,6 @@
 - f11fd90: Add JSDoc comments to all public-facing type properties: `RunResult`, `LoggingOption`, and `PromptArgs`.
 - 1fc5e32: Add kitchen-sink `run()` example to README with inline JSDoc-style comments on every option. Also updates the `RunOptions` table to remove the hidden `agent` field, fix the `maxIterations` default (1, not 5), fix the `timeoutSeconds` default (1200, not 900), update the `imageName` default, and add the missing `name` and `copyToSandbox` fields. Removes the removed `--agent` flag from the `sandcastle init` and `sandcastle interactive` CLI tables.
 - b713226: Migrate from npm to pnpm across the project (issue #168).
-
   - Added `packageManager: "pnpm@10.7.0"` to `package.json`
   - Generated `pnpm-lock.yaml` (replaces `package-lock.json`)
   - Updated CI and release workflows to use `pnpm/action-setup` and `pnpm` commands

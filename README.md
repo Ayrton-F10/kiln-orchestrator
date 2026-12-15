@@ -144,6 +144,14 @@ The user guide lives in [`docs/guide`](./docs/guide), with every term in the [Gl
 - Running: [Prompts](./docs/guide/prompts.md), [Iterations](./docs/guide/iterations.md), [Structured output](./docs/guide/structured-output.md), [Hooks](./docs/guide/hooks.md), [Run logs](./docs/guide/run-logs.md), [Init](./docs/guide/init.md), [Orchestration](./docs/guide/orchestration.md)
 - Reference: [`run()` and `createSandbox()`](./docs/guide/run.md), [CLI commands](./docs/guide/cli.md), [Glossary](./docs/guide/glossary.md)
 
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the development setup and the checks.
+
+## Security
+
+Do not report security vulnerabilities in a public issue. See [SECURITY.md](./SECURITY.md).
+
 ## License
 
-MIT
+MIT. See [LICENSE](./LICENSE).

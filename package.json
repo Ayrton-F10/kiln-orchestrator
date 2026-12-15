@@ -81,6 +81,10 @@
     "type": "git",
     "url": "https://github.com/Ayrton-F10/kiln"
   },
+  "homepage": "https://github.com/Ayrton-F10/kiln#readme",
+  "bugs": {
+    "url": "https://github.com/Ayrton-F10/kiln/issues"
+  },
   "publishConfig": {
     "access": "public"
   },
