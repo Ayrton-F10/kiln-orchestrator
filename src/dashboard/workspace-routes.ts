@@ -6,6 +6,7 @@ import { json, parseJson, readBody, rejectForeignOrigin } from "./http.js";
 import { ensureInitialized } from "./initialize.js";
 import type { RouteContext } from "./route-types.js";
 import { JjError } from "../kiln/jj/service.js";
+import type { RemoveWorkspaceResult } from "./workspace.js";
 
 const addBody = z.object({ cwd: z.string().optional() });
 
@@ -68,6 +69,31 @@ const addWorkspace = (
     yield* openWorkspace(context, cwd);
   });
 
+const removalResponse = (
+  result: RemoveWorkspaceResult,
+): { readonly status: number; readonly body: unknown } => {
+  switch (result.status) {
+    case "removed": {
+      return { status: 200, body: { ok: true } };
+    }
+    case "not-found": {
+      return { status: 404, body: { error: "Workspace not found" } };
+    }
+    case "default": {
+      return {
+        status: 400,
+        body: { error: "Cannot remove default workspace" },
+      };
+    }
+    case "conflict": {
+      return { status: 409, body: { error: result.error } };
+    }
+    case "failed": {
+      return { status: 500, body: { error: result.error } };
+    }
+  }
+};
+
 const removeWorkspace = (context: RouteContext, cwd: string | null) => {
   const defaultCwd = context.state.defaultWorkspace.cwd;
   if (cwd === null || cwd === defaultCwd) {
@@ -76,12 +102,9 @@ const removeWorkspace = (context: RouteContext, cwd: string | null) => {
   }
   return Effect.tryPromise(() => context.state.removeWorkspace(cwd)).pipe(
     Effect.catchAll((error) => Effect.die(error)),
-    Effect.map((removed) => {
-      if (!removed) {
-        json(context.response, 404, { error: "Workspace not found" });
-        return undefined;
-      }
-      json(context.response, 200, { ok: true });
+    Effect.map((result) => {
+      const response = removalResponse(result);
+      json(context.response, response.status, response.body);
       return undefined;
     }),
   );

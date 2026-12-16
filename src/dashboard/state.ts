@@ -14,7 +14,10 @@ import type {
   OrchestrationHistoryEdit,
   SandcastleDashboard,
 } from "./types.js";
-import { makeWorkspace } from "./workspace.js";
+import {
+  makeWorkspace,
+  removeWorkspace as removeWorkspaceRequest,
+} from "./workspace.js";
 import type { DashboardWorkspace, WorkspaceTarget } from "./workspace.js";
 
 declare module "@deepseek-ai/cordis" {
@@ -141,17 +144,13 @@ export class DashboardState extends Service {
     return workspace;
   }
 
-  removeWorkspace(cwd: string): Promise<boolean> {
-    if (cwd === this.defaultWorkspace.cwd) {
-      return Promise.resolve(false);
-    }
-    const workspace = this.workspaces.get(cwd);
-    if (workspace === undefined) {
-      return Promise.resolve(false);
-    }
-    workspace.registry.flush();
-    this.workspaces.delete(cwd);
-    return workspace.registry.displayIds.ready().then(() => true);
+  removeWorkspace(cwd: string) {
+    return removeWorkspaceRequest({
+      cwd,
+      defaultCwd: this.defaultWorkspace.cwd,
+      workspaces: this.workspaces,
+      knownWorkspaces: this.knownWorkspaces,
+    });
   }
 
   trackRun(
@@ -285,7 +284,8 @@ export class DashboardState extends Service {
       trackRun: (options, label) => this.trackRun(options, label),
       publish: registry.publish,
       addWorkspace: (cwd) => this.addWorkspace(cwd).then(() => undefined),
-      removeWorkspace: (cwd) => this.removeWorkspace(cwd),
+      removeWorkspace: (cwd) =>
+        this.removeWorkspace(cwd).then((result) => result.status === "removed"),
       close,
     };
   }
