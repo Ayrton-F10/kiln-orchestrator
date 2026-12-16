@@ -43,6 +43,16 @@ interface RouteCase {
   readonly body?: unknown;
 }
 
+const fetchOptions = (method: string, body: unknown): RequestInit => ({
+  method,
+  ...(body === undefined
+    ? {}
+    : {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+});
+
 const unknownWorkspaceCases: readonly RouteCase[] = [
   { name: "state", method: "GET", path: "/api/state" },
   { name: "events", method: "GET", path: "/api/events" },
@@ -106,15 +116,7 @@ describe("dashboard workspace resolution", () => {
     "returns 404 for an explicit unknown cwd on $name",
     async ({ method, path, body }) => {
       const url = withCwd(dashboard, path, unknownCwd);
-      const response = await fetch(url, {
-        method,
-        ...(body === undefined
-          ? {}
-          : {
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(body),
-            }),
-      });
+      const response = await fetch(url, fetchOptions(method, body));
       expect(response.status).toBe(404);
       await expect(response.json()).resolves.toStrictEqual({
         error: "Workspace not found",

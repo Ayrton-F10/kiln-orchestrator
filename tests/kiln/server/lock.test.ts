@@ -477,16 +477,19 @@ describe("server lock", () => {
     expect(lockStat.isDirectory()).toBe(true);
   });
 
-  it("creates the lock file readable only by its owner", async () => {
-    const dataDir = await makeDataDir();
-    await acquire({
-      dataDir,
-      port: 4321,
-      token: "token-a",
-      version: "1.0.0",
-    });
+  it.skipIf(process.platform === "win32")(
+    "creates the lock file readable only by its owner",
+    async () => {
+      const dataDir = await makeDataDir();
+      await acquire({
+        dataDir,
+        port: 4321,
+        token: "token-a",
+        version: "1.0.0",
+      });
 
-    const lockStat = await stat(join(dataDir, "lock.json"));
-    expect(lockStat.mode % 0o1000).toBe(0o600);
-  });
+      const lockStat = await stat(join(dataDir, "lock.json"));
+      expect(lockStat.mode % 0o1000).toBe(0o600);
+    },
+  );
 });

@@ -82,6 +82,60 @@ const seedDisplayIds = (
   }
 };
 
+const abortInterruptedStandaloneRuns = (
+  runs: Map<string, DashboardRun>,
+  publish: (event: DashboardEvent) => void,
+): void => {
+  // Standalone runs have no orchestration owner to probe. A persisted run
+  // that is still marked running has no live controller in this process, so
+  // recover it instead of leaving it Running forever.
+  const interruptedAt = now();
+  for (const run of runs.values()) {
+    if (run.meta === undefined && run.status === "running") {
+      run.status = "aborted";
+      run.finishedAt = interruptedAt;
+      run.error = interruptedDetail;
+      publish({
+        type: "run_aborted",
+        runId: run.runId,
+        timestamp: interruptedAt,
+        error: interruptedDetail,
+      });
+    }
+  }
+};
+
+const recoverStoppedOrchestrations = (
+  stopped: ReadonlySet<string>,
+  recover: (id: string, useLastActivity: boolean) => void,
+): void => {
+  for (const id of stopped) {
+    recover(id, true);
+  }
+};
+
+const shutdownRegistry =
+  (input: {
+    readonly shutdown: AbortController;
+    readonly activeOrchestrations: Map<string, DashboardOwner>;
+    readonly owner: DashboardOwner;
+    readonly recover: (id: string, useLastActivity: boolean) => void;
+    readonly flush: () => boolean;
+  }): (() => void) =>
+  () => {
+    const { shutdown, activeOrchestrations, owner, recover, flush } = input;
+    if (shutdown.signal.aborted) {
+      return;
+    }
+    for (const [id, activeOwner] of activeOrchestrations) {
+      if (activeOwner.sessionId === owner.sessionId) {
+        recover(id, false);
+      }
+    }
+    flush();
+    shutdown.abort(new Error(interruptedDetail));
+  };
+
 export const createRegistry = (
   cwd: string,
   owner: DashboardOwner,
@@ -133,23 +187,7 @@ export const createRegistry = (
       activeOrchestrations,
       publish,
     });
-    // Standalone runs have no orchestration owner to probe. A persisted run
-    // that is still marked running has no live controller in this process, so
-    // recover it instead of leaving it Running forever.
-    const interruptedAt = now();
-    for (const run of runs.values()) {
-      if (run.meta === undefined && run.status === "running") {
-        run.status = "aborted";
-        run.finishedAt = interruptedAt;
-        run.error = interruptedDetail;
-        publish({
-          type: "run_aborted",
-          runId: run.runId,
-          timestamp: interruptedAt,
-          error: interruptedDetail,
-        });
-      }
-    }
+    abortInterruptedStandaloneRuns(runs, publish);
     const registry: DashboardRegistry = {
       cwd,
       sessionId: owner.sessionId,
@@ -174,18 +212,13 @@ export const createRegistry = (
       publish,
       flush,
       shutdownSignal: shutdown.signal,
-      shutdown: () => {
-        if (shutdown.signal.aborted) {
-          return;
-        }
-        for (const [id, activeOwner] of activeOrchestrations) {
-          if (activeOwner.sessionId === owner.sessionId) {
-            recover(id, false);
-          }
-        }
-        flush();
-        shutdown.abort(new Error(interruptedDetail));
-      },
+      shutdown: shutdownRegistry({
+        shutdown,
+        activeOrchestrations,
+        owner,
+        recover,
+        flush,
+      }),
       createLoggingBridge: (runId, label, meta) =>
         makeLoggingBridge(registry, { runId, label, meta }),
       createStandaloneBridge: (runId, label) =>
@@ -214,9 +247,7 @@ export const createRegistry = (
       },
     };
     registryRef.current = registry;
-    for (const id of stopped) {
-      recover(id, true);
-    }
+    recoverStoppedOrchestrations(stopped, recover);
     flush();
     return registry;
   });

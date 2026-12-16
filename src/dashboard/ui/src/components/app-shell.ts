@@ -1,6 +1,6 @@
+import { applyDashboardState, applyHistoryEdit } from "./app-shell-actions.js";
 import { ShellElement } from "./app-shell-base.js";
 import { renderShellBanners } from "./app-shell-banners.js";
-import { defaultSelection } from "./app-shell-selection.js";
 import {
   focusListReturn,
   issuesLoadedDetail,
@@ -54,17 +54,17 @@ export class AppShell extends ShellElement {
     edit: OrchestrationHistoryEdit,
   ): Promise<void> {
     const { source } = this;
-    const entry = await source.editHistory(id, edit);
+    const archived = await applyHistoryEdit({
+      source,
+      state: this.state,
+      isCurrent: () => this.source === source && this.isConnected,
+      id,
+      edit,
+    });
     if (this.source !== source || !this.isConnected) {
       return;
     }
-    this.state.orchestrationHistory = [
-      ...this.state.orchestrationHistory.filter(
-        (item) => item.orchestrationId !== id,
-      ),
-      entry,
-    ];
-    if (edit.action === "set-archived") {
+    if (archived) {
       this.showingDetail = false;
     }
     this.render();
@@ -89,19 +89,23 @@ export class AppShell extends ShellElement {
     this.closeProjectSettings();
     this.unsubscribe?.();
     this.resetIssues();
-    this.activeWorkspace = cwd;
-    this.showingDetail = false;
+    Object.assign(this, {
+      activeWorkspace: cwd,
+      showingDetail: false,
+      selectedOrchestrationId: null,
+      successBanner: "",
+      actionError: null,
+    });
     this.scroller.scrollTop = 0;
-    this.state.runs = [];
-    this.state.plans = [];
-    this.state.orchestrationHistory = [];
-    this.state.selectedRunId = null;
-    this.state.loading = true;
-    this.state.error = null;
-    this.selectedOrchestrationId = null;
-    this.successBanner = "";
+    Object.assign(this.state, {
+      runs: [],
+      plans: [],
+      orchestrationHistory: [],
+      selectedRunId: null,
+      loading: true,
+      error: null,
+    });
     this.aborting.clear();
-    this.actionError = null;
     const source = createDataSource(cwd);
     this.source = source;
     this.render();
@@ -199,22 +203,16 @@ export class AppShell extends ShellElement {
     renderShellHeader(this.root, this.state.connectionStatus);
     this.renderBanners();
   }
-  private onState(state: DashboardState): void {
-    this.state.runs = state.runs;
-    this.state.plans = state.plans ?? [];
-    this.state.orchestrationHistory = state.orchestrationHistory ?? [];
-    this.state.loading = false;
-    this.state.error = null;
-    this.state.stateError = state.stateError ?? null;
-    const selection = defaultSelection(
-      this.state,
-      this.selectedOrchestrationId,
-      this.archivedView(),
-    );
-    if (selection !== undefined) {
-      this.selectedOrchestrationId = selection.orchestrationId;
-      this.state.selectedRunId = selection.runId;
-    }
+  private onState(next: DashboardState): void {
+    const selection = applyDashboardState({
+      state: this.state,
+      next,
+      selectedOrchestrationId: this.selectedOrchestrationId,
+      archivedView: this.archivedView(),
+    });
+    this.selectedOrchestrationId =
+      selection?.orchestrationId ?? this.selectedOrchestrationId;
+    this.state.selectedRunId = selection?.runId ?? this.state.selectedRunId;
     this.render();
   }
   protected openProjectSettings(workspace: Workspace): void {
@@ -279,12 +277,7 @@ export class AppShell extends ShellElement {
       workspaceLabel: this.tabs.workspace?.label,
       abortingRunIds: this.aborting,
     });
-    renderShellBanners(this.root, {
-      error: this.state.error,
-      actionError: this.actionError,
-      success: this.successBanner,
-      stateError: this.state.stateError,
-    });
+    this.renderBanners();
   }
   protected renderBanners(): void {
     renderShellBanners(this.root, {
@@ -305,8 +298,3 @@ export class AppShell extends ShellElement {
     });
   }
 }
-export const defineAppShell = (): void => {
-  if (!customElements.get("app-shell")) {
-    customElements.define("app-shell", AppShell);
-  }
-};

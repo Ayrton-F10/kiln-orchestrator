@@ -10,6 +10,7 @@ import { HttpClientRequest } from "@effect/platform";
 import type { HttpClient } from "@effect/platform";
 import { Duration, Effect } from "effect";
 import { spawn } from "node:child_process";
+import { realpath } from "node:fs/promises";
 import { env } from "node:process";
 import { z } from "zod";
 import { probeServerHealth, readServerDiscovery } from "../server/discovery.js";
@@ -88,13 +89,32 @@ const serverWorkspace = (
  * the server's workspace, so a live server for a different project cannot run
  * this one's orchestration.
  */
+const sameWorkspace = (
+  cwd: string,
+  workspace: string,
+): Effect.Effect<boolean> =>
+  workspace === cwd
+    ? Effect.succeed(true)
+    : Effect.tryPromise({
+        try: () =>
+          Promise.all([realpath(cwd), realpath(workspace)]).then(
+            ([resolvedCwd, resolvedWorkspace]) =>
+              resolvedCwd === resolvedWorkspace,
+          ),
+        catch: () => false,
+      }).pipe(Effect.orElseSucceed(() => false));
+
 const checkWorkspace = (
   cwd: string,
   entry: ServerEntry,
 ): Effect.Effect<ServerEntry, JobClientError> =>
   Effect.gen(function* () {
     const workspace = yield* serverWorkspace(entry.url);
-    if (workspace === undefined || workspace === cwd) {
+    if (workspace === undefined) {
+      return entry;
+    }
+    const same = yield* sameWorkspace(cwd, workspace);
+    if (same) {
       return entry;
     }
     return yield* new JobClientError({

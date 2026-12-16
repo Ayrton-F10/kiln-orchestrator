@@ -9,9 +9,9 @@ const dirs: string[] = [];
 
 afterEach(async () => {
   await Promise.all(
-    dirs
-      .splice(0)
-      .map((path) => fsPromises.rm(path, { recursive: true, force: true })),
+    dirs.splice(0).map(async (path) => {
+      await fsPromises.rm(path, { recursive: true, force: true });
+    }),
   );
 });
 
@@ -19,10 +19,8 @@ const mockJjRunner = (calls: string[][]): JjCommandRunnerOption => ({
   run: async (args) => {
     calls.push([...args]);
     if (args[0] === "workspace" && args[1] === "add") {
-      const workspacePath = args[2];
-      if (workspacePath !== undefined) {
-        await fsPromises.mkdir(workspacePath, { recursive: true });
-      }
+      const workspacePath = args.at(2) ?? "";
+      await fsPromises.mkdir(workspacePath, { recursive: true });
       return "";
     }
     if (args[0] === "log") {
@@ -31,6 +29,20 @@ const mockJjRunner = (calls: string[][]): JjCommandRunnerOption => ({
     return "";
   },
 });
+
+const workspaceAddCall = (calls: readonly string[][]) =>
+  calls.find((args) => args[0] === "workspace" && args[1] === "add");
+
+const argAt = (args: readonly string[] | undefined, index: number): string =>
+  args?.[index] ?? "";
+
+const nameValue = (args: readonly string[] | undefined): string => {
+  const index = args?.indexOf("--name") ?? -1;
+  return argAt(args, index + 1);
+};
+
+const forgotWorkspace = (calls: readonly string[][]): boolean =>
+  calls.some((args) => args[0] === "workspace" && args[1] === "forget");
 
 test('createSandbox({ vcs: "jj" }) forgets the workspace when start fails', async () => {
   const cwd = await fsPromises.mkdtemp(join(tmpdir(), "jj-start-failure-"));
@@ -53,13 +65,10 @@ test('createSandbox({ vcs: "jj" }) forgets the workspace when start fails', asyn
     }),
   ).rejects.toThrow("jj sandbox start failed");
 
-  const addCall = calls.find(
-    (args) => args[0] === "workspace" && args[1] === "add",
-  );
+  const addCall = workspaceAddCall(calls);
   expect(addCall).toBeDefined();
-  const workspacePath = addCall?.[2] ?? "";
-  const nameIndex = addCall?.indexOf("--name") ?? -1;
-  const workspaceName = addCall?.[nameIndex + 1] ?? "";
+  const workspacePath = argAt(addCall, 2);
+  const workspaceName = nameValue(addCall);
   expect(workspaceName).not.toBe("");
   expect(calls).toContainEqual(["workspace", "forget", workspaceName]);
   expect(existsSync(workspacePath)).toBe(false);
@@ -90,7 +99,7 @@ test('createSandbox({ vcs: "jj" }) close preserves the workspace', async () => {
   });
 
   try {
-    const workspacePath = sandbox.workspacePath;
+    const { workspacePath } = sandbox;
     expect(workspacePath).toBeDefined();
     expect(existsSync(String(workspacePath))).toBe(true);
 
@@ -99,9 +108,7 @@ test('createSandbox({ vcs: "jj" }) close preserves the workspace', async () => {
     expect(result.preservedWorktreePath).toBe(workspacePath);
     expect(existsSync(String(workspacePath))).toBe(true);
     expect(providerClosed).toBe(true);
-    expect(
-      calls.some((args) => args[0] === "workspace" && args[1] === "forget"),
-    ).toBe(false);
+    expect(forgotWorkspace(calls)).toBe(false);
   } finally {
     await sandbox.close();
   }
@@ -136,8 +143,6 @@ test('createSandbox({ vcs: "jj" }) does not forget a supplied workspace when sta
     }),
   ).rejects.toThrow("jj sandbox start failed");
 
-  expect(
-    calls.some((args) => args[0] === "workspace" && args[1] === "forget"),
-  ).toBe(false);
+  expect(forgotWorkspace(calls)).toBe(false);
   expect(existsSync(workspacePath)).toBe(true);
 });

@@ -300,7 +300,7 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
       // plain `rm -f` waits out the 10 s StopTimeout before SIGKILL. The 5 s
       // timeout below would kill that `rm` mid-stop and leave the container
       // in `Stopping` indefinitely.
-      const removeContainerSync = () => {
+      const removeContainerNow = () => {
         try {
           execFileSync("podman", ["rm", "-f", "--time", "0", containerName], {
             stdio: "ignore",
@@ -310,7 +310,7 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
           /* best-effort */
         }
       };
-      const unregisterShutdown = registerShutdown(removeContainerSync);
+      const unregisterShutdown = registerShutdown(removeContainerNow);
 
       // Create parent directories for file mounts and chown to the container user
       try {
@@ -346,7 +346,7 @@ export const podman = (options?: PodmanOptions): SandboxProvider => {
         }
       } catch (error) {
         unregisterShutdown();
-        removeContainerSync();
+        removeContainerNow();
         throw error;
       }
 

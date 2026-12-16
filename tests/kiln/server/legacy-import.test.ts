@@ -20,9 +20,13 @@ import type {
 } from "@f10-io/kiln-orchestrator/kiln/server/store";
 
 const roots: string[] = [];
+const stores: WorkspaceStore[] = [];
 
 /** Swap a store's `append` at runtime, to simulate a mid-import write failure. */
 afterEach(async () => {
+  await Promise.allSettled(
+    stores.splice(0).map(async (store) => store.close()),
+  );
   await Promise.all(
     roots
       .splice(0)
@@ -48,8 +52,15 @@ const legacyPath = (cwd: string): string =>
 const open = async (
   dataHome: string,
   writer = "writer",
-): Promise<WorkspaceStore> =>
-  createWorkspaceStore({ workspaceId: "ws", writer, dataHome });
+): Promise<WorkspaceStore> => {
+  const store = await createWorkspaceStore({
+    workspaceId: "ws",
+    writer,
+    dataHome,
+  });
+  stores.push(store);
+  return store;
+};
 
 const legacyRun = {
   runId: "run-a",

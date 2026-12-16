@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -10,8 +12,8 @@ import { z } from "zod";
 // verdict keeps the test deterministic; the model call is the one part that
 // cannot be pinned down here.
 
-const CLI = "packages/kiln/src/cli/supervise.ts";
-const TSX = join(process.cwd(), "node_modules", ".bin", "tsx");
+const CLI = join(process.cwd(), "packages/kiln/src/cli/supervise.ts");
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const EXEC_OPTIONS = {
   cwd: process.cwd(),
   maxBuffer: 16 * 1024 * 1024,
@@ -65,7 +67,7 @@ interface Fixture {
 }
 
 const runCli = (args: readonly string[]): string =>
-  execFileSync(TSX, [CLI, ...args], EXEC_OPTIONS);
+  execFileSync(process.execPath, ["--import", TSX, CLI, ...args], EXEC_OPTIONS);
 
 const makeFixture = async (): Promise<Fixture> => {
   const root = await mkdtemp(join(tmpdir(), "kiln-supervision-"));
@@ -74,7 +76,7 @@ const makeFixture = async (): Promise<Fixture> => {
   const logDir = join(root, ".sandcastle", "logs");
   await mkdir(logDir, { recursive: true });
   await writeFile(
-    join(logDir, `${runId}.log`),
+    join(logDir, `${runId.replaceAll(/[/\\:*?"<>|]/gu, "-")}.log`),
     [
       "Implementing the counter.",
       "shell: npx vitest run src/thing.test.ts",

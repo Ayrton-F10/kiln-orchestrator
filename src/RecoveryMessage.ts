@@ -53,6 +53,52 @@ const applyResolution = (remaining: string[]): string[] =>
     ? ["Run the remaining steps:", formatCommandBlock(remaining)]
     : [];
 
+const branchPreamble = (
+  branch: string | undefined,
+  hasBranch: boolean,
+): string[] =>
+  hasBranch
+    ? [
+        "Set up worktree, then resolve:",
+        formatCommandBlock([
+          `git worktree add .sandcastle/worktree ${branch}`,
+          `cd .sandcastle/worktree`,
+        ]),
+        "",
+      ]
+    : [];
+
+const resolutionFor = (input: {
+  readonly recovery: RecoveryInput;
+  readonly steps: readonly RecoveryStep[];
+  readonly failedIndex: number;
+  readonly cmdPatchDir: string;
+}): string[] => {
+  const { recovery } = input;
+  const { steps, failedIndex, cmdPatchDir } = input;
+  const amSession = recovery.amSession ?? true;
+  const hasPendingPatches =
+    recovery.remainingPatches !== undefined &&
+    recovery.remainingPatches.length > 0;
+  if (recovery.failedStep === "commits" && amSession) {
+    return gitAmResolution(
+      buildRemainingCommands(
+        cmdPatchDir,
+        steps.slice(failedIndex + (hasPendingPatches ? 0 : 1)),
+        hasPendingPatches ? recovery.remainingPatches : undefined,
+      ),
+      hasPendingPatches,
+    );
+  }
+  return applyResolution(
+    buildRemainingCommands(
+      cmdPatchDir,
+      steps.slice(failedIndex),
+      recovery.remainingPatches,
+    ),
+  );
+};
+
 /**
  * Build copy-pastable recovery commands for a failed sync-out.
  * Pure function: takes failure state, returns formatted terminal output.
@@ -74,42 +120,13 @@ export const buildRecoveryMessage = (input: RecoveryInput): string => {
     );
   }
 
-  // Worktree setup preamble for --branch
-  const preamble = hasBranch
-    ? [
-        "Set up worktree, then resolve:",
-        formatCommandBlock([
-          `git worktree add .sandcastle/worktree ${branch}`,
-          `cd .sandcastle/worktree`,
-        ]),
-        "",
-      ]
-    : [];
-
-  // A live git am session resumes the failed step itself, so only the later
-  // steps remain. When no session is open, list the saved patches that still
-  // need to be applied. An existing session owned by the user leaves every
-  // commit patch pending, even though `git am --continue` comes first.
-  const amSession = input.amSession ?? true;
-  const hasPendingPatches =
-    input.remainingPatches !== undefined && input.remainingPatches.length > 0;
-  const resolution =
-    failedStep === "commits" && amSession
-      ? gitAmResolution(
-          buildRemainingCommands(
-            cmdPatchDir,
-            steps.slice(failedIndex + (hasPendingPatches ? 0 : 1)),
-            hasPendingPatches ? input.remainingPatches : undefined,
-          ),
-          hasPendingPatches,
-        )
-      : applyResolution(
-          buildRemainingCommands(
-            cmdPatchDir,
-            steps.slice(failedIndex),
-            input.remainingPatches,
-          ),
-        );
+  const preamble = branchPreamble(branch, hasBranch);
+  const resolution = resolutionFor({
+    recovery: input,
+    steps,
+    failedIndex,
+    cmdPatchDir,
+  });
 
   return [
     `Patch application failed at step ${failedIndex + 1} (${failedStepInfo.label}).`,

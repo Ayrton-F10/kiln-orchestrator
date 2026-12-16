@@ -21,7 +21,8 @@ import {
 } from "../kiln/sandcastle.js";
 import type { ScaffoldConfig, ParsedIssueRef } from "../kiln/sandcastle.js";
 
-import { createGitHubIssue, listGitHubIssues } from "./githubIssues.js";
+import { listGitHubIssues } from "./github-issue-list.js";
+import { createGitHubIssue } from "./githubIssues.js";
 import type { Issue, ListedIssue } from "./types.js";
 
 /** The tracker-neutral shape of a draft sub-issue to publish. */

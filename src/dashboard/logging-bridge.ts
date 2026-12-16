@@ -4,6 +4,7 @@ import type { AgentStreamEvent, CapturedRunDiff } from "../kiln/sandcastle.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import { removeRunDiff, storeRunDiff } from "./run-diff-store.js";
 import { makeRun, now } from "./run-factory.js";
+import { runLogFilename } from "./run-log-path.js";
 import type { DashboardRun, RunMeta } from "./types.js";
 
 const ensureRun = (
@@ -68,7 +69,7 @@ export const makeLoggingBridge = (
   let priorDiff = attempt.recordedDiff ?? previous?.recordedDiff;
   return {
     type: "file" as const,
-    path: join(registry.cwd, ".sandcastle", "logs", `${runId}.log`),
+    path: join(registry.cwd, ".sandcastle", "logs", runLogFilename(runId)),
     onRunDiff: (diff: CapturedRunDiff) => {
       if (
         attempt === undefined ||

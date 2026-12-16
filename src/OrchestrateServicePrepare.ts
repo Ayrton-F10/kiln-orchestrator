@@ -99,13 +99,12 @@ export const validateGitHead = (
   cwd: string,
 ): Effect.Effect<void, OrchestrateError> =>
   hostGit(["rev-parse", "--verify", "HEAD"], cwd).pipe(
-    Effect.catchAll(() =>
-      Effect.fail(
+    Effect.mapError(
+      () =>
         new OrchestrateError({
           message:
             "The Git repository has no commits yet. Make an initial commit before orchestrating.",
         }),
-      ),
     ),
     Effect.asVoid,
   );

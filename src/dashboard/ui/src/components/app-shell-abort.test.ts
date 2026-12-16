@@ -1,7 +1,7 @@
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { mockRuns } from "../data-source.js";
-import { defineAppShell } from "./app-shell.js";
+import { defineAppShell } from "./app-shell-define.js";
 import { RunDetail } from "./run-detail.js";
 
 defineAppShell();
@@ -11,7 +11,7 @@ const query = <T extends Element>(
   selector: string,
   kind: abstract new () => T,
 ): T => {
-  const element = root.querySelector<Element>(selector);
+  const element = root.querySelector(selector);
   if (!(element instanceof kind)) {
     throw new TypeError(`missing ${selector}`);
   }
@@ -33,13 +33,13 @@ const requestUrl = (input: RequestInfo | URL): string => {
 };
 
 const deferred = () => {
-  let resolve!: (value: Response) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<Response>((res, rej) => {
-    resolve = res;
-    reject = rej;
+  let resolveFn!: (value: Response) => void;
+  let rejectFn!: (reason?: unknown) => void;
+  const promise = new Promise<Response>((resolve, reject) => {
+    resolveFn = resolve;
+    rejectFn = reject;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve: resolveFn, reject: rejectFn };
 };
 
 const mount = async (abort: () => Promise<Response>) => {

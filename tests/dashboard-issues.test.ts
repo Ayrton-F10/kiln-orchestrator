@@ -29,6 +29,31 @@ const issuesResponse = z.object({
   error: z.string().optional(),
 });
 
+const restIssuePage = (
+  page: number,
+  count: number,
+): {
+  number: number;
+  title: string;
+  body: null;
+  html_url: string;
+  state: string;
+  labels: never[];
+  updated_at: string;
+}[] =>
+  Array.from({ length: count }, (_, index) => {
+    const number = page * 100 + index + 1;
+    return {
+      number,
+      title: `Issue ${String(number)}`,
+      body: null,
+      html_url: `https://github.com/o/r/issues/${String(number)}`,
+      state: "open",
+      labels: [],
+      updated_at: "2026-12-01T00:00:00Z",
+    };
+  });
+
 const tempRepo = (config?: unknown): string => {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-issues-"));
   execFileSync("git", ["init", "-b", "main"], { cwd: dir, stdio: "ignore" });
@@ -128,20 +153,6 @@ describe("issue listing", () => {
       const dir = tempRepo({ issueTracker: "github-issues" });
       dirs.push(dir);
       const argsPath = join(dir, "gh-args.txt");
-      const pages = [0, 1].map((page) =>
-        Array.from({ length: page === 0 ? 100 : 50 }, (_, index) => {
-          const number = page * 100 + index + 1;
-          return {
-            number,
-            title: `Issue ${String(number)}`,
-            body: null,
-            html_url: `https://github.com/o/r/issues/${String(number)}`,
-            state: "open",
-            labels: [],
-            updated_at: "2026-12-01T00:00:00Z",
-          };
-        }),
-      );
       const pullRequest = {
         number: 999,
         title: "A pull request",
@@ -152,7 +163,10 @@ describe("issue listing", () => {
         updated_at: "2026-12-01T00:00:00Z",
         pull_request: { url: "https://api.github.com/repos/o/r/pulls/999" },
       };
-      const response = [[...pages[0]!, pullRequest], pages[1]!];
+      const response = [
+        [...restIssuePage(0, 100), pullRequest],
+        restIssuePage(1, 50),
+      ];
       const bin = fakeGh(
         `printf '%s\\n' "$@" > ${JSON.stringify(argsPath)}\nprintf '%s\\n' '${JSON.stringify(response)}'`,
       );

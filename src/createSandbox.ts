@@ -1,4 +1,5 @@
 import { NodeContext, NodeFileSystem } from "@effect/platform-node";
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Layer, Ref } from "effect";
 import { shellEscape } from "./AgentProvider.js";
@@ -1332,7 +1333,9 @@ const setUpWorktreeSandbox = (
       Effect.onError(() =>
         (reused
           ? Effect.sync(() => {
-              console.error(`Reused worktree preserved at ${worktreePath}`);
+              process.stderr.write(
+                `Reused worktree preserved at ${worktreePath}\n`,
+              );
             })
           : WorktreeManager.remove(worktreePath).pipe(
               Effect.catchAll(() => Effect.void),
@@ -1380,8 +1383,8 @@ const closeSandboxAndWorktree = (target: {
     ).pipe(
       Effect.catchAll((error) =>
         Effect.sync(() => {
-          console.error(
-            `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.`,
+          process.stderr.write(
+            `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.\n`,
           );
           return true;
         }),
@@ -1557,6 +1560,52 @@ const startJjSandbox = async (
   }
 };
 
+const retainedWorkspaceMatches = async (
+  workspace: JjWorkspace,
+  hostRepoDir: string,
+): Promise<boolean> => {
+  if (!/^run-[a-f0-9]{12}$/u.test(workspace.name)) {
+    return false;
+  }
+  const expected = join(
+    hostRepoDir,
+    ".sandcastle",
+    "workspaces",
+    workspace.name,
+  );
+  if (workspace.path === expected) {
+    return true;
+  }
+  try {
+    return (await realpath(workspace.path)) === expected;
+  } catch {
+    return false;
+  }
+};
+
+const resolveJjWorkspace = async (
+  options: CreateSandboxOptions,
+  hostRepoDir: string,
+  manager: ReturnType<typeof jjWorkspaceManagerService>,
+): Promise<{
+  readonly workspace: JjWorkspace;
+  readonly createdByCall: boolean;
+}> => {
+  const retained = options._orchestrationWorkspace;
+  if (retained !== undefined) {
+    if (!(await retainedWorkspaceMatches(retained, hostRepoDir))) {
+      throw new Error(
+        "The retained orchestration workspace does not belong to this repository.",
+      );
+    }
+    return { workspace: retained, createdByCall: false };
+  }
+  const workspace = await Effect.runPromise(
+    manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
+  );
+  return { workspace, createdByCall: true };
+};
+
 const createJjSandbox = async (
   options: CreateSandboxOptions,
 ): Promise<Sandbox> => {
@@ -1573,23 +1622,11 @@ const createJjSandbox = async (
   const { jjCommandRunner } = options;
   const manager = jjWorkspaceManagerService(jjCommandRunner);
 
-  const retained = options._orchestrationWorkspace;
-  if (
-    retained !== undefined &&
-    (!/^run-[a-f0-9]{12}$/u.test(retained.name) ||
-      retained.path !==
-        join(hostRepoDir, ".sandcastle", "workspaces", retained.name))
-  ) {
-    throw new Error(
-      "The retained orchestration workspace does not belong to this repository.",
-    );
-  }
-  const createdByCall = retained === undefined;
-  const workspace =
-    retained ??
-    (await Effect.runPromise(
-      manager.createWorkspace(hostRepoDir, { baseRev: undefined }),
-    ));
+  const { workspace, createdByCall } = await resolveJjWorkspace(
+    options,
+    hostRepoDir,
+    manager,
+  );
 
   let started: Awaited<ReturnType<typeof startJjSandbox>>;
   try {

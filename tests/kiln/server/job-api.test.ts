@@ -22,7 +22,11 @@ afterEach(async () => {
     try {
       process.kill(-pid, "SIGKILL");
     } catch {
-      // The worker is already gone.
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The worker is already gone.
+      }
     }
   }
   await Promise.allSettled(

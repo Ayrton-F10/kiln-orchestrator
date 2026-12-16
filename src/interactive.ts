@@ -443,8 +443,8 @@ export const interactive = async (
           ).pipe(
             Effect.catchAll((error) =>
               Effect.sync(() => {
-                console.error(
-                  `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.`,
+                process.stderr.write(
+                  `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.\n`,
                 );
                 return true;
               }),

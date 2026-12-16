@@ -12,6 +12,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startDashboard } from "@f10-io/kiln-orchestrator";
 import type { SandcastleDashboard } from "@f10-io/kiln-orchestrator";
 
+const errorOf = (body: unknown): string => {
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    typeof body.error === "string"
+  ) {
+    return body.error;
+  }
+  throw new TypeError("expected an error body");
+};
+
 const gitRepo = (options: { readonly commit: boolean }): string => {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-preflight-"));
   execFileSync("git", ["init", "-b", "main"], { cwd: dir, stdio: "ignore" });
@@ -36,7 +48,10 @@ const gitRepo = (options: { readonly commit: boolean }): string => {
   return dir;
 };
 
-const launch = (dashboard: SandcastleDashboard, body: unknown) =>
+const launch = async (
+  dashboard: SandcastleDashboard,
+  body: unknown,
+): Promise<Response> =>
   fetch(new URL("/api/orchestrate", dashboard.url), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -65,9 +80,7 @@ describe("dashboard orchestrate preflight", () => {
       const response = await launch(dashboard, { prompt: "Start a fixture." });
       expect(response.status).toBe(400);
       const body: unknown = await response.json();
-      expect(body).toMatchObject({
-        error: expect.stringContaining("no commits yet"),
-      });
+      expect(errorOf(body)).toContain("no commits yet");
       expect(existsSync(join(root, ".sandcastle", "config.json"))).toBe(false);
       expect(dashboard.runs.size).toBe(0);
       expect(dashboard.plans.size).toBe(0);
@@ -107,9 +120,7 @@ describe("dashboard orchestrate preflight", () => {
         const response = await launch(dashboard, body);
         expect(response.status).toBe(400);
         const payload: unknown = await response.json();
-        expect(payload).toMatchObject({
-          error: expect.stringContaining(reason),
-        });
+        expect(errorOf(payload)).toContain(reason);
         expect(existsSync(join(root, ".sandcastle", "config.json"))).toBe(
           false,
         );
@@ -141,9 +152,9 @@ describe("dashboard orchestrate preflight", () => {
         prompt: "Start a fixture.",
       });
       expect(invalidModel.status).toBe(400);
-      await expect(invalidModel.json()).resolves.toMatchObject({
-        error: expect.stringContaining('Invalid model "not-a-model"'),
-      });
+      expect(errorOf(await invalidModel.json())).toContain(
+        'Invalid model "not-a-model"',
+      );
       writeFileSync(
         configPath,
         JSON.stringify({ agent: "ghost", sandboxProvider: "no-sandbox" }),
@@ -152,9 +163,9 @@ describe("dashboard orchestrate preflight", () => {
         prompt: "Start a fixture.",
       });
       expect(unknownAgent.status).toBe(400);
-      await expect(unknownAgent.json()).resolves.toMatchObject({
-        error: expect.stringContaining('Unknown agent "ghost"'),
-      });
+      expect(errorOf(await unknownAgent.json())).toContain(
+        'Unknown agent "ghost"',
+      );
       expect(dashboard.runs.size).toBe(0);
       expect(dashboard.plans.size).toBe(0);
     } finally {
@@ -168,11 +179,9 @@ describe("dashboard orchestrate preflight", () => {
       const root = gitRepo({ commit: true });
       const bin = mkdtempSync(join(tmpdir(), "dashboard-preflight-bin-"));
       dirs.push(root, bin);
-      writeFileSync(
-        join(bin, "opencode"),
-        "#!/bin/sh\nexit 1\n",
-        { mode: 0o755 },
-      );
+      writeFileSync(join(bin, "opencode"), "#!/bin/sh\nexit 1\n", {
+        mode: 0o755,
+      });
       vi.stubEnv("PATH", [bin, process.env.PATH].join(delimiter));
       let dashboard = await startDashboard({ cwd: root, vcs: "git" });
       try {

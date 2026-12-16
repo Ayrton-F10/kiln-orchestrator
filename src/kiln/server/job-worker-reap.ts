@@ -38,11 +38,42 @@ const commandLineFromPs = (pid: number): string | undefined => {
   }
 };
 
+const commandLineFromWindows = (pid: number): string | undefined => {
+  try {
+    return execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `(Get-CimInstance Win32_Process -Filter "ProcessId = ${String(pid)}").CommandLine`,
+      ],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      },
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+const commandLineOf = (pid: number): string | undefined => {
+  const proc = commandLineFromProc(pid);
+  if (proc !== undefined) {
+    return proc;
+  }
+  return process.platform === "win32"
+    ? commandLineFromWindows(pid)
+    : commandLineFromPs(pid);
+};
+
 const tokensOf = (command: string): readonly string[] =>
   command.includes("\0") ? command.split("\0") : command.split(/\s+/u);
 
 const isJobWorker = (pid: number, jobId: string): boolean => {
-  const command = commandLineFromProc(pid) ?? commandLineFromPs(pid);
+  const command = commandLineOf(pid);
   if (command === undefined) {
     return false;
   }

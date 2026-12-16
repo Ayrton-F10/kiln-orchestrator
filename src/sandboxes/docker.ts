@@ -235,7 +235,7 @@ export const docker = (options?: DockerOptions): SandboxProvider => {
       // keep running after this create call rejects.
       // The shared shutdown registry gives concurrent sandboxes one
       // exit/SIGINT/SIGTERM listener instead of one per container.
-      const removeContainerSync = () => {
+      const removeContainerNow = () => {
         try {
           execFileSync("docker", ["rm", "-f", containerName], {
             stdio: "ignore",
@@ -244,7 +244,7 @@ export const docker = (options?: DockerOptions): SandboxProvider => {
           /* best-effort */
         }
       };
-      const unregisterShutdown = registerShutdown(removeContainerSync);
+      const unregisterShutdown = registerShutdown(removeContainerNow);
 
       // Create parent directories for file mounts and chown to the container user
       try {
@@ -280,7 +280,7 @@ export const docker = (options?: DockerOptions): SandboxProvider => {
         }
       } catch (error) {
         unregisterShutdown();
-        removeContainerSync();
+        removeContainerNow();
         throw error;
       }
 

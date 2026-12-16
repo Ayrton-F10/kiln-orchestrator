@@ -46,6 +46,21 @@ const makePathTranslatingSandbox = (
   };
 };
 
+const rejectionOutput = (error_: unknown): string => {
+  if (typeof error_ !== "object" || error_ === null) {
+    return "";
+  }
+  const stdout =
+    "stdout" in error_ && typeof error_.stdout === "string"
+      ? error_.stdout
+      : "";
+  const stderr =
+    "stderr" in error_ && typeof error_.stderr === "string"
+      ? error_.stderr
+      : "";
+  return stdout + stderr;
+};
+
 const execAsync = promisify(exec);
 
 const EXEC_OK: ExecResult = { stdout: "", stderr: "", exitCode: 0 };
@@ -525,8 +540,7 @@ describe("withSandboxLifecycle (worktree mode)", () => {
     }).then(
       () => "",
       // join() renders a missing stdout or stderr as "".
-      (e: { stdout?: string; stderr?: string }) =>
-        [e.stdout, e.stderr].join(""),
+      (error_: unknown) => rejectionOutput(error_),
     );
     expect(retry).not.toMatch(/unmerged files/u);
     expect(retry).toMatch(/CONFLICT/u);
@@ -983,7 +997,7 @@ describe("withSandboxLifecycle (worktree mode)", () => {
       ).pipe(Effect.provide(testDisplayLayer)),
     ).then(
       () => undefined,
-      (cause: unknown) => cause,
+      (error_: unknown) => error_,
     );
 
     expect(synced).toBe(true);
