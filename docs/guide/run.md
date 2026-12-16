@@ -320,7 +320,7 @@ await sandbox.run({
 
 ### Automatic cleanup with `await using`
 
-`await using` calls `sandbox.close()` automatically when the block exits. If the sandbox has uncommitted changes, the worktree is preserved on disk; if clean, both container and worktree are removed.
+`await using` calls `sandbox.close()` automatically when the block exits. If the sandbox has uncommitted changes, the worktree is preserved on disk; if clean, both container and worktree are removed. Gitignored files do not count as uncommitted changes. If the check fails, the worktree is preserved and the failure is reported.
 
 In Jujutsu mode (`vcs: "jj"`), `sandbox.close()` preserves the Jujutsu workspace and returns its path in `preservedWorktreePath`. To remove a preserved workspace, run `jj workspace forget <workspaceName>` on the host, then delete its directory. A failed start forgets the workspace that `createSandbox()` created. See [Jujutsu workspaces](./branch-strategies.md#jujutsu-workspaces).
 

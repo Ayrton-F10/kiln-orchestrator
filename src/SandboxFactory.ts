@@ -263,18 +263,6 @@ const cleanupTempBranch = (
     Effect.catchAll(() => Effect.void),
   );
 
-const worktreeDirty = (worktreePath: string): Effect.Effect<boolean> =>
-  WorktreeManager.hasUncommittedChanges(worktreePath).pipe(
-    Effect.catchAll((error) =>
-      Effect.sync(() => {
-        process.stderr.write(
-          `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.\n`,
-        );
-        return true;
-      }),
-    ),
-  );
-
 const removeCleanWorktree = (
   worktreePath: string,
   exit: Exit.Exit<unknown, unknown>,
@@ -328,7 +316,7 @@ const cleanupWorktree = (
     );
     return Effect.succeed(worktreePath);
   }
-  return worktreeDirty(worktreePath).pipe(
+  return WorktreeManager.hasUncommittedChangesOrFailedCheck(worktreePath).pipe(
     Effect.flatMap((isDirty) => {
       if (isDirty) {
         printWorktreePreservedMessage(

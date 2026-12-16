@@ -1,5 +1,11 @@
 import { execSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import {
+  mkdtempSync,
+  writeFileSync,
+  existsSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -23,6 +29,31 @@ import { claudeCode, pi, codex, opencode } from "./AgentProvider.js";
 import type { AgentProvider } from "./AgentProvider.js";
 
 // --- buildInteractiveArgs prompt tests ---
+
+/**
+ * Put a git shim on PATH that fails the `git status --porcelain` call used by
+ * WorktreeManager.hasUncommittedChanges. Other git commands pass through.
+ */
+const stubGitStatusFailure = (): (() => void) => {
+  const realGit = execSync("command -v git", { encoding: "utf8" }).trim();
+  const shimDir = mkdtempSync(join(tmpdir(), "git-status-fail-"));
+  writeFileSync(
+    join(shimDir, "git"),
+    `#!/bin/sh
+if [ "$1" = "status" ] && [ "$2" = "--porcelain" ] && [ "$#" -eq 2 ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 1
+fi
+exec "${realGit}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", [shimDir, process.env.PATH ?? ""].join(":"));
+  return () => {
+    vi.unstubAllEnvs();
+    rmSync(shimDir, { recursive: true, force: true });
+  };
+};
 
 const interactiveOpts = (prompt: string) => ({
   prompt,
@@ -748,6 +779,41 @@ describe("interactive()", () => {
       await ws.close();
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "preserves the worktree and reports the failure when the dirty check fails",
+    async () => {
+      const provider = makeTestProvider(async (_args, _opts) => ({
+        exitCode: 0,
+      }));
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const restore = stubGitStatusFailure();
+
+      try {
+        const { preservedWorktreePath } = await interactive({
+          agent: claudeCode("claude-opus-4-8"),
+          sandbox: provider,
+          prompt: "test",
+          branchStrategy: { type: "branch", branch: "status-fail-interactive" },
+          cwd: hostDir,
+        });
+
+        expect(preservedWorktreePath).toBeDefined();
+        assert.isDefined(preservedWorktreePath);
+        expect(existsSync(preservedWorktreePath)).toBe(true);
+        expect(
+          errors.mock.calls.some((call) =>
+            String(call[0]).includes(
+              `Could not check worktree ${preservedWorktreePath}: fatal: simulated git status failure. Preserving it.`,
+            ),
+          ),
+        ).toBe(true);
+      } finally {
+        errors.mockRestore();
+        restore();
+      }
+    },
+  );
 
   // --- copyToWorktree tests ---
 

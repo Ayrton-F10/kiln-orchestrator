@@ -1374,18 +1374,8 @@ const closeSandboxAndWorktree = (target: {
 
     // Preserve the worktree when it has uncommitted changes, or when the
     // dirty check fails: a failed check must not remove the worktree.
-    const isDirty = yield* WorktreeManager.hasUncommittedChanges(
-      worktreePath,
-    ).pipe(
-      Effect.catchAll((error) =>
-        Effect.sync(() => {
-          process.stderr.write(
-            `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.\n`,
-          );
-          return true;
-        }),
-      ),
-    );
+    const isDirty =
+      yield* WorktreeManager.hasUncommittedChangesOrFailedCheck(worktreePath);
     if (isDirty) {
       return { preservedWorktreePath: worktreePath };
     }

@@ -66,6 +66,32 @@ const initRepoWithCommit = async (dir: string) => {
   await commitFile(dir, "initial.txt", "initial", "initial commit");
 };
 
+/**
+ * Put a git shim on PATH that fails the `git status --porcelain` call used by
+ * WorktreeManager.hasUncommittedChanges. Other git commands pass through.
+ */
+const stubGitStatusFailure = async (): Promise<() => Promise<void>> => {
+  const gitCommand = await execAsync("command -v git");
+  const realGit = gitCommand.stdout.trim();
+  const shimDir = await mkdtemp(join(tmpdir(), "git-status-fail-"));
+  await writeFile(
+    join(shimDir, "git"),
+    `#!/bin/sh
+if [ "$1" = "status" ] && [ "$2" = "--porcelain" ] && [ "$#" -eq 2 ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 1
+fi
+exec "${realGit}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", [shimDir, process.env.PATH ?? ""].join(":"));
+  return async () => {
+    vi.unstubAllEnvs();
+    await rm(shimDir, { recursive: true, force: true });
+  };
+};
+
 /** Find the sole worktree directory created under hostDir/.sandcastle/worktrees. */
 const findCreatedWorktree = async (
   hostDir: string,
@@ -517,6 +543,41 @@ describe("WorktreeDockerSandboxFactory", () => {
     expect(output).toContain(observedWorktreePath);
     stderrSpy.mockRestore();
   });
+
+  it.skipIf(process.platform === "win32")(
+    "preserves worktree and reports failed dirty check when git status fails",
+    async () => {
+      const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const restore = await stubGitStatusFailure();
+
+      try {
+        let observedWorktreePath: string | undefined;
+        const result = await Effect.runPromise(
+          Effect.gen(function* () {
+            const factory = yield* SandboxFactory;
+            return yield* factory.withSandbox((info) =>
+              Effect.sync(() => {
+                observedWorktreePath = info.hostWorktreePath;
+              }),
+            );
+          }).pipe(Effect.provide(makeLayer())),
+        );
+
+        expect(result.preservedWorktreePath).toBe(observedWorktreePath);
+        assert.isDefined(observedWorktreePath);
+        expect(existsSync(observedWorktreePath)).toBe(true);
+        const output = stderrSpy.mock.calls
+          .map((call): unknown => call[0])
+          .join(" ");
+        expect(output).toContain(
+          `Could not check worktree ${observedWorktreePath}: fatal: simulated git status failure. Preserving it.`,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+        await restore();
+      }
+    },
+  );
 
   it("removes worktree on failure with clean worktree", async () => {
     let observedWorktreePath: string | undefined;

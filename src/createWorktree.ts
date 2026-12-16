@@ -487,17 +487,8 @@ export const createWorktree = async (
         return { preservedWorktreePath: worktreeInfo.path };
       }
 
-      const isDirty = yield* WorktreeManager.hasUncommittedChanges(
+      const isDirty = yield* WorktreeManager.hasUncommittedChangesOrFailedCheck(
         worktreeInfo.path,
-      ).pipe(
-        Effect.catchAll((error) =>
-          Effect.sync(() => {
-            process.stderr.write(
-              `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.\n`,
-            );
-            return true;
-          }),
-        ),
       );
 
       if (isDirty) {

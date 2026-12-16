@@ -1,4 +1,4 @@
-import { exec } from "node:child_process";
+import { exec, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import {
   copyFile,
@@ -160,6 +160,31 @@ const commitFile = async (
   await writeFile(join(dir, name), content);
   await execAsync(`git add "${name}"`, { cwd: dir });
   await execAsync(`git commit -m "${message}"`, { cwd: dir });
+};
+
+/**
+ * Put a git shim on PATH that fails the `git status --porcelain` call used by
+ * WorktreeManager.hasUncommittedChanges. Other git commands pass through.
+ */
+const stubGitStatusFailure = async (): Promise<() => Promise<void>> => {
+  const realGit = execSync("command -v git", { encoding: "utf8" }).trim();
+  const shimDir = await mkdtemp(join(tmpdir(), "git-status-fail-"));
+  await writeFile(
+    join(shimDir, "git"),
+    `#!/bin/sh
+if [ "$1" = "status" ] && [ "$2" = "--porcelain" ] && [ "$#" -eq 2 ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 1
+fi
+exec "${realGit}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", [shimDir, process.env.PATH ?? ""].join(":"));
+  return async () => {
+    vi.unstubAllEnvs();
+    await rm(shimDir, { recursive: true, force: true });
+  };
 };
 
 /** Format a mock agent result as stream-json lines (mimicking Claude's output) */
@@ -1336,6 +1361,46 @@ describe("createSandbox", () => {
     await execAsync(`git worktree prune`, { cwd: hostDir });
     await rm(hostDir, { recursive: true, force: true });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "sandbox.close() preserves the worktree and reports the failure when git status fails",
+    async () => {
+      const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+      await initRepo(hostDir);
+      await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+      const sandbox = await createSandbox({
+        branch: "status-fail-close",
+        sandbox: testSandbox,
+        cwd: hostDir,
+        _test: {
+          buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+        },
+      });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const restore = await stubGitStatusFailure();
+
+      try {
+        const closeResult = await sandbox.close();
+
+        expect(closeResult.preservedWorktreePath).toBe(sandbox.worktreePath);
+        expect(existsSync(sandbox.worktreePath)).toBe(true);
+        expect(
+          errors.mock.calls.some((call) =>
+            String(call[0]).includes(
+              `Could not check worktree ${sandbox.worktreePath}: fatal: simulated git status failure. Preserving it.`,
+            ),
+          ),
+        ).toBe(true);
+      } finally {
+        errors.mockRestore();
+        await restore();
+        await rm(sandbox.worktreePath, { recursive: true, force: true });
+        await execAsync("git worktree prune", { cwd: hostDir });
+        await rm(hostDir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("Symbol.asyncDispose works via await using", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));

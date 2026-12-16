@@ -449,18 +449,10 @@ export const interactive = async (
         if (worktreeInfo.reused === true) {
           preservedWorktreePath = worktreeInfo.path;
         } else {
-          const hasUncommitted = yield* WorktreeManager.hasUncommittedChanges(
-            worktreeInfo.path,
-          ).pipe(
-            Effect.catchAll((error) =>
-              Effect.sync(() => {
-                process.stderr.write(
-                  `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.\n`,
-                );
-                return true;
-              }),
-            ),
-          );
+          const hasUncommitted =
+            yield* WorktreeManager.hasUncommittedChangesOrFailedCheck(
+              worktreeInfo.path,
+            );
           if (hasUncommitted) {
             preservedWorktreePath = worktreeInfo.path;
           }

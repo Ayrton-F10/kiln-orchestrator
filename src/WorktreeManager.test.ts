@@ -938,6 +938,21 @@ describe("WorktreeManager.hasUncommittedChanges", () => {
 
     await run(remove(path));
   });
+
+  it("returns false when only gitignored files are present", async () => {
+    const repoDir = await setupRepo();
+    await writeFile(join(repoDir, ".gitignore"), "ignored.log\n");
+    await execAsync('git add ".gitignore"', { cwd: repoDir });
+    await execAsync('git commit -m "ignore ignored.log"', { cwd: repoDir });
+    const { path } = await run(create(repoDir));
+
+    await writeFile(join(path, "ignored.log"), "generated output");
+
+    const result = await run(hasUncommittedChanges(path));
+    expect(result).toBe(false);
+
+    await run(remove(path));
+  });
 });
 
 describe("WorktreeManager git locale", () => {
