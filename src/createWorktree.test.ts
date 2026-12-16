@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { createWorktree } from "./createWorktree.js";
 import type {
   CreateWorktreeOptions,
@@ -259,6 +259,100 @@ describe("createWorktree", () => {
 
     await ws1b.close();
     await rm(hostDir, { recursive: true, force: true });
+  });
+
+  it("removes a fresh worktree when setup fails", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    try {
+      await expect(
+        createWorktree({
+          branchStrategy: { type: "branch", branch: "fresh-setup-fails" },
+          cwd: hostDir,
+          hooks: {
+            host: {
+              onWorktreeReady: [{ command: 'node -e "process.exit(1)"' }],
+            },
+          },
+        }),
+      ).rejects.toThrow("Host hook failed");
+
+      expect(
+        existsSync(
+          join(hostDir, ".sandcastle", "worktrees", "fresh-setup-fails"),
+        ),
+      ).toBe(false);
+    } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves a reused worktree when setup fails", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const ws = await createWorktree({
+      branchStrategy: { type: "branch", branch: "reused-setup-fails" },
+      cwd: hostDir,
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(
+        createWorktree({
+          branchStrategy: { type: "branch", branch: "reused-setup-fails" },
+          cwd: hostDir,
+          hooks: {
+            host: {
+              onWorktreeReady: [{ command: 'node -e "process.exit(1)"' }],
+            },
+          },
+        }),
+      ).rejects.toThrow("Host hook failed");
+
+      expect(existsSync(ws.worktreePath)).toBe(true);
+      expect(
+        errors.mock.calls.some((call) =>
+          String(call[0]).includes(
+            `Reused worktree preserved at ${ws.worktreePath}`,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      errors.mockRestore();
+      await ws.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("close() on a reused handle leaves the worktree for the original handle", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const ws1 = await createWorktree({
+      branchStrategy: { type: "branch", branch: "shared-handle-close" },
+      cwd: hostDir,
+    });
+    const ws2 = await createWorktree({
+      branchStrategy: { type: "branch", branch: "shared-handle-close" },
+      cwd: hostDir,
+    });
+
+    try {
+      const close2 = await ws2.close();
+      expect(close2.preservedWorktreePath).toBe(ws1.worktreePath);
+      expect(existsSync(ws1.worktreePath)).toBe(true);
+
+      const close1 = await ws1.close();
+      expect(close1.preservedWorktreePath).toBeUndefined();
+      expect(existsSync(ws1.worktreePath)).toBe(false);
+    } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
   });
 
   it("reuses dirty worktree with a warning", async () => {

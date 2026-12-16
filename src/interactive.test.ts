@@ -2,9 +2,18 @@ import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { assert, describe, expect, it, beforeEach, afterEach } from "vitest";
+import {
+  assert,
+  describe,
+  expect,
+  it,
+  beforeEach,
+  afterEach,
+  vi,
+} from "vitest";
 import { interactive } from "./interactive.js";
 import type { InteractiveOptions } from "./interactive.js";
+import { createWorktree } from "./createWorktree.js";
 import { createBindMountSandboxProvider } from "./SandboxProvider.js";
 import type {
   BindMountSandboxHandle,
@@ -673,6 +682,71 @@ describe("interactive()", () => {
     // The worktree must not be left orphaned on disk.
     const worktreesDir = join(hostDir, ".sandcastle", "worktrees");
     expect(entriesOf(worktreesDir)).toHaveLength(0);
+  });
+
+  it("preserves a reused worktree when sandbox start fails", async () => {
+    const branch = "reused-interactive-setup-fails";
+    const ws = await createWorktree({
+      branchStrategy: { type: "branch", branch },
+      cwd: hostDir,
+    });
+    const provider = createBindMountSandboxProvider({
+      name: "failing-create",
+      create: async () => {
+        throw new Error("Image 'sandcastle:test' not found locally");
+      },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(
+        interactive({
+          agent: claudeCode("claude-opus-4-8"),
+          sandbox: provider,
+          prompt: "test",
+          branchStrategy: { type: "branch", branch },
+          cwd: hostDir,
+        }),
+      ).rejects.toThrow("Image 'sandcastle:test' not found locally");
+
+      expect(existsSync(ws.worktreePath)).toBe(true);
+      expect(
+        errors.mock.calls.some((call) =>
+          String(call[0]).includes(
+            `Reused worktree preserved at ${ws.worktreePath}`,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      errors.mockRestore();
+      await ws.close();
+    }
+  });
+
+  it("preserves a reused worktree and reports it when the session succeeds", async () => {
+    const branch = "reused-interactive-success";
+    const ws = await createWorktree({
+      branchStrategy: { type: "branch", branch },
+      cwd: hostDir,
+    });
+    const provider = makeTestProvider(async (_args, _opts) => ({
+      exitCode: 0,
+    }));
+
+    try {
+      const result = await interactive({
+        agent: claudeCode("claude-opus-4-8"),
+        sandbox: provider,
+        prompt: "test",
+        branchStrategy: { type: "branch", branch },
+        cwd: hostDir,
+      });
+
+      expect(result.preservedWorktreePath).toBe(ws.worktreePath);
+      expect(existsSync(ws.worktreePath)).toBe(true);
+    } finally {
+      await ws.close();
+    }
   });
 
   // --- copyToWorktree tests ---

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { Effect } from "effect";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { claudeCode, codex, copilot, cursor, pi } from "./AgentProvider.js";
 import { ForkNotSupportedError } from "./errors.js";
 import type { ExecError } from "./errors.js";
@@ -1394,6 +1394,42 @@ describe("createSandbox", () => {
     }
   });
 
+  it("sandbox.close() on a reused handle leaves the worktree for the original handle", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const sandbox1 = await createSandbox({
+      branch: "shared-handle-close",
+      sandbox: testSandbox,
+      cwd: hostDir,
+      _test: {
+        buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+      },
+    });
+    try {
+      const sandbox2 = await createSandbox({
+        branch: "shared-handle-close",
+        sandbox: testSandbox,
+        cwd: hostDir,
+        _test: {
+          buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+        },
+      });
+
+      const close2 = await sandbox2.close();
+      expect(close2.preservedWorktreePath).toBe(sandbox1.worktreePath);
+      expect(existsSync(sandbox1.worktreePath)).toBe(true);
+
+      const close1 = await sandbox1.close();
+      expect(close1.preservedWorktreePath).toBeUndefined();
+      expect(existsSync(sandbox1.worktreePath)).toBe(false);
+    } finally {
+      await sandbox1.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
   it("reuses dirty worktree with warning (ADR 0003)", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
     await initRepo(hostDir);
@@ -2613,6 +2649,51 @@ describe("createSandbox", () => {
       const { stdout } = await execAsync("git worktree list", { cwd: hostDir });
       expect(stdout).not.toContain(".sandcastle/worktrees");
     } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves a reused worktree when sandbox start fails", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const first = await createSandbox({
+      branch: "reused-start-fails",
+      sandbox: testSandbox,
+      cwd: hostDir,
+      _test: {
+        buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+      },
+    });
+    const failingProvider = createBindMountSandboxProvider({
+      name: "failing-create",
+      create: async () => {
+        throw new Error("Image 'sandcastle:test' not found locally");
+      },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(
+        createSandbox({
+          branch: "reused-start-fails",
+          sandbox: failingProvider,
+          cwd: hostDir,
+        }),
+      ).rejects.toThrow("Image 'sandcastle:test' not found locally");
+
+      expect(existsSync(first.worktreePath)).toBe(true);
+      expect(
+        errors.mock.calls.some((call) =>
+          String(call[0]).includes(
+            `Reused worktree preserved at ${first.worktreePath}`,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      errors.mockRestore();
+      await first.close();
       await rm(hostDir, { recursive: true, force: true });
     }
   });

@@ -257,6 +257,56 @@ describe("WorktreeDockerSandboxFactory", () => {
     });
   });
 
+  it("preserves a reused worktree on success and failure", async () => {
+    const branch = "reused-managed";
+    await mkdir(join(hostRepoDir, ".sandcastle", "worktrees"), {
+      recursive: true,
+    });
+    const worktreePath = join(hostRepoDir, ".sandcastle", "worktrees", branch);
+    await execAsync(`git worktree add -b ${branch} "${worktreePath}"`, {
+      cwd: hostRepoDir,
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const layer = makeLayer(Ref.unsafeMake<readonly DisplayEntry[]>([]), {
+        type: "branch",
+        branch,
+      });
+
+      let observed: string | undefined;
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const factory = yield* SandboxFactory;
+          yield* factory.withSandbox((info) =>
+            Effect.sync(() => {
+              observed = info.hostWorktreePath;
+            }),
+          );
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(observed).toBe(worktreePath);
+      expect(existsSync(worktreePath)).toBe(true);
+      expect(errors).toHaveBeenCalledWith(
+        `\nReused worktree preserved at ${worktreePath}`,
+      );
+
+      await expect(
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const factory = yield* SandboxFactory;
+            yield* factory.withSandbox(() =>
+              Effect.fail(new AgentError({ message: "agent failed" })),
+            );
+          }).pipe(Effect.provide(layer)),
+        ),
+      ).rejects.toThrow("agent failed");
+      expect(existsSync(worktreePath)).toBe(true);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("removes the worktree after the effect completes (clean state)", async () => {
     let observedWorktreePath: string | undefined;
     await Effect.runPromise(
