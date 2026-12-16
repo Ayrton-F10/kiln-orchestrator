@@ -122,6 +122,10 @@ test("shares the authenticated dashboard with dsh and disposes only its proxy", 
       expect(
         dashboard.runs.get("shared-run")?.abortController.signal.aborted,
       ).toBe(true);
+      const abortEvent = await reader.read();
+      expect(new TextDecoder().decode(bytesOf(abortEvent.value))).toContain(
+        "run_aborted",
+      );
 
       await bridge.dispose();
       await expect(reader.read()).rejects.toThrow("terminated");

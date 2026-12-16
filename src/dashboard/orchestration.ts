@@ -3,12 +3,19 @@ import type { Context } from "@deepseek-ai/cordis";
 import { Effect } from "effect";
 import { validateOrchestrationState } from "../OrchestrateServicePrepare.js";
 import { beginLaunch, isOrchestrationRunning } from "./launch.js";
-import { abortOrchestration } from "./orchestration-recovery.js";
-import type { DashboardLaunch } from "./registry-types.js";
+import {
+  abortOrchestration,
+  abortStandaloneRun,
+} from "./orchestration-recovery.js";
+import type { DashboardLaunch, DashboardRegistry } from "./registry-types.js";
 import { canRerun } from "./rerun.js";
 import { checkReviewEngine } from "./review-agent.js";
 import { now } from "./run-factory.js";
-import type { DashboardRun, SandcastleDashboard } from "./types.js";
+import type {
+  DashboardEvent,
+  DashboardRun,
+  SandcastleDashboard,
+} from "./types.js";
 
 interface ActionResult {
   readonly status: number;
@@ -21,6 +28,16 @@ const failure = (status: number, error: string): ActionResult => ({
   status,
   body: { error },
 });
+
+const publishAbort = (
+  registry: DashboardRegistry,
+  events: readonly DashboardEvent[],
+): void => {
+  for (const event of events) {
+    registry.publish(event);
+  }
+  registry.flush();
+};
 
 /** Validate a resumable step's workspace and review engine before rerunning it. */
 const launchPreflight = (
@@ -161,8 +178,14 @@ export class DashboardOrchestration extends Service {
       return failure(409, "This run is no longer active.");
     }
     const detail = "Aborted from dashboard";
+    let events: DashboardEvent[];
     if (run.meta === undefined) {
       run.abortController.abort(new Error(detail));
+      events = abortStandaloneRun(registry, run, {
+        now: now(),
+        useLastActivity: false,
+        detail,
+      });
     } else {
       const attempt = this.cancellation.get(cwd);
       if (attempt?.id !== run.meta.orchestrationId) {
@@ -171,17 +194,14 @@ export class DashboardOrchestration extends Service {
           "This orchestration is not running in this dashboard.",
         );
       }
-      const events = abortOrchestration(registry, attempt.id, {
+      events = abortOrchestration(registry, attempt.id, {
         now: now(),
         useLastActivity: false,
         detail,
       });
       attempt.controller.abort(new Error(detail));
-      for (const event of events) {
-        registry.publish(event);
-      }
-      registry.flush();
     }
+    publishAbort(registry, events);
     return { status: 200, body: { ok: true } };
   }
 }

@@ -9,6 +9,7 @@ import {
 import { makeLoggingBridge } from "./logging-bridge.js";
 import {
   abortOrchestration,
+  abortStandaloneRun,
   interruptedDetail,
 } from "./orchestration-recovery.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
@@ -30,16 +31,18 @@ const recoveredLaunchName = (name: string | undefined): string | undefined => {
   return trimmed === undefined || trimmed === "" ? "orchestration" : trimmed;
 };
 
+interface RecoveryInput {
+  readonly runs: Map<string, DashboardRun>;
+  readonly plans: Map<string, OrchestrationPlan>;
+  readonly history: DashboardEvent[];
+  readonly launches: Map<string, { readonly name?: string }>;
+  readonly displayIds: ReturnType<typeof createDisplayIds>;
+  readonly activeOrchestrations: Map<string, DashboardOwner>;
+  readonly publish: (event: DashboardEvent) => void;
+}
+
 const recoverOrchestration =
-  (input: {
-    readonly runs: Map<string, DashboardRun>;
-    readonly plans: Map<string, OrchestrationPlan>;
-    readonly history: DashboardEvent[];
-    readonly launches: Map<string, { readonly name?: string }>;
-    readonly displayIds: ReturnType<typeof createDisplayIds>;
-    readonly activeOrchestrations: Map<string, DashboardOwner>;
-    readonly publish: (event: DashboardEvent) => void;
-  }) =>
+  (input: RecoveryInput) =>
   (id: string, useLastActivity: boolean): void => {
     const launch = input.launches.get(id);
     const events = abortOrchestration(
@@ -61,6 +64,40 @@ const recoverOrchestration =
     }
   };
 
+const recoverStandaloneRun =
+  (input: RecoveryInput) =>
+  (runId: string, useLastActivity: boolean): void => {
+    const run = input.runs.get(runId);
+    if (run === undefined) {
+      return;
+    }
+    const events = abortStandaloneRun(
+      { runs: input.runs, plans: input.plans, history: input.history },
+      run,
+      { now: now(), useLastActivity },
+    );
+    for (const event of events) {
+      input.publish(event);
+    }
+  };
+
+const recoverLoaded = (
+  input: RecoveryInput,
+  recover: (id: string, useLastActivity: boolean) => void,
+  stopped: {
+    readonly orchestration: ReadonlySet<string>;
+    readonly standalone: ReadonlySet<string>;
+  },
+): void => {
+  for (const id of stopped.orchestration) {
+    recover(id, true);
+  }
+  const recoverStandalone = recoverStandaloneRun(input);
+  for (const runId of stopped.standalone) {
+    recoverStandalone(runId, true);
+  }
+};
+
 const seedDisplayIds = (
   displayIds: ReturnType<typeof createDisplayIds>,
   runs: readonly DashboardRun[],
@@ -79,38 +116,6 @@ const seedDisplayIds = (
   entries.sort((left, right) => left.time - right.time);
   for (const { key } of entries) {
     displayIds.add(key);
-  }
-};
-
-const abortInterruptedStandaloneRuns = (
-  runs: Map<string, DashboardRun>,
-  publish: (event: DashboardEvent) => void,
-): void => {
-  // Standalone runs have no orchestration owner to probe. A persisted run
-  // that is still marked running has no live controller in this process, so
-  // recover it instead of leaving it Running forever.
-  const interruptedAt = now();
-  for (const run of runs.values()) {
-    if (run.meta === undefined && run.status === "running") {
-      run.status = "aborted";
-      run.finishedAt = interruptedAt;
-      run.error = interruptedDetail;
-      publish({
-        type: "run_aborted",
-        runId: run.runId,
-        timestamp: interruptedAt,
-        error: interruptedDetail,
-      });
-    }
-  }
-};
-
-const recoverStoppedOrchestrations = (
-  stopped: ReadonlySet<string>,
-  recover: (id: string, useLastActivity: boolean) => void,
-): void => {
-  for (const id of stopped) {
-    recover(id, true);
   }
 };
 
@@ -142,7 +147,10 @@ export const createRegistry = (
   persistence: DashboardStatePersistence,
 ): Effect.Effect<DashboardRegistry> =>
   Effect.gen(function* () {
-    const { state, stopped } = yield* loadForRecovery(cwd, persistence);
+    const { state, stopped, stoppedStandalone } = yield* loadForRecovery(
+      cwd,
+      persistence,
+    );
     const {
       runs: loadedRuns,
       plans: loadedPlans,
@@ -178,7 +186,7 @@ export const createRegistry = (
         saveState(registryRef.current, persistence),
       aborted: () => shutdown.signal.aborted,
     });
-    const recover = recoverOrchestration({
+    const recoveryInput = {
       runs,
       plans,
       history,
@@ -186,8 +194,8 @@ export const createRegistry = (
       displayIds,
       activeOrchestrations,
       publish,
-    });
-    abortInterruptedStandaloneRuns(runs, publish);
+    };
+    const recover = recoverOrchestration(recoveryInput);
     const registry: DashboardRegistry = {
       cwd,
       sessionId: owner.sessionId,
@@ -247,7 +255,10 @@ export const createRegistry = (
       },
     };
     registryRef.current = registry;
-    recoverStoppedOrchestrations(stopped, recover);
+    recoverLoaded(recoveryInput, recover, {
+      orchestration: stopped,
+      standalone: stoppedStandalone,
+    });
     flush();
     return registry;
   });

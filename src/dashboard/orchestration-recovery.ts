@@ -110,6 +110,25 @@ const lastActivity = (
     : fallback;
 };
 
+const abortRunningRun = (
+  run: DashboardRun,
+  timestamp: Date,
+  detail: string,
+): DashboardEvent | undefined => {
+  if (run.status !== "running") {
+    return undefined;
+  }
+  run.status = "aborted";
+  run.finishedAt = timestamp;
+  run.error = detail;
+  return {
+    type: "run_aborted",
+    runId: run.runId,
+    timestamp,
+    error: detail,
+  };
+};
+
 const abortRunningPhases = (
   phases: readonly DashboardRun[],
   timestamp: Date,
@@ -117,20 +136,37 @@ const abortRunningPhases = (
 ): DashboardEvent[] => {
   const events: DashboardEvent[] = [];
   for (const run of phases) {
-    if (run.status !== "running") {
-      continue;
+    const event = abortRunningRun(run, timestamp, detail);
+    if (event !== undefined) {
+      events.push(event);
     }
-    run.status = "aborted";
-    run.finishedAt = timestamp;
-    run.error = detail;
-    events.push({
-      type: "run_aborted",
-      runId: run.runId,
-      timestamp,
-      error: detail,
-    });
   }
   return events;
+};
+
+/** Mark one running standalone run as aborted and report the event. */
+export const abortStandaloneRun = (
+  snapshot: OrchestrationSnapshot,
+  run: DashboardRun,
+  options: {
+    now: Date;
+    useLastActivity: boolean;
+    detail?: string;
+  },
+): DashboardEvent[] => {
+  if (run.status !== "running") {
+    return [];
+  }
+  const timestamp = options.useLastActivity
+    ? lastActivity(
+        { id: run.runId, phases: [run], plan: undefined },
+        snapshot.history,
+        options.now,
+      )
+    : options.now;
+  const detail = options.detail ?? interruptedDetail;
+  const event = abortRunningRun(run, timestamp, detail);
+  return event === undefined ? [] : [event];
 };
 
 export const abortOrchestration = (
