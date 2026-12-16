@@ -43,7 +43,7 @@ const signallingAgent: AgentProvider = {
   env: {},
   captureSessions: false,
   buildPrintCommand: () => ({
-    command: `printf 'work\\n' > work.txt && printf '<promise>COMPLETE</promise>\\n' && exit 1`,
+    command: `node -e 'require("node:fs").writeFileSync("work.txt", "work\\n"); process.stdout.write("<promise>COMPLETE</promise>\\n"); process.exitCode = 1;'`,
   }),
   parseStreamLine: (line) => [{ type: "text", text: line }],
 };
@@ -54,7 +54,7 @@ const summaryOnlyAgent: AgentProvider = {
   env: {},
   captureSessions: false,
   buildPrintCommand: () => ({
-    command: `printf 'I finished the deliverable and its tests pass.\\n' && exit 1`,
+    command: `node -e 'process.stdout.write("I finished the deliverable and its tests pass.\\n"); process.exitCode = 1;'`,
   }),
   parseStreamLine: (line) => [{ type: "result", result: line }],
 };

@@ -7,6 +7,10 @@ export interface RecoveryInput {
   readonly hasDiff: boolean;
   readonly hasUntracked: boolean;
   readonly branch?: string;
+  /** Whether a `git am` session is still open for the user to continue. */
+  readonly amSession?: boolean;
+  /** The patch files that still need to be applied after a commits failure. */
+  readonly remainingPatches?: readonly string[];
 }
 
 interface RecoveryStep {
@@ -26,13 +30,18 @@ const stepsWithChanges = (input: RecoveryInput): RecoveryStep[] => {
 };
 
 /** git am failure — lean on git's built-in workflow, then the rest. */
-const gitAmResolution = (remaining: string[]): string[] => [
+const gitAmResolution = (
+  remaining: string[],
+  includeCommitPatches: boolean,
+): string[] => [
   "Resolve conflicts, then continue with:",
   `  git am --continue`,
   ...(remaining.length > 0
     ? [
         "",
-        "After all commits are applied, run the remaining steps:",
+        includeCommitPatches
+          ? "After the git am session finishes, run the remaining steps:"
+          : "After all commits are applied, run the remaining steps:",
         formatCommandBlock(remaining),
       ]
     : []),
@@ -43,6 +52,52 @@ const applyResolution = (remaining: string[]): string[] =>
   remaining.length > 0
     ? ["Run the remaining steps:", formatCommandBlock(remaining)]
     : [];
+
+const branchPreamble = (
+  branch: string | undefined,
+  hasBranch: boolean,
+): string[] =>
+  hasBranch
+    ? [
+        "Set up worktree, then resolve:",
+        formatCommandBlock([
+          `git worktree add .sandcastle/worktree ${branch}`,
+          `cd .sandcastle/worktree`,
+        ]),
+        "",
+      ]
+    : [];
+
+const resolutionFor = (input: {
+  readonly recovery: RecoveryInput;
+  readonly steps: readonly RecoveryStep[];
+  readonly failedIndex: number;
+  readonly cmdPatchDir: string;
+}): string[] => {
+  const { recovery } = input;
+  const { steps, failedIndex, cmdPatchDir } = input;
+  const amSession = recovery.amSession ?? true;
+  const hasPendingPatches =
+    recovery.remainingPatches !== undefined &&
+    recovery.remainingPatches.length > 0;
+  if (recovery.failedStep === "commits" && amSession) {
+    return gitAmResolution(
+      buildRemainingCommands(
+        cmdPatchDir,
+        steps.slice(failedIndex + (hasPendingPatches ? 0 : 1)),
+        hasPendingPatches ? recovery.remainingPatches : undefined,
+      ),
+      hasPendingPatches,
+    );
+  }
+  return applyResolution(
+    buildRemainingCommands(
+      cmdPatchDir,
+      steps.slice(failedIndex),
+      recovery.remainingPatches,
+    ),
+  );
+};
 
 /**
  * Build copy-pastable recovery commands for a failed sync-out.
@@ -65,27 +120,13 @@ export const buildRecoveryMessage = (input: RecoveryInput): string => {
     );
   }
 
-  // Worktree setup preamble for --branch
-  const preamble = hasBranch
-    ? [
-        "Set up worktree, then resolve:",
-        formatCommandBlock([
-          `git worktree add .sandcastle/worktree ${branch}`,
-          `cd .sandcastle/worktree`,
-        ]),
-        "",
-      ]
-    : [];
-
-  // git am resumes the failed step itself, so only the later steps remain.
-  const resolution =
-    failedStep === "commits"
-      ? gitAmResolution(
-          buildRemainingCommands(cmdPatchDir, steps.slice(failedIndex + 1)),
-        )
-      : applyResolution(
-          buildRemainingCommands(cmdPatchDir, steps.slice(failedIndex)),
-        );
+  const preamble = branchPreamble(branch, hasBranch);
+  const resolution = resolutionFor({
+    recovery: input,
+    steps,
+    failedIndex,
+    cmdPatchDir,
+  });
 
   return [
     `Patch application failed at step ${failedIndex + 1} (${failedStepInfo.label}).`,
@@ -98,6 +139,7 @@ export const buildRecoveryMessage = (input: RecoveryInput): string => {
 const buildRemainingCommands = (
   patchDir: string,
   steps: { key: FailedStep; has: boolean }[],
+  remainingPatches?: readonly string[],
 ): string[] => {
   const commands: string[] = [];
   for (const step of steps) {
@@ -105,7 +147,11 @@ const buildRemainingCommands = (
       continue;
     }
     if (step.key === "commits") {
-      commands.push(`git am --3way ${patchDir}/*.patch`);
+      const patches =
+        remainingPatches !== undefined && remainingPatches.length > 0
+          ? remainingPatches.map((patch) => `"${patchDir}/${patch}"`).join(" ")
+          : `${patchDir}/*.patch`;
+      commands.push(`git am --3way ${patches}`);
     } else if (step.key === "diff") {
       commands.push(`git apply ${patchDir}/changes.patch`);
     } else if (step.key === "untracked") {

@@ -7,17 +7,12 @@
 //   type assertions in tests/
 // - typecheck ratchet: compiler errors in .sandcastle/
 
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { z } from "zod";
 import { isRawGitScanned, spawnsGitDirectly } from "./lint-ratchet-raw-git.ts";
-import {
-  existingFiles,
-  testTypeAssertionViolations,
-} from "./lint-ratchet-file-tools.ts";
-import { CollectorFailureError } from "./lint-ratchet-failure.ts";
+import { listFilesIn } from "./lint-ratchet-files.ts";
+import { testTypeAssertionViolations } from "./lint-ratchet-file-tools.ts";
 import type { Exemption } from "./lint-ratchet-config.ts";
 import {
   ALLOWED_DIRECTIVES,
@@ -29,46 +24,10 @@ import {
 } from "./lint-ratchet-config.ts";
 import type { Violation } from "./lint-ratchet-core.ts";
 import { matchObjectUndefinedCount, tscErrors } from "./lint-ratchet-core.ts";
+import { ROOT, run } from "./lint-ratchet-run.ts";
 
-export const ROOT = path.resolve(import.meta.dirname, "..");
+export { ROOT, run } from "./lint-ratchet-run.ts";
 const BIN = path.join(ROOT, "node_modules", ".bin");
-const MAX_BUFFER = 256 * 1024 * 1024;
-
-/**
- * Runs a command and resolves its stdout whatever its exit code: oxlint and
- * the Effect language service both exit non-zero when they find something.
- * Rejects with a CollectorFailure only when the command printed nothing to
- * stdout.
- */
-export const run: (bin: string, args: readonly string[]) => Promise<string> =
-  promisify(
-    (
-      bin: string,
-      args: readonly string[],
-      callback: (error: Error | null, stdout: string) => void,
-    ): void => {
-      execFile(
-        bin,
-        args,
-        { cwd: ROOT, maxBuffer: MAX_BUFFER },
-        (error, stdout, stderr) => {
-          if (error !== null && stdout === "") {
-            callback(
-              new CollectorFailureError({
-                bin,
-                args,
-                stderr,
-                node: process.versions.node,
-              }),
-              "",
-            );
-            return;
-          }
-          callback(null, stdout);
-        },
-      );
-    },
-  );
 
 const globToRegExp = (glob: string): RegExp =>
   new RegExp(
@@ -152,40 +111,32 @@ const DIRECTIVE = new RegExp(
 );
 const SCANNED_EXTENSIONS = new Set([".ts", ".mts", ".cts", ".js", ".mjs"]);
 
-const directivesIn = async (file: string): Promise<Violation[]> => {
-  const source = await readFile(path.join(ROOT, file), "utf8");
+const directivesIn = async (
+  root: string,
+  file: string,
+): Promise<Violation[]> => {
+  const source = await readFile(path.join(root, file), "utf8");
   return [...source.matchAll(DIRECTIVE)]
     .map((m) => ({ file, rule: m.groups?.["directive"] ?? "" }))
     .filter((v) => !isExempt(ALLOWED_DIRECTIVES, v))
     .map(() => ({ file, rule: "ratchet/disable-comment" }));
 };
 
-/** Tracked and untracked files, minus the gitignored ones. */
-const listFiles = async (): Promise<string[]> => {
-  const listed = await run("git", [
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-  ]);
-  return existingFiles(
-    ROOT,
-    listed.split("\n").filter((file) => file !== ""),
-  );
-};
-
 /** Inline disable comments outside ALLOWED_DIRECTIVES. */
-export const collectDirectives = async (): Promise<Violation[]> => {
-  const listed = await listFiles();
+export const collectDirectives = async (root = ROOT): Promise<Violation[]> => {
+  const listed = await listFilesIn(root);
   const files = listed.filter((f) => SCANNED_EXTENSIONS.has(path.extname(f)));
   const perFile = await Promise.all(
-    files.map(async (file) => directivesIn(file)),
+    files.map(async (file) => directivesIn(root, file)),
   );
   return perFile.flat();
 };
 
-const matchObjectUndefinedIn = async (file: string): Promise<Violation[]> => {
-  const source = await readFile(path.join(ROOT, file), "utf8");
+const matchObjectUndefinedIn = async (
+  root: string,
+  file: string,
+): Promise<Violation[]> => {
+  const source = await readFile(path.join(root, file), "utf8");
   return Array.from({ length: matchObjectUndefinedCount(source) }, () => ({
     file,
     rule: "ratchet/match-object-undefined",
@@ -197,13 +148,15 @@ const matchObjectUndefinedIn = async (file: string): Promise<Violation[]> => {
  * `undefined` and fails where `k` is omitted, so it is green on one platform
  * and red on another (c6c70c3).
  */
-export const collectMatchObjectUndefined = async (): Promise<Violation[]> => {
-  const listed = await listFiles();
+export const collectMatchObjectUndefined = async (
+  root = ROOT,
+): Promise<Violation[]> => {
+  const listed = await listFilesIn(root);
   const tests = listed.filter((f) =>
     matchesAny([...TEST_FILES, ...TOOLING_TESTS], f),
   );
   const perFile = await Promise.all(
-    tests.map(async (file) => matchObjectUndefinedIn(file)),
+    tests.map(async (file) => matchObjectUndefinedIn(root, file)),
   );
   return perFile.flat();
 };
@@ -211,8 +164,8 @@ export const collectMatchObjectUndefined = async (): Promise<Violation[]> => {
 const TEST_FILE = /\.test\.[cm]?tsx?$/u;
 
 /** Each test file outside tests/ and the tooling tests, once. */
-export const collectLegacyTests = async (): Promise<Violation[]> => {
-  const listed = await listFiles();
+export const collectLegacyTests = async (root = ROOT): Promise<Violation[]> => {
+  const listed = await listFilesIn(root);
   return listed
     .filter(
       (f) =>
@@ -252,13 +205,15 @@ export const collectDepcruise = async (): Promise<Violation[]> => {
  * A src/ file that starts git on the host instead of through hostGit(); each
  * counts once. The patterns and allowlist are in scripts/lint-ratchet-raw-git.ts.
  */
-export const collectRawGitSpawns = async (): Promise<Violation[]> => {
-  const listed = await listFiles();
+export const collectRawGitSpawns = async (
+  root = ROOT,
+): Promise<Violation[]> => {
+  const listed = await listFilesIn(root);
   const perFile = await Promise.all(
     listed
       .filter((f) => isRawGitScanned(f))
       .map(async (file) => {
-        const source = await readFile(path.join(ROOT, file), "utf8");
+        const source = await readFile(path.join(root, file), "utf8");
         return spawnsGitDirectly(source)
           ? [{ file, rule: "ratchet/raw-git-spawn" }]
           : [];
@@ -271,10 +226,12 @@ export const collectRawGitSpawns = async (): Promise<Violation[]> => {
  * A type assertion other than `as const` in tests/, each counted. The rule
  * is in scripts/lint-ratchet-test-casts.ts.
  */
-export const collectTestTypeAssertions = async (): Promise<Violation[]> =>
+export const collectTestTypeAssertions = async (
+  root = ROOT,
+): Promise<Violation[]> =>
   testTypeAssertionViolations({
-    files: await listFiles(),
-    read: async (file) => readFile(path.join(ROOT, file), "utf8"),
+    files: await listFilesIn(root),
+    read: async (file) => readFile(path.join(root, file), "utf8"),
   });
 
 /**

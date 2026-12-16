@@ -322,6 +322,8 @@ await sandbox.run({
 
 `await using` calls `sandbox.close()` automatically when the block exits. If the sandbox has uncommitted changes, the worktree is preserved on disk; if clean, both container and worktree are removed.
 
+In Jujutsu mode (`vcs: "jj"`), `sandbox.close()` preserves the Jujutsu workspace and returns its path in `preservedWorktreePath`. To remove a preserved workspace, run `jj workspace forget <workspaceName>` on the host, then delete its directory. A failed start forgets the workspace that `createSandbox()` created. See [Jujutsu workspaces](./branch-strategies.md#jujutsu-workspaces).
+
 ### Manual `close()` with `CloseResult`
 
 ```typescript

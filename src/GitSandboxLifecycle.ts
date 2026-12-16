@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Console, Effect, Exit } from "effect";
 import { Display } from "./Display.js";
 import type { SandboxError } from "./errors.js";
 import { hostGit } from "./hostGit.js";
@@ -201,6 +201,25 @@ const finishLifecycle = <A>(
     return { result, branch: hostCurrentBranch, commits };
   });
 
+const readBaseHead = (run: LifecycleRun) =>
+  hostGit(["rev-parse", "HEAD"], run.hostSideWorktreePath).pipe(
+    Effect.map((stdout) => stdout.trim()),
+    Effect.orDie,
+  );
+
+const recordRunDiff = (
+  options: SandboxLifecycleOptions,
+  run: LifecycleRun,
+  baseHead: string,
+) =>
+  options.captureRecordedDiff === undefined
+    ? Effect.void
+    : options.captureRecordedDiff({
+        vcs: "git",
+        cwd: run.hostSideWorktreePath,
+        iterationBase: baseHead,
+      });
+
 export const withGitLifecycle = <A>(
   options: SandboxLifecycleOptions,
   sandbox: SandboxService,
@@ -217,27 +236,27 @@ export const withGitLifecycle = <A>(
     const targetBranch = options.branch ?? resolvedBranch;
 
     // Record base HEAD from the host worktree (not the sandbox).
-    // For bind-mount providers, these are the same. For isolated providers,
-    // the host-side SHA is the correct baseline for git rev-list after applyToHost
-    // syncs commits back (syncOut creates new SHAs via format-patch/am).
-    const baseHead = yield* hostGit(
-      ["rev-parse", "HEAD"],
-      run.hostSideWorktreePath,
-    ).pipe(
-      Effect.map((stdout) => stdout.trim()),
-      Effect.orDie,
-    );
+    const baseHead = yield* readBaseHead(run);
 
-    // Run the caller's work
-    const result = yield* work({ sandbox, sandboxRepoDir, baseHead });
+    // Run the caller's work. If it fails, still attempt to sync isolated work
+    // to the host; otherwise the sandbox closes and all of its commits and
+    // files are lost. The onExit finalizer also runs for defects such as an
+    // abort, and preserves the original exit after the sync attempt.
+    const result = yield* work({ sandbox, sandboxRepoDir, baseHead }).pipe(
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit)
+          ? Effect.void
+          : syncToHost(run, baseHead).pipe(
+              Effect.catchAll((syncError) =>
+                Console.error(
+                  `Could not sync work after the run failed: ${syncError.message}`,
+                ),
+              ),
+            ),
+      ),
+    );
     yield* syncToHost(run, baseHead);
-    if (options.captureRecordedDiff !== undefined) {
-      yield* options.captureRecordedDiff({
-        vcs: "git",
-        cwd: run.hostSideWorktreePath,
-        iterationBase: baseHead,
-      });
-    }
+    yield* recordRunDiff(options, run, baseHead);
 
     return yield* finishLifecycle({
       run,

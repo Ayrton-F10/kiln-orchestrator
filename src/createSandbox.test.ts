@@ -320,12 +320,15 @@ const makeMockAgentLayer = (
 const makeMockIsolatedProvider = (
   mockAgentBehavior: (cwd: string) => Promise<string> = async () =>
     "mock output",
+  agentResult: { readonly exitCode?: number; readonly stderr?: string } = {},
 ) => {
   const base = testIsolated();
   return createIsolatedSandboxProvider({
     name: "mock-isolated",
     create: async (opts) => {
       const handle = await base.create(opts);
+      const exitCode = agentResult.exitCode ?? 0;
+      const stderr = agentResult.stderr ?? "";
       return {
         ...handle,
         exec: async (
@@ -342,18 +345,38 @@ const makeMockIsolatedProvider = (
             for (const line of streamOutput.split("\n")) {
               options.onLine(line);
             }
-            return { stdout: streamOutput, stderr: "", exitCode: 0 };
+            return { stdout: streamOutput, stderr, exitCode };
           }
           if (agent) {
             const cwd = options?.cwd ?? handle.worktreePath;
             const output = await mockAgentBehavior(cwd);
-            return { stdout: output, stderr: "", exitCode: 0 };
+            return { stdout: output, stderr, exitCode };
           }
           return handle.exec(command, options);
         },
       };
     },
   });
+};
+
+/** An isolated provider whose agent commits a file, then hangs until aborted. */
+const isolatedAgentThatCommitsThenHangs = (
+  fileName: string,
+  message: string,
+) => {
+  let markCommitted: () => void = () => undefined;
+  const committed = new Promise<void>((resolve) => {
+    markCommitted = resolve;
+  });
+  const provider = makeMockIsolatedProvider(async (cwd) => {
+    await writeFile(join(cwd, fileName), "agent work");
+    await execAsync(`git add "${fileName}"`, { cwd });
+    await execAsync(`git commit -m "${message}"`, { cwd });
+    markCommitted();
+    await new Promise<void>(() => {});
+    return "unreachable";
+  });
+  return { provider, committed };
 };
 
 describe("createSandbox", () => {
@@ -1959,6 +1982,124 @@ describe("createSandbox", () => {
       );
       expect(log).toContain("isolated commit 1");
       expect(log).toContain("isolated commit 2");
+    } finally {
+      await sandbox.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("isolated provider: failed run still syncs commits and files to the host", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const provider = makeMockIsolatedProvider(
+      async (cwd) => {
+        await writeFile(join(cwd, "committed.txt"), "committed");
+        await writeFile(join(cwd, "untracked.txt"), "untracked");
+        await execAsync("git add committed.txt", { cwd });
+        await execAsync('git commit -m "failed run commit"', { cwd });
+        return "partial output";
+      },
+      { exitCode: 1, stderr: "agent failed" },
+    );
+    const sandbox = await createSandbox({
+      branch: "test-isolated-failure",
+      sandbox: provider,
+      cwd: hostDir,
+    });
+
+    try {
+      await expect(
+        sandbox.run({
+          agent: testProvider,
+          prompt: "fail after committing",
+          maxIterations: 1,
+        }),
+      ).rejects.toThrow("agent failed");
+
+      const { stdout: log } = await execAsync(
+        "git log --oneline test-isolated-failure",
+        { cwd: hostDir },
+      );
+      expect(log).toContain("failed run commit");
+      await expect(
+        readFile(join(sandbox.worktreePath, "untracked.txt"), "utf8"),
+      ).resolves.toBe("untracked");
+    } finally {
+      await sandbox.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("isolated provider: idle timeout still syncs the agent's commits to the host", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const { provider } = isolatedAgentThatCommitsThenHangs(
+      "idle.txt",
+      "idle run commit",
+    );
+    const sandbox = await createSandbox({
+      branch: "test-isolated-idle-timeout",
+      sandbox: provider,
+      cwd: hostDir,
+    });
+
+    try {
+      await expect(
+        sandbox.run({
+          agent: testProvider,
+          prompt: "go idle after committing",
+          maxIterations: 1,
+          idleTimeoutSeconds: 1,
+        }),
+      ).rejects.toThrow(/idle/iu);
+
+      const { stdout: log } = await execAsync(
+        "git log --oneline test-isolated-idle-timeout",
+        { cwd: hostDir },
+      );
+      expect(log).toContain("idle run commit");
+    } finally {
+      await sandbox.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("isolated provider: abort still syncs the agent's commits to the host", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const { provider, committed } = isolatedAgentThatCommitsThenHangs(
+      "aborted.txt",
+      "aborted run commit",
+    );
+    const sandbox = await createSandbox({
+      branch: "test-isolated-abort",
+      sandbox: provider,
+      cwd: hostDir,
+    });
+
+    try {
+      const ac = new AbortController();
+      const running = sandbox.run({
+        agent: testProvider,
+        prompt: "abort after committing",
+        maxIterations: 1,
+        signal: ac.signal,
+      });
+      await committed;
+      ac.abort(new DOMException("cancelled", "AbortError"));
+      await expect(running).rejects.toThrow("cancelled");
+
+      const { stdout: log } = await execAsync(
+        "git log --oneline test-isolated-abort",
+        { cwd: hostDir },
+      );
+      expect(log).toContain("aborted run commit");
     } finally {
       await sandbox.close();
       await rm(hostDir, { recursive: true, force: true });

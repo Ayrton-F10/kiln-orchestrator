@@ -71,6 +71,46 @@ const availableSandboxProviders = (): readonly string[] => [
   "no-sandbox",
 ];
 
+/** Return a clear message when `name` is not a known agent. */
+export const validateAgentName = (name: string): string | undefined =>
+  getAgent(name) === undefined
+    ? `Unknown agent "${name}". Available: ${availableAgents()}`
+    : undefined;
+
+/** Return a clear message when `name` is not a known sandbox provider. */
+export const validateSandboxName = (name: string): string | undefined =>
+  name !== "no-sandbox" && getSandboxProvider(name) === undefined
+    ? `Unknown sandbox provider "${name}". Available: ${availableSandboxProviders().join(", ")}`
+    : undefined;
+
+/** Return a clear message when the model is not valid for the agent. */
+export const validateModelName = (
+  agent: string,
+  model: string,
+): string | undefined => {
+  const trimmed = model.trim();
+  if (trimmed === "") {
+    return `No model configured for agent "${agent}".`;
+  }
+  if (/\s/u.test(trimmed)) {
+    return `Invalid model "${model}" for agent "${agent}": a model id cannot contain whitespace.`;
+  }
+  if (agent === "opencode" && !/^[^/]+\/.+$/u.test(trimmed)) {
+    return `Invalid model "${model}" for agent "opencode": use a provider/model id.`;
+  }
+  return undefined;
+};
+
+/** Validate the resolved orchestration agent, sandbox, and model. */
+export const validateOrchestrationChoices = (choices: {
+  readonly agent: string;
+  readonly sandbox: string;
+  readonly model: string;
+}): string | undefined =>
+  validateAgentName(choices.agent) ??
+  validateSandboxName(choices.sandbox) ??
+  validateModelName(choices.agent, choices.model);
+
 /**
  * Build a fresh sandbox provider. init's registry names all resolve here.
  *

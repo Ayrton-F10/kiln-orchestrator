@@ -5,7 +5,9 @@ import type { JjError } from "../kiln/sandcastle.js";
 import { json } from "./http.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import type { RouteContext } from "./route-types.js";
+import { resolveWorkspace } from "./route-workspace.js";
 import { readRunDiff } from "./run-diff-store.js";
+import type { DashboardWorkspace } from "./workspace.js";
 
 const resolveDiffRev = (
   url: URL,
@@ -19,16 +21,14 @@ const resolveDiffRev = (
 const serveRecordedDiff = (
   context: RouteContext,
   url: URL,
-  wsCwd: string,
+  workspace: DashboardWorkspace,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     const runId = yield* Effect.try(() =>
       decodeURIComponent(url.pathname.split("/")[3] ?? ""),
     ).pipe(Effect.orElseSucceed(() => undefined));
     const entry =
-      runId === undefined
-        ? undefined
-        : context.state.getWorkspace(wsCwd)?.registry.runs.get(runId);
+      runId === undefined ? undefined : workspace.registry.runs.get(runId);
     if (entry === undefined) {
       json(context.response, 404, { error: "Run not found" });
       return;
@@ -37,20 +37,18 @@ const serveRecordedDiff = (
     const diff =
       metadata === undefined
         ? undefined
-        : yield* Effect.tryPromise(() => readRunDiff(wsCwd, metadata)).pipe(
-            Effect.orElseSucceed(() => undefined),
-          );
+        : yield* Effect.tryPromise(() =>
+            readRunDiff(workspace.registry.cwd, metadata),
+          ).pipe(Effect.orElseSucceed(() => undefined));
     json(context.response, 200, diff ?? { status: "unavailable" });
   });
 
 const serveChangesDiff = (
   context: RouteContext,
   url: URL,
-  wsCwd: string,
+  workspace: DashboardWorkspace,
 ): Effect.Effect<void, JjError> =>
   Effect.gen(function* () {
-    const workspace =
-      context.state.getWorkspace(wsCwd) ?? context.state.defaultWorkspace;
     const { registry } = workspace;
     const isRun = url.pathname.startsWith("/api/runs/");
     const entry = registry.runs.get(url.pathname.split("/").at(3) ?? "");
@@ -86,15 +84,17 @@ export const serveDiff = (
   context: RouteContext,
   url: URL,
 ): Effect.Effect<void, JjError> => {
-  const wsCwd =
-    url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd;
+  const workspace = resolveWorkspace(context, url);
+  if (workspace === undefined) {
+    return Effect.void;
+  }
   if (
     url.searchParams.get("scope") === "run" &&
     url.pathname.startsWith("/api/runs/")
   ) {
-    return serveRecordedDiff(context, url, wsCwd);
+    return serveRecordedDiff(context, url, workspace);
   }
-  return serveChangesDiff(context, url, wsCwd);
+  return serveChangesDiff(context, url, workspace);
 };
 
 /** Serve a persisted PR-Agent report: markdown by default, JSON with `?format=json`. */

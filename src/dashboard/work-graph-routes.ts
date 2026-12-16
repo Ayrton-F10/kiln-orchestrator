@@ -2,6 +2,7 @@ import type { FileSystem } from "@effect/platform";
 import { Effect, Option, Schema } from "effect";
 import { isSameOrigin, json, readBody } from "./http.js";
 import type { RouteContext } from "./route-types.js";
+import { resolveWorkspace } from "./route-workspace.js";
 import { now } from "./run-factory.js";
 import {
   emptyWorkGraph,
@@ -15,13 +16,8 @@ import type { WorkGraphError } from "./work-graph.js";
 import { publishWorkGraph } from "./work-graph-publish.js";
 import { readWorkGraph, replaceWorkGraph } from "./work-graph-store.js";
 
-const registryFor = (context: RouteContext, url: URL) => {
-  const workspace =
-    context.state.getWorkspace(
-      url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-    ) ?? context.state.defaultWorkspace;
-  return workspace.registry;
-};
+const registryFor = (context: RouteContext, url: URL) =>
+  resolveWorkspace(context, url)?.registry;
 
 const statusFor = (error: WorkGraphError): number => {
   if (error instanceof WorkGraphConflictError) {
@@ -67,6 +63,9 @@ export const serveWorkGraph = (
 ): Effect.Effect<void, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const registry = registryFor(context, url);
+    if (registry === undefined) {
+      return;
+    }
     const result = yield* readWorkGraph(registry.cwd).pipe(
       Effect.map((graph) => ({
         graph,
@@ -89,6 +88,9 @@ export const serveReplaceWorkGraph = (
 ): Effect.Effect<void, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const registry = registryFor(context, url);
+    if (registry === undefined) {
+      return;
+    }
     if (!isSameOrigin(context.request)) {
       json(context.response, 403, {
         error: "The work graph must be updated from the dashboard.",
@@ -141,6 +143,9 @@ export const servePublishWorkGraph = (
 ): Effect.Effect<void, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const registry = registryFor(context, url);
+    if (registry === undefined) {
+      return;
+    }
     if (!isSameOrigin(context.request)) {
       json(context.response, 403, {
         error: "Sub-issues must be published from the dashboard.",

@@ -58,6 +58,7 @@ export type UpdateArgs = readonly [
   loading: boolean,
   orchestrationId?: string | null,
   history?: readonly OrchestrationHistory[],
+  abortingRunIds?: ReadonlySet<string>,
 ];
 
 const itemStart = (item: ListItem): string =>

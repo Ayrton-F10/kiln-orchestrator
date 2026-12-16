@@ -9,11 +9,11 @@ import type {
 } from "../types.js";
 import { defineOrchestrationCard } from "./orchestration-card.js";
 import { defineRunCard } from "./run-card.js";
+import { RUN_LIST_MARKUP } from "./run-list-markup.js";
 import {
   existingCards,
   renderHeader,
   renderSections,
-  RUN_LIST_MARKUP,
 } from "./run-list-render.js";
 import {
   buildListModel,
@@ -36,7 +36,7 @@ export class RunList extends HTMLElement {
   private showArchived = false;
   private availableTags = "";
   private selectedTag = "";
-
+  private abortingRunIds: ReadonlySet<string> = new Set();
   constructor() {
     super();
     defineOrchestrationCard();
@@ -49,7 +49,6 @@ export class RunList extends HTMLElement {
     this.wireViews();
     this.wireStatusFilters();
   }
-
   private wireSearch(): void {
     mustQuery(this.root, "input", HTMLInputElement).addEventListener(
       "input",
@@ -58,7 +57,6 @@ export class RunList extends HTMLElement {
       },
     );
   }
-
   private wireGroupToggle(): void {
     mustQuery(this.root, ".group-toggle", HTMLButtonElement).addEventListener(
       "click",
@@ -75,7 +73,6 @@ export class RunList extends HTMLElement {
       },
     );
   }
-
   private wireTagFilter(): void {
     const tagFilter = mustQuery(this.root, ".tag-filter", HTMLDetailsElement);
     const trigger = mustQuery(tagFilter, "summary", HTMLElement);
@@ -114,7 +111,6 @@ export class RunList extends HTMLElement {
       closeTags();
     });
   }
-
   private wireViews(): void {
     mustQuery(this.root, ".active-filter", HTMLButtonElement).addEventListener(
       "click",
@@ -129,7 +125,6 @@ export class RunList extends HTMLElement {
       },
     );
   }
-
   private wireStatusFilters(): void {
     const clear = mustQuery(
       this.root,
@@ -164,7 +159,6 @@ export class RunList extends HTMLElement {
       });
     }
   }
-
   connectedCallback(): void {
     if (!this.hasAttribute("pane")) {
       return;
@@ -176,19 +170,25 @@ export class RunList extends HTMLElement {
     );
     mustQuery(this.root, ".filter-controls", HTMLDetailsElement).open = false;
   }
-
   setSearch(value: string): void {
     mustQuery(this.root, "input", HTMLInputElement).value = value;
     this.render();
   }
-
   setArchived(archived: boolean): void {
     this.switchView(archived);
   }
 
   update(...args: UpdateArgs): void {
-    const [runs, plans, selectedId, loading, orchestrationId = null, history] =
-      args;
+    const [
+      runs,
+      plans,
+      selectedId,
+      loading,
+      orchestrationId = null,
+      history,
+      abortingRunIds = new Set(),
+    ] = args;
+    this.abortingRunIds = abortingRunIds;
     if (
       this._runs !== runs ||
       this._plans !== plans ||
@@ -283,6 +283,7 @@ export class RunList extends HTMLElement {
       groupByStatus: this.groupByStatus,
       selectedRunId: this.selectedId,
       selectedOrchestrationId: this.selectedOrchestrationId,
+      abortingRunIds: this.abortingRunIds,
       compact: this.hasAttribute("pane"),
     });
     for (const entry of existing.values()) {

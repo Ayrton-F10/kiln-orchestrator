@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +28,31 @@ const issuesResponse = z.object({
   issues: z.array(z.unknown()),
   error: z.string().optional(),
 });
+
+const restIssuePage = (
+  page: number,
+  count: number,
+): {
+  number: number;
+  title: string;
+  body: null;
+  html_url: string;
+  state: string;
+  labels: never[];
+  updated_at: string;
+}[] =>
+  Array.from({ length: count }, (_, index) => {
+    const number = page * 100 + index + 1;
+    return {
+      number,
+      title: `Issue ${String(number)}`,
+      body: null,
+      html_url: `https://github.com/o/r/issues/${String(number)}`,
+      state: "open",
+      labels: [],
+      updated_at: "2026-12-01T00:00:00Z",
+    };
+  });
 
 const tempRepo = (config?: unknown): string => {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-issues-"));
@@ -113,6 +144,46 @@ describe("issue listing", () => {
           updatedAt: "2026-12-01T00:00:00Z",
         },
       ]);
+    },
+  );
+
+  it.skipIf(isWindows)(
+    "pages through all open issues instead of stopping at 100",
+    async () => {
+      const dir = tempRepo({ issueTracker: "github-issues" });
+      dirs.push(dir);
+      const argsPath = join(dir, "gh-args.txt");
+      const pullRequest = {
+        number: 999,
+        title: "A pull request",
+        body: null,
+        html_url: "https://github.com/o/r/pull/999",
+        state: "open",
+        labels: [],
+        updated_at: "2026-12-01T00:00:00Z",
+        pull_request: { url: "https://api.github.com/repos/o/r/pulls/999" },
+      };
+      const response = [
+        [...restIssuePage(0, 100), pullRequest],
+        restIssuePage(1, 50),
+      ];
+      const bin = fakeGh(
+        `printf '%s\\n' "$@" > ${JSON.stringify(argsPath)}\nprintf '%s\\n' '${JSON.stringify(response)}'`,
+      );
+      dirs.push(bin);
+      useFakeGh(bin);
+      const tracker = await createIssueTracker(dir);
+      const listed = await tracker.listIssues();
+      expect(listed).toHaveLength(150);
+      expect(listed.at(-1)?.ref).toBe("o/r#150");
+      expect(listed.some((issue) => issue.ref === "o/r#999")).toBe(false);
+      const args = readFileSync(argsPath, "utf8").trim().split("\n");
+      expect(args[0]).toBe("api");
+      expect(args).toContain("--paginate");
+      expect(args).toContain("--slurp");
+      expect(args).toContain(
+        "repos/{owner}/{repo}/issues?state=open&per_page=100",
+      );
     },
   );
 

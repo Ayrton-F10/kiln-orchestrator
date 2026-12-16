@@ -14,6 +14,7 @@ import type {
   SandcastleDashboard,
 } from "../../dashboard/types.js";
 import { makeRun } from "../../dashboard/run-factory.js";
+import { runLogFilename } from "../../dashboard/run-log-path.js";
 import { sendRequest } from "./transport.js";
 
 /** How to reach one live Kiln server. */
@@ -149,7 +150,7 @@ const createBridge = (
   ensureRun(state, input);
   return {
     type: "file",
-    path: join(state.options.cwd, ".sandcastle", "logs", `${runId}.log`),
+    path: join(state.options.cwd, ".sandcastle", "logs", runLogFilename(runId)),
     onAgentStreamEvent: (event: AgentStreamEvent) => {
       const run = state.runs.get(runId);
       if (run !== undefined) {

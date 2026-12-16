@@ -1,7 +1,7 @@
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { mockIssues, mockRuns } from "../data-source.js";
-import { defineAppShell } from "./app-shell.js";
+import { defineAppShell } from "./app-shell-define.js";
 import { IssueList } from "./issue-list.js";
 
 defineAppShell();

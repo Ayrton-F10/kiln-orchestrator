@@ -263,6 +263,35 @@ const cleanupTempBranch = (
     Effect.catchAll(() => Effect.void),
   );
 
+const worktreeDirty = (worktreePath: string): Effect.Effect<boolean> =>
+  WorktreeManager.hasUncommittedChanges(worktreePath).pipe(
+    Effect.catchAll((error) =>
+      Effect.sync(() => {
+        process.stderr.write(
+          `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.\n`,
+        );
+        return true;
+      }),
+    ),
+  );
+
+const removeCleanWorktree = (
+  worktreePath: string,
+  exit: Exit.Exit<unknown, unknown>,
+  temp: { readonly hostRepoDir: string; readonly branch: string } | undefined,
+): Effect.Effect<string | undefined, WorktreeError> => {
+  const announceRemoval = Exit.isSuccess(exit)
+    ? Effect.void
+    : Console.error(`\nWorktree removed (no uncommitted changes)`);
+  return announceRemoval.pipe(
+    Effect.andThen(WorktreeManager.remove(worktreePath)),
+    Effect.andThen(
+      temp ? cleanupTempBranch(temp.hostRepoDir, temp.branch) : Effect.void,
+    ),
+    Effect.map(() => undefined as string | undefined),
+  );
+};
+
 /**
  * Check for uncommitted changes and either preserve or remove the worktree.
  * Returns the preserved path if preserved, undefined if removed.
@@ -278,9 +307,18 @@ const cleanupWorktree = (
     readonly temp:
       | { readonly hostRepoDir: string; readonly branch: string }
       | undefined;
+    readonly reused?: boolean;
   },
 ): Effect.Effect<string | undefined, WorktreeError> => {
-  const { signal, temp } = options;
+  const { signal, temp, reused } = options;
+  // A reused worktree belongs to another handle too. Do not remove it.
+  if (reused === true) {
+    printWorktreePreservedMessage(
+      worktreePath,
+      `Reused worktree preserved at ${worktreePath}`,
+    );
+    return Effect.succeed(worktreePath);
+  }
   // An interrupted run keeps its worktree, clean or dirty, so the caller can
   // inspect it (ADR-0004). An abort after a successful run is a no-op.
   if (!Exit.isSuccess(exit) && signal?.aborted === true) {
@@ -290,8 +328,7 @@ const cleanupWorktree = (
     );
     return Effect.succeed(worktreePath);
   }
-  return WorktreeManager.hasUncommittedChanges(worktreePath).pipe(
-    Effect.catchAll(() => Effect.succeed(false)),
+  return worktreeDirty(worktreePath).pipe(
     Effect.flatMap((isDirty) => {
       if (isDirty) {
         printWorktreePreservedMessage(
@@ -302,16 +339,7 @@ const cleanupWorktree = (
         );
         return Effect.succeed(worktreePath);
       }
-      const announceRemoval = Exit.isSuccess(exit)
-        ? Effect.void
-        : Console.error(`\nWorktree removed (no uncommitted changes)`);
-      return announceRemoval.pipe(
-        Effect.andThen(WorktreeManager.remove(worktreePath)),
-        Effect.andThen(
-          temp ? cleanupTempBranch(temp.hostRepoDir, temp.branch) : Effect.void,
-        ),
-        Effect.map(() => undefined as string | undefined),
-      );
+      return removeCleanWorktree(worktreePath, exit, temp);
     }),
   );
 };
@@ -490,6 +518,7 @@ export const WorktreeDockerSandboxFactory = {
         worktreeInfo: {
           path: string;
           branch: string;
+          reused?: boolean;
           unregisterShutdown: () => void;
         },
         exit: Exit.Exit<unknown, unknown>,
@@ -499,6 +528,7 @@ export const WorktreeDockerSandboxFactory = {
             cleanupWorktree(worktreeInfo.path, exit, {
               signal,
               temp: tempBranchOf(worktreeInfo),
+              ...(worktreeInfo.reused === true ? { reused: true } : {}),
             }),
           ),
         );

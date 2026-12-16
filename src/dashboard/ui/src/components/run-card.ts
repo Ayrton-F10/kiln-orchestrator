@@ -37,6 +37,10 @@ const styles = `
     font-size: 11px;
     margin-top: 6px;
   }
+  .abort:disabled {
+    opacity: .6;
+    cursor: wait;
+  }
   .row-icon, .row-date { display: none; }
   :host([compact]) .card { background: transparent; padding: 6px 10px 6px 22px; border-radius: 7px; min-height: 40px; }
   :host([compact]) .card:hover { background: var(--hover); }
@@ -70,6 +74,7 @@ export class RunCard extends HTMLElement {
   private readonly root: ShadowRoot;
   private _run: DashboardRun | null = null;
   private selected = false;
+  private aborting = false;
 
   constructor() {
     super();
@@ -117,6 +122,18 @@ export class RunCard extends HTMLElement {
     this.render();
   }
 
+  get abortPending(): boolean {
+    return this.aborting;
+  }
+
+  set abortPending(value: boolean) {
+    if (this.aborting === value) {
+      return;
+    }
+    this.aborting = value;
+    this.render();
+  }
+
   private dispatchRun(type: "select-run" | "abort-run"): void {
     const { _run } = this;
     if (_run === null) {
@@ -159,7 +176,7 @@ export class RunCard extends HTMLElement {
       </div>
       <span class="meta">${escapeHtml(run.workspaceName ?? "working copy")} · ${formatRunDate(run.startedAt)}${duration}</span>
       ${issue === undefined ? "" : `<issue-link href="${escapeHtml(issue.url)}" label="#${String(issue.number)} ${escapeHtml(issue.title)}"></issue-link>`}
-      ${run.status === "running" ? '<button class="abort" type="button">Abort</button>' : ""}
+      ${run.status === "running" ? `<button class="abort" type="button" ${this.aborting ? "disabled" : ""}>${this.aborting ? "Aborting…" : "Abort"}</button>` : ""}
     `;
   }
 }

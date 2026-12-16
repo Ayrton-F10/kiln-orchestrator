@@ -46,7 +46,12 @@ const newestWithLog = (read: readonly LoggedRun[]): LoggedRun | undefined =>
   }, undefined);
 
 const logPath = (root: string, run: SupervisionRun | undefined): string =>
-  join(root, ".sandcastle", "logs", `${run?.id ?? "unknown"}.log`);
+  join(
+    root,
+    ".sandcastle",
+    "logs",
+    `${(run?.id ?? "unknown").replaceAll(/[/\\:*?"<>|]/gu, "-")}.log`,
+  );
 
 const emptyLog = (
   root: string,

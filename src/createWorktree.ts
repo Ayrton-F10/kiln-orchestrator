@@ -447,19 +447,33 @@ export const createWorktree = async (
       branch,
       baseBranch,
     });
-    if (options.copyToWorktree && options.copyToWorktree.length > 0) {
-      yield* copyToWorktree(
-        options.copyToWorktree,
-        repoDir,
-        info.path,
-        options.timeouts?.copyToWorktreeMs,
-      );
-    }
-    // Run host.onWorktreeReady hooks after copyToWorktree, before sandbox creation
-    const onWorktreeReady = options.hooks?.host?.onWorktreeReady;
-    if (onWorktreeReady !== undefined && onWorktreeReady.length > 0) {
-      yield* runHostHooks(onWorktreeReady, info.path);
-    }
+    yield* Effect.gen(function* () {
+      if (options.copyToWorktree && options.copyToWorktree.length > 0) {
+        yield* copyToWorktree(
+          options.copyToWorktree,
+          repoDir,
+          info.path,
+          options.timeouts?.copyToWorktreeMs,
+        );
+      }
+      // Run host.onWorktreeReady hooks after copyToWorktree, before sandbox creation
+      const onWorktreeReady = options.hooks?.host?.onWorktreeReady;
+      if (onWorktreeReady !== undefined && onWorktreeReady.length > 0) {
+        yield* runHostHooks(onWorktreeReady, info.path);
+      }
+    }).pipe(
+      Effect.onError(() =>
+        info.reused === true
+          ? Effect.sync(() => {
+              process.stderr.write(
+                `Reused worktree preserved at ${info.path}\n`,
+              );
+            })
+          : WorktreeManager.remove(info.path).pipe(
+              Effect.catchAll(() => Effect.void),
+            ),
+      ),
+    );
     return { hostRepoDir: repoDir, worktreeInfo: info };
   }).pipe(Effect.provide(NodeContext.layer), Effect.runPromise);
 
@@ -472,9 +486,23 @@ export const createWorktree = async (
     closed = true;
 
     return Effect.gen(function* () {
+      // A reused worktree belongs to another handle too. Leave it in place.
+      if (worktreeInfo.reused === true) {
+        return { preservedWorktreePath: worktreeInfo.path };
+      }
+
       const isDirty = yield* WorktreeManager.hasUncommittedChanges(
         worktreeInfo.path,
-      ).pipe(Effect.catchAll(() => Effect.succeed(false)));
+      ).pipe(
+        Effect.catchAll((error) =>
+          Effect.sync(() => {
+            process.stderr.write(
+              `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.\n`,
+            );
+            return true;
+          }),
+        ),
+      );
 
       if (isDirty) {
         return { preservedWorktreePath: worktreeInfo.path };

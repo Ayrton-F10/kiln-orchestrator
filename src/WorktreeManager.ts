@@ -83,6 +83,8 @@ export const getCurrentBranch = (
 export interface WorktreeInfo {
   path: string;
   branch: string;
+  /** True when this call reused an existing worktree instead of creating it. */
+  reused?: boolean;
 }
 
 /** A single entry parsed from `git worktree list --porcelain`. */
@@ -295,7 +297,7 @@ const reuseCollidingWorktree = (
         : fastForwardFromOrigin(collision.path, branch);
       // git reports forward slashes even on Windows; return a
       // platform-native path so downstream join/fs calls stay consistent.
-      return { path: normalize(collision.path), branch };
+      return { path: normalize(collision.path), branch, reused: true };
     }
     // Branch is checked out in the main working tree or external worktree
     return yield* new WorktreeError({
@@ -463,6 +465,9 @@ export const create = (
 /**
  * Returns true if the worktree at `worktreePath` has any uncommitted changes:
  * unstaged modifications, staged changes, or untracked files.
+ *
+ * Gitignored files do not count. Callers that must preserve generated ignored
+ * output need a separate policy; cleanup paths treat a failed check as dirty.
  */
 export const hasUncommittedChanges = (
   worktreePath: string,

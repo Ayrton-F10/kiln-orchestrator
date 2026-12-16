@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import { json, parseJson, readBody, rejectForeignOrigin } from "./http.js";
 import type { RouteContext } from "./route-types.js";
+import { resolveWorkspace } from "./route-workspace.js";
 
 const orchestrationHistoryEdit = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add-tag"), tag: z.string().trim().min(1) }),
@@ -31,11 +32,8 @@ export const editOrchestrationHistory = (
       Effect.orElseSucceed(() => ""),
     );
     const edit = orchestrationHistoryEdit.safeParse(parseJson(body));
-    const workspace = context.state.getWorkspace(
-      url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-    );
+    const workspace = resolveWorkspace(context, url);
     if (workspace === undefined) {
-      json(context.response, 404, { error: "Workspace not found" });
       return;
     }
     const id = yield* Effect.try(() =>
@@ -51,10 +49,10 @@ export const editOrchestrationHistory = (
 
 export const serveState = (context: RouteContext, url: URL) =>
   Effect.gen(function* () {
-    const workspace =
-      context.state.getWorkspace(
-        url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-      ) ?? context.state.defaultWorkspace;
+    const workspace = resolveWorkspace(context, url);
+    if (workspace === undefined) {
+      return;
+    }
     const snapshot = yield* Effect.tryPromise(() =>
       context.state.snapshot(workspace),
     ).pipe(Effect.catchAll((error) => Effect.die(error)));
@@ -66,10 +64,10 @@ export const serveEvents = (
   url: URL,
 ): Effect.Effect<void> =>
   Effect.sync(() => {
-    const workspace =
-      context.state.getWorkspace(
-        url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-      ) ?? context.state.defaultWorkspace;
+    const workspace = resolveWorkspace(context, url);
+    if (workspace === undefined) {
+      return;
+    }
     context.response.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache",
@@ -84,10 +82,10 @@ export const serveRerun = (context: RouteContext, url: URL) =>
     if (rejectForeignOrigin(context, "Rerun must come from the dashboard.")) {
       return;
     }
-    const workspace =
-      context.state.getWorkspace(
-        url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-      ) ?? context.state.defaultWorkspace;
+    const workspace = resolveWorkspace(context, url);
+    if (workspace === undefined) {
+      return;
+    }
     const runId = yield* pathSegment(url);
     const result = yield* context.orchestration.rerun(
       workspace.registry.cwd,
@@ -104,10 +102,10 @@ export const serveAbort = (
     if (rejectForeignOrigin(context, "Abort must come from the dashboard.")) {
       return;
     }
-    const workspace =
-      context.state.getWorkspace(
-        url.searchParams.get("cwd") ?? context.state.defaultWorkspace.cwd,
-      ) ?? context.state.defaultWorkspace;
+    const workspace = resolveWorkspace(context, url);
+    if (workspace === undefined) {
+      return;
+    }
     const runId = yield* pathSegment(url);
     const result = context.orchestration.abort(workspace.registry.cwd, runId);
     json(context.response, result.status, result.body);

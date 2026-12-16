@@ -66,6 +66,8 @@ const planFromRuns = (
     orchestrationId,
     displayId: first?.orchestrationDisplayId,
     name: first?.meta?.orchestrationName ?? orchestrationId,
+    ...(first?.issueRef === undefined ? {} : { issueRef: first.issueRef }),
+    ...(first?.issue === undefined ? {} : { issue: first.issue }),
     createdAt: earliestStart(runs) ?? new Date().toISOString(),
     globalPhases: phasesOf(globalRuns),
     taskPhases: [],

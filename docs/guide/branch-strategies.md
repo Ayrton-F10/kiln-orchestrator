@@ -24,6 +24,8 @@ For `merge-to-head`, pass `jjStrategy: "squash"` or `jjStrategy: "merge"` to cha
 
 The [agent](./glossary.md#agent) edits files in the mounted workspace while Sandcastle runs all `jj` commands on the [host](./glossary.md#host). Docker, Podman, bwrap, seatbelt, and other bind-mount providers receive the workspace directory without host `.git` or `.jj` metadata mounts. Empty overlays hide any metadata pointers inside the workspace. Isolated providers still need the Git bundle transfer path and cannot run in `jj` mode yet.
 
+When you call `createSandbox()` with `vcs: "jj"`, `sandbox.close()` tears down the [sandbox](./glossary.md#sandbox) and preserves the Jujutsu workspace. The close result returns the workspace path in `preservedWorktreePath`. To remove a preserved workspace, run `jj workspace forget <workspaceName>` on the host, then delete the directory at that path. A failed `createSandbox()` start forgets the workspace that it created.
+
 ```typescript
 const [one, two] = await Promise.all([
   run({

@@ -6,8 +6,12 @@ import { createWorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/stor
 import type { WorkspaceStore } from "@f10-io/kiln-orchestrator/kiln/server/store";
 
 const roots: string[] = [];
+const stores: WorkspaceStore[] = [];
 
 afterEach(async () => {
+  await Promise.allSettled(
+    stores.splice(0).map(async (store) => store.close()),
+  );
   await Promise.all(
     roots
       .splice(0)
@@ -24,8 +28,15 @@ const makeHome = async (): Promise<string> => {
 const open = async (
   dataHome: string,
   writer = "writer",
-): Promise<WorkspaceStore> =>
-  createWorkspaceStore({ workspaceId: "ws", writer, dataHome });
+): Promise<WorkspaceStore> => {
+  const store = await createWorkspaceStore({
+    workspaceId: "ws",
+    writer,
+    dataHome,
+  });
+  stores.push(store);
+  return store;
+};
 
 const payload = {
   cwd: "/repo",

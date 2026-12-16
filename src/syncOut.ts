@@ -29,7 +29,14 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import { Console, DateTime, Effect } from "effect";
 import type { ExecResult, SandboxService } from "./SandboxFactory.js";
 import type { IsolatedSandboxHandle } from "./SandboxProvider.js";
@@ -472,47 +479,135 @@ const copyUntrackedToHost = (
 const failed = <E>(effect: Effect.Effect<unknown, E>): Effect.Effect<boolean> =>
   Effect.either(effect).pipe(Effect.map((result) => result._tag === "Left"));
 
+/** Whether the host has an in-progress `git am` session. */
+const gitAmInProgress = (
+  hostRepoDir: string,
+): Effect.Effect<boolean, SyncError> =>
+  execHostGit(["rev-parse", "--git-path", "rebase-apply"], hostRepoDir).pipe(
+    Effect.flatMap((output) => {
+      const path = output.trim();
+      if (path === "") {
+        return Effect.succeed(false);
+      }
+      const target = isAbsolute(path) ? path : resolve(hostRepoDir, path);
+      return Effect.promise(() =>
+        stat(target).then(
+          () => true,
+          () => false,
+        ),
+      );
+    }),
+    Effect.orElseSucceed(() => false),
+  );
+
+/** The sandbox commit sha recorded in a format-patch file. */
+const patchCommitSha = (patchPath: string): Effect.Effect<string, SyncError> =>
+  Effect.tryPromise({
+    try: () =>
+      readFile(patchPath, "utf8").then((text) => {
+        const firstLine = text.split(/\r?\n/u)[0] ?? "";
+        const match = /^From (?<sha>[0-9a-f]{40,64}) /u.exec(firstLine);
+        const sha = match?.groups?.["sha"];
+        if (sha === undefined) {
+          throw new Error(`Patch has no commit header: ${patchPath}`);
+        }
+        return sha;
+      }),
+    catch: (error) =>
+      new SyncError({
+        message: `Could not read patch commit: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+  });
+
+interface ApplyResult {
+  readonly failedStep: FailedStep | undefined;
+  readonly remainingPatches: readonly string[];
+  readonly amSession: boolean;
+}
+
+/** Apply the non-empty commit patches in order, advancing the sync base. */
+const applyCommitPatches = (
+  run: SyncRun,
+  nonEmptyPatches: readonly string[],
+): Effect.Effect<ApplyResult | undefined, SyncError | SyncOutPathError> =>
+  Effect.gen(function* () {
+    const { hostRepoDir } = run;
+    if (nonEmptyPatches.length === 0) {
+      return undefined;
+    }
+    if (yield* gitAmInProgress(hostRepoDir)) {
+      // Someone else owns this session. Do not abort it; leave it for the
+      // user and preserve the artifacts.
+      return {
+        failedStep: "commits",
+        remainingPatches: nonEmptyPatches,
+        amSession: true,
+      };
+    }
+    for (const [index, patch] of nonEmptyPatches.entries()) {
+      const result = yield* Effect.either(
+        execHostGit(["am", "--3way", patch], hostRepoDir),
+      );
+      if (result._tag === "Left") {
+        // Abort only the session this patch started. Earlier patches are
+        // already commits and stay on the host branch.
+        let sessionOpen = yield* gitAmInProgress(hostRepoDir);
+        if (sessionOpen) {
+          yield* Effect.either(execHostGit(["am", "--abort"], hostRepoDir));
+          sessionOpen = yield* gitAmInProgress(hostRepoDir);
+        }
+        return {
+          failedStep: "commits",
+          remainingPatches: nonEmptyPatches.slice(
+            sessionOpen ? index + 1 : index,
+          ),
+          amSession: sessionOpen,
+        };
+      }
+      const sha = yield* patchCommitSha(patch);
+      yield* execOk(run.handle, `git update-ref ${SYNC_BASE_REF} ${sha}`, {
+        cwd: run.handle.worktreePath,
+      }).pipe(Effect.asVoid);
+    }
+    return undefined;
+  });
+
 /**
  * Phase 2: applies the saved artifacts to the host, in order, stopping at
- * the first step that fails. Returns that step.
+ * the first step that fails. Each commit patch is applied alone so a later
+ * conflict does not rewind or re-emit the commits that already landed.
  */
 const applySaved = (
   run: SyncRun,
   nonEmptyPatches: readonly string[],
-): Effect.Effect<FailedStep | undefined, SyncOutPathError> =>
+): Effect.Effect<ApplyResult, SyncError | SyncOutPathError> =>
   Effect.gen(function* () {
-    const { hostRepoDir, changes } = run;
-    // Apply committed patches
-    if (nonEmptyPatches.length > 0) {
-      // ignore abort failures
-      yield* Effect.either(execHostGit(["am", "--abort"], hostRepoDir));
-      if (
-        yield* failed(
-          execHostGit(["am", "--3way", ...nonEmptyPatches], hostRepoDir),
-        )
-      ) {
-        return "commits";
-      }
+    const commitFailure = yield* applyCommitPatches(run, nonEmptyPatches);
+    if (commitFailure !== undefined) {
+      return commitFailure;
     }
-
+    const { hostRepoDir, changes } = run;
     // Apply uncommitted diff
     if (
       changes.hasDiff &&
       (yield* failed(execHostGit(["apply", diffPathOf(run)], hostRepoDir)))
     ) {
-      return "diff";
+      return { failedStep: "diff", remainingPatches: [], amSession: false };
     }
-
     // Copy untracked files. The applied patches changed the host tree, so
     // each destination's symlinks are resolved again; a refusal fails the
     // sync rather than being recovered from.
     if (changes.hasUntracked) {
       const destinations = yield* checkUntrackedDestinations(run);
       if (yield* failed(copyUntrackedToHost(run, destinations))) {
-        return "untracked";
+        return {
+          failedStep: "untracked",
+          remainingPatches: [],
+          amSession: false,
+        };
       }
     }
-    return undefined;
+    return { failedStep: undefined, remainingPatches: [], amSession: false };
   });
 
 /**
@@ -522,15 +617,14 @@ const applySaved = (
 const completeSyncOut = (
   run: SyncRun,
   nonEmptyPatches: readonly string[],
-  failedStep: FailedStep | undefined,
+  result: ApplyResult,
 ): Effect.Effect<void, SyncError> =>
   Effect.gen(function* () {
     const { changes } = run;
-    // Advance the sync-base ref whenever commits were actually shipped (or
-    // there were none new to ship in this slice). Skipped only when `git am`
-    // itself failed — those commits never landed on the host, and the next
-    // run must retry from the same base. Diff/untracked failures don't undo
-    // the commits that already landed; the ref must move so we don't re-emit.
+    const { failedStep } = result;
+    // On a commits failure applySaved already advanced the ref to the last
+    // patch that landed. Otherwise all commits landed, so move to the sandbox
+    // head (including empty merge commits).
     if (changes.hasCommits && failedStep !== "commits") {
       yield* execOk(
         run.handle,
@@ -547,6 +641,10 @@ const completeSyncOut = (
         hasCommits: nonEmptyPatches.length > 0,
         hasDiff: changes.hasDiff,
         hasUntracked: changes.hasUntracked,
+        amSession: result.amSession,
+        remainingPatches: result.remainingPatches.map((patch) =>
+          basename(patch),
+        ),
       });
       yield* Console.error(`\n${msg}`);
     } else {
@@ -627,8 +725,8 @@ export const syncOut = (
     const nonEmptyPatches = yield* saveAndCheck(run);
 
     // --- Phase 2: Apply from saved directory ---
-    const failedStep = yield* applySaved(run, nonEmptyPatches);
-    yield* completeSyncOut(run, nonEmptyPatches, failedStep);
+    const result = yield* applySaved(run, nonEmptyPatches);
+    yield* completeSyncOut(run, nonEmptyPatches, result);
   }).pipe(
     // A refused path leaves nothing the sandbox wrote behind on the host.
     Effect.tapError((e) =>

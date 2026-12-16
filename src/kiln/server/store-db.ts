@@ -39,11 +39,20 @@ export const nowIso = (): string => DateTime.formatIso(DateTime.unsafeNow());
 /** Open a SQLite database and apply the settings the store relies on. */
 export const openDatabase = (path: string): DatabaseSync => {
   const db = new SqliteDatabase(path);
-  db.exec("PRAGMA busy_timeout = 5000");
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec("PRAGMA synchronous = NORMAL");
-  db.exec("PRAGMA foreign_keys = ON");
-  return db;
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA synchronous = NORMAL");
+    db.exec("PRAGMA foreign_keys = ON");
+    return db;
+  } catch (error) {
+    try {
+      db.close();
+    } catch {
+      // Keep the setup failure.
+    }
+    throw error;
+  }
 };
 
 /** Read a text column without asserting its runtime shape. */
