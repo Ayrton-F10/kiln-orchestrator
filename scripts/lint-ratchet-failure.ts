@@ -111,6 +111,16 @@ export const formatCollectorFailure = (failure: CollectorFailure): string =>
     ...diagnosis(failure),
   ].join("\n");
 
+/** A directory with neither a .git nor a .jj marker, so no file list exists. */
+export class MissingVcsError extends Error {
+  constructor(root: string) {
+    super(
+      `Neither Git nor Jujutsu is available at ${root}: the directory has no .git or .jj marker. The lint ratchet needs one of them to list files.`,
+    );
+    this.name = "MissingVcsError";
+  }
+}
+
 /** A collector command that exited non-zero with empty stdout. */
 export class CollectorFailureError extends Error implements CollectorFailure {
   readonly bin: string;
@@ -185,6 +195,10 @@ export const collectSources = async (
 
 /** Prints a collector failure to stderr; false if `error` is something else. */
 export const reportCollectorFailure = (error: unknown): boolean => {
+  if (error instanceof MissingVcsError) {
+    process.stderr.write(`${error.message}\n`);
+    return true;
+  }
   if (
     !isCollectorFailure(error) &&
     !(error instanceof CollectorFailuresError)
