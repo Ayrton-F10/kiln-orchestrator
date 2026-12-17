@@ -3,7 +3,6 @@ import { Effect, Runtime } from "effect";
 import type { RunOptions, RunResult } from "../kiln/adapters/run.js";
 
 import { createDashboardJj } from "./jj.js";
-import { isOrchestrationRunning } from "./launch.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
 import { createRegistry } from "./registry.js";
 import type { DashboardRegistry } from "./registry-types.js";
@@ -42,10 +41,9 @@ export type RemoveWorkspaceResult =
   | { readonly status: "failed"; readonly error: string };
 
 const removalConflict = (
-  cwd: string,
   registry: DashboardWorkspace["registry"],
 ): string | undefined => {
-  if (isOrchestrationRunning(cwd) || registry.activeOrchestrations.size > 0) {
+  if (registry.activeOrchestrations.size > 0) {
     return "An orchestration is running in this workspace. Abort it before removing the workspace.";
   }
   const running = [...registry.runs.values()].some(
@@ -78,7 +76,7 @@ export const removeWorkspace = (input: {
   if (workspace === undefined) {
     return Promise.resolve({ status: "not-found" });
   }
-  const conflict = removalConflict(cwd, workspace.registry);
+  const conflict = removalConflict(workspace.registry);
   if (conflict !== undefined) {
     return Promise.resolve({ status: "conflict", error: conflict });
   }
