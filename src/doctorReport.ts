@@ -8,8 +8,12 @@ import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 
 import type { Severity } from "./kiln/display/DisplayService.js";
-import { defaultSandboxProvider, getAgent } from "./kiln/sandcastle.js";
-import type { AgentEntry, ScaffoldConfig } from "./kiln/sandcastle.js";
+import {
+  defaultSandboxProvider,
+  getAgent,
+} from "./kiln/adapters/projectCatalog.js";
+import type { AgentEntry } from "./kiln/adapters/projectCatalog.js";
+import type { ScaffoldConfig } from "./kiln/adapters/projectSetup.js";
 
 import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
 

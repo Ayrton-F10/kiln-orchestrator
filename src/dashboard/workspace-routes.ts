@@ -1,10 +1,11 @@
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { z } from "zod";
-import { JjError } from "../kiln/sandcastle.js";
+
 import { json, parseJson, readBody, rejectForeignOrigin } from "./http.js";
 import { ensureInitialized } from "./initialize.js";
 import type { RouteContext } from "./route-types.js";
+import { JjError } from "../kiln/jj/service.js";
 
 const addBody = z.object({ cwd: z.string().optional() });
 

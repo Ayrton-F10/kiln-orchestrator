@@ -1,7 +1,7 @@
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { resolve } from "node:path";
-import { hostGit } from "./kiln/sandcastle.js";
+
 import type { DashboardRun, SandcastleDashboard } from "./dashboard/types.js";
 import {
   assertCleanWorkingTree,
@@ -18,6 +18,7 @@ import type {
 } from "./orchestrate/index.js";
 import { validateOrchestrationChoices } from "./orchestrate/providers.js";
 import { parseDirectTaskDocument } from "./orchestrate/scheduler.js";
+import { hostGit } from "./kiln/adapters/hostGit.js";
 
 /** What the CLI passes to the orchestration service. */
 export interface OrchestrateRepoOptions {

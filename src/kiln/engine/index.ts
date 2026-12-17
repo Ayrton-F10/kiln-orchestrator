@@ -61,7 +61,6 @@ export type {
 } from "../../createWorktree.js";
 export type { PromptArgs } from "../../PromptArgumentSubstitution.js";
 export type { AgentStreamEvent } from "../../AgentStreamEmitter.js";
-export type { VcsChange } from "../../extensions/types.js";
 export {
   transferClaudeSession,
   transferCodexSession,
@@ -86,7 +85,6 @@ export { SyncOutPathError } from "../../SyncOutPathError.js";
 export { NativeInteractiveNotSupportedError } from "../../nativeSandboxProvider.js";
 export { NativeSandboxUnavailableError } from "../../NativeSandboxUnavailableError.js";
 export {
-  shellEscape,
   claudeCode,
   codex,
   copilot,
@@ -131,33 +129,11 @@ export type {
   MergeToHeadBranchStrategy,
   NamedBranchStrategy,
 } from "../../SandboxProvider.js";
-export type {
-  CapturedRunDiff,
-  RunDiffCapture,
-  RunDiffObserver,
-  RunDiffSource,
-} from "../../RunDiff.js";
-export { canonicalIssueRef, parseIssueRef } from "../../issueRef.js";
-export type { ParsedIssueRef } from "../../issueRef.js";
 
 // Shared engine helpers exposed for host tools.
-export type { HostGitError } from "./errors.js";
-export {
-  ConfigDirError,
-  CopyError,
-  DockerError,
-  ExecError,
-  ImageNotFoundError,
-  InitError,
-  JjError,
-  PodmanError,
-  SyncError,
-  WorktreeError,
-} from "./errors.js";
 export {
   addDependencyCommand,
   beadsVersionWarning,
-  buildImageShellCommand,
   detectPackageManager,
   getAgent,
   getIssueTracker,
@@ -190,33 +166,6 @@ export type {
   ScaffoldResult,
   TemplateMetadata,
 } from "./init.js";
-export { createJjWorkspaceApi } from "../jj/api.js";
-export type {
-  JjChangeInfo,
-  JjChangeQueryOptions,
-  JjCommandRunnerOption,
-  JjValidation,
-  JjWorkspace,
-  JjWorkspaceApi,
-} from "../jj/api.js";
-export {
-  agentCliWarning,
-  buildDockerImage,
-  buildPodmanImage,
-  defaultImageName,
-  detectVcs,
-  ensureVcsRepo,
-  isCommandOnHostPath,
-  mergeProviderEnv,
-  readDeclaredProjectEnv,
-  registerShutdown,
-  removeDockerImage,
-  removePodmanImage,
-  resolveProjectEnv,
-  runHostGit,
-  suspendSignalShutdown,
-} from "./runtime.js";
-export type { ShutdownCallback, Vcs } from "./runtime.js";
 export { startSandboxSession } from "./sandboxSession.js";
 export type {
   SandboxSession,
@@ -224,4 +173,3 @@ export type {
   SandboxSessionExecResult,
   StartSandboxSessionOptions,
 } from "./sandboxSession.js";
-export type { MountEntry } from "../../SandboxFactory.js";

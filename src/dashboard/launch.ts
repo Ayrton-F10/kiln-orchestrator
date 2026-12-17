@@ -2,7 +2,8 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, Layer, ManagedRuntime, Ref } from "effect";
 import { SilentDisplay } from "../kiln/display/Display.js";
 import type { DisplayEntry } from "../kiln/display/DisplayService.js";
-import { canonicalIssueRef } from "../kiln/sandcastle.js";
+import { canonicalIssueRef } from "../kiln/adapters/issueReferences.js";
+
 import { orchestratePrompt, orchestrateRepo } from "../OrchestrateService.js";
 import type { OrchestrateRepoOptions } from "../OrchestrateService.js";
 import type { DashboardLaunch, DashboardRegistry } from "./registry-types.js";

@@ -1,6 +1,25 @@
 import { Data } from "effect";
 import type { Effect } from "effect";
-import type { VcsChange } from "../../extensions/types.js";
+
+/** A change reported by a repository operation. */
+export interface VcsChange {
+  /** Stable change identifier. */
+  readonly changeId: string;
+  /** Commit identifier for this change. */
+  readonly commitId: string;
+  /** First line of the change description. */
+  readonly description: string;
+  /** Whether the change has no file modifications. */
+  readonly empty?: boolean;
+  /** Whether the change records a conflict. */
+  readonly conflict: boolean;
+  /** Summary of the change's diff, when the VCS reports one. */
+  readonly diffStat?: string;
+  /** Name of the workspace the change belongs to, if any. */
+  readonly workspaceName?: string;
+  /** Bookmark or branch associated with the change, if any. */
+  readonly bookmark?: string;
+}
 
 /** Failure from a host jj command or workspace operation. */
 export class JjError extends Data.TaggedError("JjError")<{
@@ -21,8 +40,6 @@ export interface JjCommandRunnerService {
 
 /**
  * Metadata for one jj change reported by a run or dashboard query.
- *
- * Extends the core `VcsChange` with the fields jj always reports.
  */
 export interface JjChangeInfo extends VcsChange {
   /** Whether the change has no file modifications. */

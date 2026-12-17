@@ -1,6 +1,7 @@
 import type { FileSystem } from "@effect/platform";
 import { Duration, Effect, Option } from "effect";
-import type { createSandbox } from "./kiln/sandcastle.js";
+import type { createSandbox } from "./kiln/adapters/run.js";
+
 import type {
   DashboardRun,
   OrchestrationPlan,

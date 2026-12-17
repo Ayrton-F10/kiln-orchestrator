@@ -13,7 +13,14 @@ import {
   dockerRemoveImage as removeImage,
   podmanBuildImage,
   podmanRemoveImage,
-  scaffold,
+  buildImageShellCommand,
+  defaultImageName,
+} from "./kiln/adapters/imageLifecycle.js";
+import type {
+  DockerError,
+  PodmanError,
+} from "./kiln/adapters/imageLifecycle.js";
+import {
   listTemplates,
   listAgents,
   getAgent,
@@ -23,35 +30,39 @@ import {
   listSandboxProviderChoices,
   getSandboxProvider,
   defaultSandboxProvider,
+  sandboxProviderPreflightWarning,
+} from "./kiln/adapters/projectCatalog.js";
+import type {
+  AgentEntry,
+  IssueTrackerEntry,
+  ReviewAgent,
+  SandboxProviderEntry,
+} from "./kiln/adapters/projectCatalog.js";
+import {
   getNextStepsLines,
   detectPackageManager,
   addDependencyCommand,
   hostHasDependency,
   getTemplateDependencies,
-  buildImageShellCommand,
   parseBdVersion,
   beadsVersionWarning,
-  sandboxProviderPreflightWarning,
-  agentCliWarning,
+} from "./kiln/adapters/projectDependencies.js";
+import type { PackageManager } from "./kiln/adapters/projectDependencies.js";
+import {
+  scaffold,
   readScaffoldConfig,
-  detectRepoVcs,
-  ensureRepository,
-  defaultImageName,
   ConfigDirError,
   InitError,
-  suspendSignalShutdown,
-} from "./kiln/sandcastle.js";
-import type {
-  AgentEntry,
-  IssueTrackerEntry,
-  PackageManager,
-  ReviewAgent,
-  SandboxProviderEntry,
-  ScaffoldConfig,
-  Vcs,
-  DockerError,
-  PodmanError,
-} from "./kiln/sandcastle.js";
+} from "./kiln/adapters/projectSetup.js";
+import type { ScaffoldConfig } from "./kiln/adapters/projectSetup.js";
+
+import {
+  agentCliWarning,
+  detectRepoVcs,
+  ensureRepository,
+} from "./kiln/adapters/hostEnvironment.js";
+import type { Vcs } from "./kiln/adapters/hostEnvironment.js";
+import { suspendSignalShutdown } from "./kiln/adapters/lifecycle.js";
 
 import { openBrowser } from "./OrchestrateService.js";
 import { runJobWorker } from "./kiln/client/job-worker.js";
@@ -202,17 +213,13 @@ const selectName = (params: {
       if (params.fallback !== undefined) {
         return params.fallback;
       }
-      return yield* Effect.fail(
-        new InitError({
-          message: nonInteractiveMessage([params.flagName]),
-        }),
-      );
+      return yield* new InitError({
+        message: nonInteractiveMessage([params.flagName]),
+      });
     }
     const selected = yield* Effect.promise(() => clack.select(params.prompt));
     if (clack.isCancel(selected)) {
-      return yield* Effect.fail(
-        new InitError({ message: params.cancelMessage }),
-      );
+      return yield* new InitError({ message: params.cancelMessage });
     }
     return selected;
   });
@@ -406,11 +413,9 @@ const resolveConfirmFlag = (params: {
       return params.choice.value;
     }
     if (!params.isInteractive) {
-      return yield* Effect.fail(
-        new InitError({
-          message: nonInteractiveMessage([params.flag]),
-        }),
-      );
+      return yield* new InitError({
+        message: nonInteractiveMessage([params.flag]),
+      });
     }
     const confirmed = yield* Effect.promise(() =>
       clack.confirm({
@@ -419,9 +424,7 @@ const resolveConfirmFlag = (params: {
       }),
     );
     if (clack.isCancel(confirmed)) {
-      return yield* Effect.fail(
-        new InitError({ message: params.cancelMessage }),
-      );
+      return yield* new InitError({ message: params.cancelMessage });
     }
     return confirmed;
   });
@@ -1091,9 +1094,9 @@ const initCommand = Command.make(
         .stat(cwd)
         .pipe(Effect.orElseSucceed(() => undefined));
       if (info?.type !== "Directory") {
-        return yield* Effect.fail(
-          new InitError({ message: `Not a directory: ${cwd}` }),
-        );
+        return yield* new InitError({
+          message: `Not a directory: ${cwd}`,
+        });
       }
 
       const { isInteractive, choices, selection } = yield* decideInit(

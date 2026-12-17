@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { InitError } from "../errors.js";
-import { hostGit } from "../hostGit.js";
+import { InitError } from "./errors.js";
+import { hostGit } from "./adapters/hostGit.js";
 
 /** The version control systems Sandcastle can orchestrate in. */
 export type Vcs = "git" | "jj";

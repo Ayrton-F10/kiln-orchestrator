@@ -1,14 +1,13 @@
 import type {
-  JjWorkspace,
   AgentStreamEvent,
-  JjCommandRunnerOption,
   LoggingOption,
   RunOptions,
   RunResult,
   VcsChange,
-} from "../kiln/sandcastle.js";
+} from "../kiln/adapters/run.js";
 
 import type { RunDiffMetadata } from "../kiln/observability/runDiff.js";
+import type { JjWorkspace, JjCommandRunnerOption } from "../kiln/jj/service.js";
 
 /** Resolved issue metadata attached to a dashboard run. */
 export interface Issue {

@@ -16,7 +16,7 @@ import {
 import type { WorkspaceStore } from "./kiln/server/store.js";
 import { createStorePersistence } from "./kiln/server/store-persistence.js";
 
-import { run } from "./kiln/sandcastle.js";
+import { run } from "./kiln/adapters/run.js";
 
 const runtime = ManagedRuntime.make(
   Layer.merge(NodeFileSystem.layer, FetchHttpClient.layer),

@@ -1,19 +1,17 @@
 /* oxlint-disable eslint/max-lines-per-function */
 import { Effect } from "effect";
 import { join } from "node:path";
-import {
-  hostGit,
-  JjError,
-  jjWorkspaceManagerService,
-} from "../kiln/sandcastle.js";
-import type {
-  JjChangeInfo,
-  JjCommandRunnerOption,
-} from "../kiln/sandcastle.js";
 
 import type { DashboardRegistry } from "./registry-types.js";
 import { now } from "./run-factory.js";
 import type { DashboardRun } from "./types.js";
+import { hostGit } from "../kiln/adapters/hostGit.js";
+
+import { JjError, jjWorkspaceManagerService } from "../kiln/jj/service.js";
+import type {
+  JjChangeInfo,
+  JjCommandRunnerOption,
+} from "../kiln/jj/service.js";
 
 const parseGitLog = (output: string): JjChangeInfo[] =>
   output

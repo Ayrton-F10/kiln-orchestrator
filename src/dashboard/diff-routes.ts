@@ -1,13 +1,14 @@
 import { Effect } from "effect";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { JjError } from "../kiln/sandcastle.js";
+
 import { json } from "./http.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import type { RouteContext } from "./route-types.js";
 import { resolveWorkspace } from "./route-workspace.js";
 import { readRunDiff } from "./run-diff-store.js";
 import type { DashboardWorkspace } from "./workspace.js";
+import type { JjError } from "../kiln/jj/service.js";
 
 const resolveDiffRev = (
   url: URL,

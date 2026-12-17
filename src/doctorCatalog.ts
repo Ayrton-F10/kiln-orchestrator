@@ -14,7 +14,8 @@ import type { ExecFileException } from "node:child_process";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import type { AgentEntry } from "./kiln/sandcastle.js";
+import type { AgentEntry } from "./kiln/adapters/projectCatalog.js";
+
 import { piConfigDir, splitModelId } from "./kiln/provision/pi/piConfig.js";
 import type {
   PiCatalog,

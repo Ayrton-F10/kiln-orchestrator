@@ -1,4 +1,3 @@
-import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
 import type { DashboardLaunch } from "./registry-types.js";
 import { STATE_VERSION } from "./state-format.js";
@@ -10,6 +9,7 @@ import type {
   OrchestrationHistory,
   OrchestrationPlan,
 } from "./types.js";
+import type { JjChangeInfo } from "../kiln/jj/service.js";
 
 /** The subset of a registry that is persisted to disk. */
 export interface PersistableRegistry {

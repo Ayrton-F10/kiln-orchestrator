@@ -8,7 +8,6 @@
  * deduplicated by its identity.
  */
 
-import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import type { DashboardLaunch } from "./registry-types.js";
 import type { PersistedState } from "./state-format.js";
 import type {
@@ -16,6 +15,7 @@ import type {
   OrchestrationHistory,
   OrchestrationPlan,
 } from "./types.js";
+import type { JjChangeInfo } from "../kiln/jj/service.js";
 
 const HISTORY_LIMIT = 5000;
 

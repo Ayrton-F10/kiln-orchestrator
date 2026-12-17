@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
-import type { JjChangeInfo, LoggingOption } from "../kiln/sandcastle.js";
+import type { LoggingOption } from "../kiln/adapters/run.js";
+
 import type { OrchestrateFlags } from "../orchestrate/config.js";
 
 import type { createDisplayIds } from "./display-ids.js";
@@ -11,6 +12,7 @@ import type {
   OrchestrationPlan,
   RunMeta,
 } from "./types.js";
+import type { JjChangeInfo } from "../kiln/jj/service.js";
 
 export interface DashboardLaunch {
   readonly taskFile: string;

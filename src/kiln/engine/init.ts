@@ -16,8 +16,6 @@ import type {
 export {
   addDependencyCommand,
   beadsVersionWarning,
-  buildImageShellCommand,
-  defaultSandboxProvider,
   detectPackageManager,
   getAgent,
   getIssueTracker,

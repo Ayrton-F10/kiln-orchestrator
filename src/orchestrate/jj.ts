@@ -1,10 +1,11 @@
 import { Effect } from "effect";
-import { jjCommandRunnerService } from "../kiln/sandcastle.js";
+
 import {
   assertCleanWorkingTree,
   isKilnOutputPath,
   OrchestrateError,
 } from "./config.js";
+import { jjCommandRunnerService } from "../kiln/jj/service.js";
 
 const runJj = (cwd: string, args: readonly string[]) =>
   jjCommandRunnerService()

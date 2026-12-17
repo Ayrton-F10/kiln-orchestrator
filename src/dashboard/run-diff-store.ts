@@ -3,7 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Runtime } from "effect";
 import { z } from "zod";
-import type { CapturedRunDiff } from "../kiln/sandcastle.js";
+import type { CapturedRunDiff } from "../kiln/adapters/run.js";
+
 import type { RunDiffMetadata } from "../kiln/observability/runDiff.js";
 import { hasCode } from "./http.js";
 

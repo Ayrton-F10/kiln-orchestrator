@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { Data, Effect, Schema } from "effect";
-import { canonicalIssueRef } from "../kiln/sandcastle.js";
+import { canonicalIssueRef } from "../kiln/adapters/issueReferences.js";
+
 import { hasCode } from "./http.js";
 import type { ListedIssue } from "./types.js";
 

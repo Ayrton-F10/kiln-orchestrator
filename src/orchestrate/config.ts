@@ -5,11 +5,14 @@ import { z } from "zod";
 import {
   defaultSandboxProvider,
   getAgent,
-  jjCommandRunnerService,
-  hostGit,
-  detectRepoVcs,
-} from "../kiln/sandcastle.js";
-import type { PackageCacheSetting, Vcs } from "../kiln/sandcastle.js";
+} from "../kiln/adapters/projectCatalog.js";
+import type { PackageCacheSetting } from "../kiln/adapters/projectDependencies.js";
+
+import { detectRepoVcs } from "../kiln/adapters/hostEnvironment.js";
+import type { Vcs } from "../kiln/adapters/hostEnvironment.js";
+import { hostGit } from "../kiln/adapters/hostGit.js";
+
+import { jjCommandRunnerService } from "../kiln/jj/service.js";
 
 /** A failure that stops the orchestration before it can finish. */
 export class OrchestrateError extends Data.TaggedError("OrchestrateError")<{

@@ -1,10 +1,6 @@
 import { Effect, Runtime } from "effect";
-import { jjWorkspaceManagerService } from "../kiln/sandcastle.js";
-import type {
-  JjCommandRunnerOption,
-  RunOptions,
-  RunResult,
-} from "../kiln/sandcastle.js";
+
+import type { RunOptions, RunResult } from "../kiln/adapters/run.js";
 
 import { createDashboardJj } from "./jj.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
@@ -13,6 +9,8 @@ import type { DashboardRegistry } from "./registry-types.js";
 import type { DashboardStatePersistence } from "./state-persistence.js";
 import { createTracker } from "./tracker.js";
 import type { DashboardStartOptions } from "./types.js";
+import { jjWorkspaceManagerService } from "../kiln/jj/service.js";
+import type { JjCommandRunnerOption } from "../kiln/jj/service.js";
 
 /** A repository directory and the session that owns it. */
 export interface WorkspaceTarget {

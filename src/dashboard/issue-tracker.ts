@@ -14,12 +14,12 @@ import {
   Option,
   Schema,
 } from "effect";
-import {
-  readScaffoldConfig,
-  resolveEnv,
-  parseIssueRef,
-} from "../kiln/sandcastle.js";
-import type { ScaffoldConfig, ParsedIssueRef } from "../kiln/sandcastle.js";
+import { readScaffoldConfig } from "../kiln/adapters/projectSetup.js";
+import type { ScaffoldConfig } from "../kiln/adapters/projectSetup.js";
+
+import { resolveEnv } from "../kiln/adapters/hostEnvironment.js";
+import { parseIssueRef } from "../kiln/adapters/issueReferences.js";
+import type { ParsedIssueRef } from "../kiln/adapters/issueReferences.js";
 
 import { listGitHubIssues } from "./github-issue-list.js";
 import { createGitHubIssue } from "./githubIssues.js";

@@ -1,5 +1,5 @@
 import { DateTime, Option } from "effect";
-import type { JjChangeInfo } from "../sandcastle.js";
+import type { JjChangeInfo } from "../jj/service.js";
 import type { DashboardLaunch } from "../../dashboard/registry-types.js";
 import type {
   DashboardEvent,

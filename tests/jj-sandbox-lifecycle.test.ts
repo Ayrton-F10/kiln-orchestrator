@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { createBindMountSandboxProvider, createSandbox } from "@kiln/engine";
-import type { JjCommandRunnerOption } from "@kiln/engine";
+
+interface JjCommandRunnerOption {
+  readonly run: (args: readonly string[], cwd: string) => Promise<string>;
+}
 
 const dirs: string[] = [];
 
