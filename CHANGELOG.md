@@ -1,5 +1,23 @@
 # @f10-io/kiln-orchestrator
 
+## 0.16.1
+
+### Patch Changes
+
+- 17dd358: Remove a Docker or Podman container when post-start setup fails, and do not register cleanup when the container fails to start.
+- 17dd358: Fix Windows and macOS issues in the stacked changes: close the SQLite handle when database setup fails, sanitize run log file names, compare real workspace paths, reap leftover Windows workers, and make tests portable.
+- f5efd9b: Show the server message or network error in the dashboard banner when a run abort fails, and restore the abort button state.
+- f5efd9b: Sync isolated sandbox work to the host when a run fails or is aborted, and return 404 for an explicit unknown workspace `cwd` on dashboard routes.
+- f5efd9b: List every open issue in the dashboard Issues view. Page through the GitHub API instead of stopping at 100 issues.
+- f5efd9b: Forget a Jujutsu workspace when a `createSandbox({ vcs: "jj" })` start fails and that call created the workspace. Document that direct `close()` preserves the workspace and how to remove it.
+- de3e02a: List repository files in Jujutsu workspaces so the lint ratchet runs without a `.git` directory. Fail with a clear message when a directory has neither Git nor Jujutsu.
+- f5efd9b: Reject orchestration launches before 202 when the Git repository has no commit, or when the agent, sandbox provider, or model is invalid. Validate choices before a fresh workspace is initialized. Keep a launch failure after 202 linked to its source issue and show a persistent Failed state.
+- f5efd9b: Apply sync-out commit patches one at a time and advance the sync-base ref after each landed commit, so a retry after a conflict does not re-apply earlier patches. Do not abort an existing user `git am` session, and list only the remaining patches in the recovery message.
+- 527dd3e: Preserve reused worktrees when setup fails or a shared handle closes.
+- 2f082ef: Preserve a worktree and report the error when the uncommitted-changes check fails, instead of force-removing the worktree.
+- d9f538e: Mark persisted standalone running runs as aborted when the dashboard restarts, and update a standalone run row when it is aborted.
+- 10de4d2: Refuse to remove a workspace while an orchestration or run is active, check the state save, and close the workspace registry. The dashboard now asks for confirmation before removal and shows errors.
+
 ## 0.16.0
 
 ### Minor Changes
