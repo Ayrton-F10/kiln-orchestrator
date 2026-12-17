@@ -1,4 +1,4 @@
-import type { JjChangeInfo } from "../sandcastle.js";
+import type { JjChangeInfo } from "../jj/service.js";
 import type { DashboardLaunch } from "../../dashboard/registry-types.js";
 import type { JobStore } from "./job-types.js";
 import { emptyPersistedState } from "../../dashboard/state-format.js";

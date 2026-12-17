@@ -22,7 +22,8 @@
 import type { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 
-import { readDeclaredEnv } from "./kiln/sandcastle.js";
+import { readDeclaredEnv } from "./kiln/adapters/hostEnvironment.js";
+
 import { requiredCredential } from "./doctorCatalog.js";
 import { hostChecks } from "./doctorHost.js";
 import { sandboxChecks as doctorSandboxChecks } from "./doctorSandbox.js";

@@ -4,6 +4,8 @@
 
 ```ts
 
+import { AgentStreamEvent } from '@ai-hero/sandcastle';
+
 // @public
 export interface KilnServer {
     readonly close: () => Promise<void>;

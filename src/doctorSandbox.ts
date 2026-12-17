@@ -3,18 +3,18 @@
 import type { FileSystem } from "@effect/platform";
 import { Data, Effect } from "effect";
 
+import { shellEscape } from "./kiln/adapters/run.js";
 import {
-  shellEscape,
   resolveEnv,
   mergeProviderEnv,
-  sandboxProviderTag,
-  startSandbox,
-} from "./kiln/sandcastle.js";
+} from "./kiln/adapters/hostEnvironment.js";
+import { sandboxProviderTag, startSandbox } from "./kiln/adapters/sandbox.js";
 import type {
   ExecResult,
   StartSandboxError,
   StartSandboxResult,
-} from "./kiln/sandcastle.js";
+} from "./kiln/adapters/sandbox.js";
+
 import {
   makeAgentProvider,
   makeSandboxProvider,

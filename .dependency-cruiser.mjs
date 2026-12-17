@@ -53,6 +53,17 @@ const config = {
       },
     },
     {
+      name: "kiln-engine-adapter-only",
+      comment:
+        "Only the Kiln adapters import the local execution engine. Feature code uses the adapters.",
+      severity: "error",
+      from: {
+        path: "^src/",
+        pathNot: ["^src/kiln/engine/", "^src/kiln/adapters/"],
+      },
+      to: { path: "^src/kiln/engine/" },
+    },
+    {
       name: "src-not-from-tests",
       comment: "Shipped code never imports from tests/.",
       severity: "error",

@@ -5,7 +5,8 @@
  * "supervise this failure" and not how a run becomes evidence.
  */
 
-import type { AgentStreamEvent } from "../sandcastle.js";
+import type { AgentStreamEvent } from "../adapters/run.js";
+
 import type {
   DashboardRun,
   SandcastleDashboard,

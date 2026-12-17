@@ -1,4 +1,3 @@
-import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import { dashboardOwnerSchema } from "./orchestration-recovery.js";
 import type { DashboardOwner } from "./orchestration-recovery.js";
 
@@ -10,6 +9,7 @@ import type {
   OrchestrationHistory,
   OrchestrationPlan,
 } from "./types.js";
+import type { JjChangeInfo } from "../kiln/jj/service.js";
 
 /** A validated state file, decoded into the dashboard's in-memory types. */
 export interface LoadedState {

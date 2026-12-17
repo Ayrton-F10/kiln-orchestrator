@@ -9,7 +9,8 @@ import type {
 import { describeError, OrchestrateError } from "./orchestrate/index.js";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
 
-import type { LoggingOption } from "./kiln/sandcastle.js";
+import type { LoggingOption } from "./kiln/adapters/run.js";
+
 import type { DisplayService } from "./kiln/display/Display.js";
 
 /** Build an Effect from an async thunk, tagging any failure with a label. */

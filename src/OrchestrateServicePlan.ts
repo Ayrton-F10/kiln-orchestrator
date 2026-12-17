@@ -43,7 +43,7 @@ import type {
   MakeSandbox,
   SandboxProviderFactory,
 } from "./OrchestrateServiceSandbox.js";
-import { Output, run } from "./kiln/sandcastle.js";
+import { Output, run } from "./kiln/adapters/run.js";
 
 export interface PhasesParams {
   readonly cwd: string;

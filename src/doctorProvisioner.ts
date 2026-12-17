@@ -9,7 +9,9 @@
  */
 
 import { Effect, Option, Ref } from "effect";
-import type { AgentProvider, SandboxService } from "./kiln/sandcastle.js";
+import type { AgentProvider } from "./kiln/adapters/run.js";
+import type { SandboxService } from "./kiln/adapters/sandbox.js";
+
 import type { DoctorCheck } from "./doctorReport.js";
 import { prepareAgentConfigInSandbox } from "./kiln/provision/pi/agentSandboxConfig.js";
 

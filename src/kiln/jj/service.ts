@@ -1,22 +1,15 @@
 import { Effect } from "effect";
+import { errorMessage } from "../errorMessage.js";
 import { createJjWorkspaceApi } from "./api.js";
 import { JjError } from "./jjWorkspaceTypes.js";
 import type { JjCommandRunnerOption } from "./JjWorkspaceManager.js";
 
-const errorMessage = (cause: unknown): string => {
-  if (cause instanceof Error) {
-    return cause.message;
-  }
-  if (
-    typeof cause === "object" &&
-    cause !== null &&
-    "message" in cause &&
-    typeof cause.message === "string"
-  ) {
-    return cause.message;
-  }
-  return String(cause);
-};
+export { JjError } from "./jjWorkspaceTypes.js";
+export type {
+  JjChangeInfo,
+  JjCommandRunnerOption,
+  JjWorkspace,
+} from "./JjWorkspaceManager.js";
 
 const jjEffect = <A>(
   call: () => Promise<A>,

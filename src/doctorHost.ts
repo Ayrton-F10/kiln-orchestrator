@@ -8,12 +8,11 @@ import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { join } from "node:path";
 
-import {
-  getSandboxProvider,
-  isOnHostPath,
-  defaultImageName,
-} from "./kiln/sandcastle.js";
-import type { AgentEntry } from "./kiln/sandcastle.js";
+import { getSandboxProvider } from "./kiln/adapters/projectCatalog.js";
+import type { AgentEntry } from "./kiln/adapters/projectCatalog.js";
+
+import { isOnHostPath } from "./kiln/adapters/hostEnvironment.js";
+import { defaultImageName } from "./kiln/adapters/imageLifecycle.js";
 
 import {
   piAuthCheck,

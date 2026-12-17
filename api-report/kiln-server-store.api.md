@@ -4,6 +4,8 @@
 
 ```ts
 
+import { AgentStreamEvent } from '@ai-hero/sandcastle';
+
 // @public
 export const createWorkspaceStore: (options: WorkspaceStoreOptions) => Promise<WorkspaceStore>;
 

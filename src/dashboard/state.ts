@@ -3,7 +3,8 @@ import type { Context } from "@deepseek-ai/cordis";
 
 import type { Effect } from "effect";
 import type { ServerResponse } from "node:http";
-import { registerShutdown } from "../kiln/sandcastle.js";
+import { registerShutdown } from "../kiln/adapters/lifecycle.js";
+
 import type { DashboardRuntime } from "./runtime.js";
 import { now } from "./run-factory.js";
 import { nextHistory, summarizePlan, summarizeRun } from "./state-helpers.js";

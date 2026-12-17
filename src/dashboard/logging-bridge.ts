@@ -1,5 +1,8 @@
 import { join } from "node:path";
-import type { AgentStreamEvent, CapturedRunDiff } from "../kiln/sandcastle.js";
+import type {
+  AgentStreamEvent,
+  CapturedRunDiff,
+} from "../kiln/adapters/run.js";
 
 import type { DashboardRegistry } from "./registry-types.js";
 import { removeRunDiff, storeRunDiff } from "./run-diff-store.js";

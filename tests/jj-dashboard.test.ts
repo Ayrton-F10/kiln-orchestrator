@@ -16,7 +16,11 @@ import {
 import { z } from "zod";
 import { startDashboard } from "@f10-io/kiln-orchestrator";
 import { createBindMountSandboxProvider } from "@kiln/engine";
-import type { AgentProvider, JjCommandRunnerOption } from "@kiln/engine";
+import type { AgentProvider } from "@kiln/engine";
+
+interface JjCommandRunnerOption {
+  readonly run: (args: readonly string[], cwd: string) => Promise<string>;
+}
 
 const execFileVoid = (
   task: { file: string; args: string[]; options?: { cwd?: string } },

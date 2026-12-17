@@ -7,7 +7,8 @@ import { DateTime, Duration, Effect, Fiber } from "effect";
 import { startDashboardEffect } from "../../dashboard/server.js";
 import type { SandcastleDashboard } from "../../dashboard/server.js";
 
-import { run } from "../sandcastle.js";
+import { run } from "../adapters/run.js";
+
 import { dashboardExtras } from "./bootstrap-dashboard.js";
 import {
   dashboardOptions,

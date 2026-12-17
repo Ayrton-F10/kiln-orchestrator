@@ -1,12 +1,13 @@
 import { FileSystem } from "@effect/platform";
 import { Effect } from "effect";
 import { join } from "node:path";
-import { initializeWorkspace, JjError } from "../kiln/sandcastle.js";
-import type { InitializeWorkspaceOptions } from "../kiln/sandcastle.js";
+import { initializeWorkspace } from "../kiln/adapters/projectSetup.js";
+import type { InitializeWorkspaceOptions } from "../kiln/adapters/projectSetup.js";
 
 import { validateOrchestrationState } from "../OrchestrateServicePrepare.js";
 import type { OrchestrateFlags } from "../orchestrate/index.js";
 import type { RouteContext } from "./route-types.js";
+import { JjError } from "../kiln/jj/service.js";
 
 /**
  * The dashboard's implicit `kiln init`: a workspace that has no

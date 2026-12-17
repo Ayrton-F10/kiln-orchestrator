@@ -4,6 +4,7 @@
 
 ```ts
 
+import { AgentStreamEvent } from '@ai-hero/sandcastle';
 import { StandardSchemaV1 } from '@standard-schema/spec';
 
 // @public
@@ -523,8 +524,7 @@ export const writeServerDiscovery: (entry: ServerEntry) => Promise<void>;
 
 // Warnings were encountered during analysis:
 //
-// dist/types-DgKsOtE0.d.ts:791:5 - (ae-forgotten-export) The symbol "AgentStreamEvent" needs to be exported by the entry point index.d.ts
-// dist/types-DgKsOtE0.d.ts:806:5 - (ae-forgotten-export) The symbol "VcsChange" needs to be exported by the entry point index.d.ts
+// dist/types-DSsH8we7.d.ts:835:5 - (ae-forgotten-export) The symbol "VcsChange" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

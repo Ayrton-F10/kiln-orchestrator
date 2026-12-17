@@ -7,8 +7,8 @@
 
 Kiln's orchestration and supervision should evolve independently while continuing
 to use Sandcastle's agent, sandbox, and execution capabilities. The proposed
-direction is for `@f10-io/kiln` to be the standalone package in the existing
-Kiln repository, depending on the published `@ai-hero/sandcastle` package
+direction is for `@f10-io/kiln-orchestrator` to be the standalone package in the
+existing Kiln repository, depending on the published `@ai-hero/sandcastle` package
 through supported public interfaces, rather than maintaining a combined
 Sandcastle fork/package.
 
@@ -23,7 +23,7 @@ separation in the existing Kiln repository, not necessarily a new GitHub repo.
 
 - Keep `Ayrton-F10/kiln` as the Kiln repository; do not create another GitHub
   repository.
-- Publish Kiln as `@f10-io/kiln`, consuming the published
+- Publish Kiln as `@f10-io/kiln-orchestrator`, consuming the published
   `@ai-hero/sandcastle` package.
 - Kiln owns its orchestration policy, local server, jobs, retries, supervision,
   and `kiln` CLI. Sandcastle owns the reusable run, agent, and sandbox
@@ -67,7 +67,8 @@ separation in the existing Kiln repository, not necessarily a new GitHub repo.
 
 4. **Separate package ownership**
    - Change the existing Kiln repository's package identity to
-     `@f10-io/kiln`, with its own exports, `kiln` executable, release workflow,
+     `@f10-io/kiln-orchestrator`, with its own exports, `kiln` executable, release
+     workflow,
      and changesets.
    - Depend on the chosen Sandcastle package for shared agent/sandbox/run
      behavior; keep the local server, durable jobs, deterministic supervisor,
@@ -122,7 +123,8 @@ separation in the existing Kiln repository, not necessarily a new GitHub repo.
   fork's version is the dependency version.
 - The exact treatment of shared jj support and provider-specific additions
   must be resolved during the dependency inventory.
-- `@f10-io/kiln` was not published when this plan was prepared. npm scope
+- `@f10-io/kiln-orchestrator` was not published when this plan was prepared. npm
+  scope
   ownership and publishing access will need to be configured during execution.
 - **Dependency gate (verified 2026-12-12).** The published
   `@ai-hero/sandcastle@0.19.0`, and its `1.0.0-v1-next` channel, has no
@@ -155,8 +157,8 @@ and Kiln releases.
 ## Implementation progress
 
 - The first extraction slice is the deterministic, source-agnostic supervision
-  core. It now lives in a private `@f10-io/kiln` workspace package with an
-  explicit public entry point and its own build/typecheck configuration.
+  core. It now lives in a private `@f10-io/kiln-supervision` workspace package
+  with an explicit public entry point and its own build/typecheck configuration.
 - Sandcastle's live dashboard adapter remains in `src/kiln/supervision/live.ts`
   and now imports only the Kiln package contract for supervision types.
 - The offline supervisor, orchestration adapter, and retry/stand-down policy
@@ -193,7 +195,7 @@ and Kiln releases.
 ## Published identity and fixed installs
 
 - **Decision (2026-12-14):** the combined package publishes as
-  `@f10-io/kiln`. The private supervision workspace is now
+  `@f10-io/kiln-orchestrator`. The private supervision workspace is now
   `@f10-io/kiln-supervision`, and the dsh panel is
   `@f10-io/kiln-dsh-panel`. The panel ships inside the package at
   `dist/dsh-panel`, so one release serves the CLI, the library and the dsh
@@ -230,7 +232,8 @@ and Kiln releases.
   with its own engine-only exports, sandbox subpaths, `sandcastle` binary, and
   publication metadata. It builds the reusable run, agent, sandbox, Jujutsu,
   scaffolding, and image helpers from the shared source tree.
-- `@f10-io/kiln` now pins `@ai-hero/sandcastle` at the exact same version. Its
+- `@f10-io/kiln-orchestrator` now pins `@ai-hero/sandcastle` at the exact same
+  version. Its
   tsup build externalizes the engine package, and its root entry exports only
   Kiln's orchestration, dashboard, issue-tracker, and server discovery APIs.
   Kiln no longer ships the sandbox subpaths or the `sandcastle` binary.
@@ -250,16 +253,18 @@ and Kiln releases.
   as `KILN-VERIFY-OK`, and the ledger was clean. The Kiln CLI also started
   from the world's installed package and printed its help.
 - The publish script now checks and publishes `@ai-hero/sandcastle` before
-  `@f10-io/kiln`, and verifies both registry versions.
+  `@f10-io/kiln-orchestrator`, and verifies both registry versions.
 
 ## Corrected ownership (2026-12-14 implementation)
 
 The package split is corrected to keep Sandcastle upstream and to keep Jujutsu in Kiln:
 
-- This repository publishes only `@f10-io/kiln`. It does not publish a package named `@f10-io/sandcastle`.
-- `@f10-io/kiln` declares the upstream `@ai-hero/sandcastle` package in `dependencies` and imports its public API through the adapter `src/kiln/sandcastle.ts`.
+- This repository publishes only `@f10-io/kiln-orchestrator`. It does not publish a package named `@f10-io/sandcastle`.
+- `@f10-io/kiln-orchestrator` declares the upstream `@ai-hero/sandcastle` package in `dependencies` and imports its public API through the adapter `src/kiln/sandcastle.ts`.
 - Jujutsu support is a permanent Kiln feature. The Jujutsu modules live under `src/kiln/jj/`, the VCS selection lives at `src/kiln/vcs.ts`, and the fork helpers live under `src/kiln/engine/`.
 - Kiln does not send the Jujutsu integration upstream. Upstream v1 removes host-side repository and VCS management, and the maintainer closed PR #548 on 2026-11-02.
 - Migrate PR #113 to the corrected single-package cutover before merge. Keep the extraction work and remove the separate Sandcastle publication path.
-- The published `0.15.0` versions of `@f10-io/kiln` and `@f10-io/sandcastle` are removed from npm or deprecated. The next Kiln release uses the next version after the changesets.
+- The published `0.15.0` versions of `@f10-io/kiln-orchestrator` and
+  `@f10-io/sandcastle` are removed from npm or deprecated. The next Kiln release
+  uses the next version after the changesets.
 - Upstream `@ai-hero/sandcastle@0.19.0` does not expose a custom workspace seam, per-iteration diff capture, or the fork's host behavior fixes. Kiln therefore keeps a private compatibility engine inside the package for execution. It has no package manifest, no `bin`, and no npm export. Kiln calls upstream public APIs where they are compatible and never imports upstream private files. Remove or reduce this compatibility layer when upstream provides a public seam.

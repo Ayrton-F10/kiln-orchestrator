@@ -27,7 +27,7 @@ import type {
 } from "./OrchestrateServiceShared.js";
 
 import type { Agent, MakeSandbox } from "./OrchestrateServiceSandbox.js";
-import { run } from "./kiln/sandcastle.js";
+import { run } from "./kiln/adapters/run.js";
 
 const mergePromptInput = (
   completed: readonly OrchestrateTaskResult[],

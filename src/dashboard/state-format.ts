@@ -7,13 +7,13 @@
  * to render, and leaves the deeply nested payloads alone.
  */
 
-import type { JjChangeInfo } from "../kiln/sandcastle.js";
 import type { DashboardLaunch } from "./registry-types.js";
 import type {
   DashboardEvent,
   OrchestrationHistory,
   OrchestrationPlan,
 } from "./types.js";
+import type { JjChangeInfo } from "../kiln/jj/service.js";
 
 /** Bumped when the persisted shape changes in a way readers must know about. */
 export const STATE_VERSION = 1;

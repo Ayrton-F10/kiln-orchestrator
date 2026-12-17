@@ -1,15 +1,12 @@
 /* oxlint-disable eslint/max-lines-per-function */
 import { randomUUID } from "node:crypto";
-import type {
-  RunOptions,
-  RunResult,
-  JjCommandRunnerOption,
-} from "../kiln/sandcastle.js";
+import type { RunOptions, RunResult } from "../kiln/adapters/run.js";
 
 import { makeRun, now } from "./run-factory.js";
 import type { DashboardRegistry } from "./registry-types.js";
 import type { DashboardRun } from "./types.js";
 import { createIssueTracker } from "./issue-tracker.js";
+import type { JjCommandRunnerOption } from "../kiln/jj/service.js";
 
 interface TrackContext {
   readonly registry: DashboardRegistry;

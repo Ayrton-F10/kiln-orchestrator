@@ -3,7 +3,7 @@ import { Cause, Effect, Exit } from "effect";
 import type { SandcastleDashboard } from "./dashboard/types.js";
 import { Display } from "./kiln/display/Display.js";
 import type { DisplayService } from "./kiln/display/Display.js";
-import { canonicalIssueRef } from "./kiln/sandcastle.js";
+import { canonicalIssueRef } from "./kiln/adapters/issueReferences.js";
 
 import {
   openDashboard,

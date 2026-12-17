@@ -5,7 +5,7 @@ import type { OrchestrateConfig } from "./orchestrate/index.js";
 
 import type { OrchestrateRepoOptions } from "./OrchestrateServicePrepare.js";
 import { attempt } from "./OrchestrateServiceShared.js";
-import { suspendSignalShutdown } from "./kiln/sandcastle.js";
+import { suspendSignalShutdown } from "./kiln/adapters/lifecycle.js";
 
 /**
  * Start or reuse the local Kiln server and drive it through the remote client.

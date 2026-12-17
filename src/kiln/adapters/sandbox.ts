@@ -1,26 +1,18 @@
 import { Effect } from "effect";
-import { CopyError, ExecError } from "./engine/errors.js";
-import { startSandboxSession } from "./engine/sandboxSession.js";
+import { errorMessage } from "../errorMessage.js";
+import {
+  CopyError as CopyErrorClass,
+  ExecError as ExecErrorClass,
+} from "../errors.js";
+import { startSandboxSession } from "../engine/sandboxSession.js";
 import type {
   SandboxSession,
   StartSandboxSessionOptions,
-} from "./engine/sandboxSession.js";
-import type { SandboxProvider } from "../SandboxProvider.js";
+} from "../engine/sandboxSession.js";
+import type { SandboxProvider } from "@ai-hero/sandcastle";
 
-const errorMessage = (cause: unknown): string => {
-  if (cause instanceof Error) {
-    return cause.message;
-  }
-  if (
-    typeof cause === "object" &&
-    cause !== null &&
-    "message" in cause &&
-    typeof cause.message === "string"
-  ) {
-    return cause.message;
-  }
-  return String(cause);
-};
+export { CopyError, ExecError } from "../errors.js";
+export type { ExecResult } from "@ai-hero/sandcastle";
 
 const trySandcastle = <A, Err>(
   call: () => Promise<A>,
@@ -61,12 +53,12 @@ export interface SandboxService {
       readonly stderr: string;
       readonly exitCode: number;
     },
-    ExecError
+    ExecErrorClass
   >;
   readonly copyIn: (
     hostPath: string,
     sandboxPath: string,
-  ) => Effect.Effect<void, CopyError>;
+  ) => Effect.Effect<void, CopyErrorClass>;
 }
 
 export interface StartSandboxResult {
@@ -86,7 +78,7 @@ const sandboxServiceFrom = (session: SandboxSession): SandboxService => ({
     trySandcastle(
       () => session.exec(command, options),
       (cause) =>
-        new ExecError({
+        new ExecErrorClass({
           message: errorMessage(cause),
           command,
         }),
@@ -94,7 +86,7 @@ const sandboxServiceFrom = (session: SandboxSession): SandboxService => ({
   copyIn: (hostPath, sandboxPath) =>
     trySandcastle(
       () => session.copyIn(hostPath, sandboxPath),
-      (cause) => new CopyError({ message: errorMessage(cause) }),
+      (cause) => new CopyErrorClass({ message: errorMessage(cause) }),
     ),
 });
 
