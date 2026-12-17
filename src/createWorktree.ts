@@ -1,7 +1,7 @@
 import { NodeContext, NodeFileSystem } from "@effect/platform-node";
 import { join } from "node:path";
 import { assertInteractiveSupported } from "./nativeSandboxProvider.js";
-import { Effect, Layer } from "effect";
+import { Console, Effect, Layer } from "effect";
 import type { AgentProvider } from "./AgentProvider.js";
 import { ClackDisplay, Display, FileDisplay } from "./Display.js";
 import { preprocessPrompt } from "./PromptPreprocessor.js";
@@ -464,11 +464,7 @@ export const createWorktree = async (
     }).pipe(
       Effect.onError(() =>
         info.reused === true
-          ? Effect.sync(() => {
-              process.stderr.write(
-                `Reused worktree preserved at ${info.path}\n`,
-              );
-            })
+          ? Console.error(`Reused worktree preserved at ${info.path}`)
           : WorktreeManager.remove(info.path).pipe(
               Effect.catchAll(() => Effect.void),
             ),
@@ -491,17 +487,8 @@ export const createWorktree = async (
         return { preservedWorktreePath: worktreeInfo.path };
       }
 
-      const isDirty = yield* WorktreeManager.hasUncommittedChanges(
+      const isDirty = yield* WorktreeManager.hasUncommittedChangesOrFailedCheck(
         worktreeInfo.path,
-      ).pipe(
-        Effect.catchAll((error) =>
-          Effect.sync(() => {
-            process.stderr.write(
-              `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.\n`,
-            );
-            return true;
-          }),
-        ),
       );
 
       if (isDirty) {

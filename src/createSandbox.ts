@@ -1,7 +1,7 @@
 import { NodeContext, NodeFileSystem } from "@effect/platform-node";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, Layer, Ref } from "effect";
+import { Console, Effect, Layer, Ref } from "effect";
 import { shellEscape } from "./AgentProvider.js";
 import type { AgentProvider } from "./AgentProvider.js";
 
@@ -1332,11 +1332,7 @@ const setUpWorktreeSandbox = (
     }).pipe(
       Effect.onError(() =>
         (reused
-          ? Effect.sync(() => {
-              process.stderr.write(
-                `Reused worktree preserved at ${worktreePath}\n`,
-              );
-            })
+          ? Console.error(`Reused worktree preserved at ${worktreePath}`)
           : WorktreeManager.remove(worktreePath).pipe(
               Effect.catchAll(() => Effect.void),
             )
@@ -1378,18 +1374,8 @@ const closeSandboxAndWorktree = (target: {
 
     // Preserve the worktree when it has uncommitted changes, or when the
     // dirty check fails: a failed check must not remove the worktree.
-    const isDirty = yield* WorktreeManager.hasUncommittedChanges(
-      worktreePath,
-    ).pipe(
-      Effect.catchAll((error) =>
-        Effect.sync(() => {
-          process.stderr.write(
-            `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.\n`,
-          );
-          return true;
-        }),
-      ),
-    );
+    const isDirty =
+      yield* WorktreeManager.hasUncommittedChangesOrFailedCheck(worktreePath);
     if (isDirty) {
       return { preservedWorktreePath: worktreePath };
     }

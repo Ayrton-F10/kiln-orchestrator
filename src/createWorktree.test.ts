@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { createWorktree } from "./createWorktree.js";
 import type {
   CreateWorktreeOptions,
@@ -95,6 +95,31 @@ const commitFile = async (
   await writeFile(join(dir, name), content);
   await execAsync(`git add "${name}"`, { cwd: dir });
   await execAsync(`git commit -m "${message}"`, { cwd: dir });
+};
+
+/**
+ * Put a git shim on PATH that fails the `git status --porcelain` call used by
+ * WorktreeManager.hasUncommittedChanges. Other git commands pass through.
+ */
+const stubGitStatusFailure = async (): Promise<() => Promise<void>> => {
+  const realGit = execSync("command -v git", { encoding: "utf8" }).trim();
+  const shimDir = await mkdtemp(join(tmpdir(), "git-status-fail-"));
+  await writeFile(
+    join(shimDir, "git"),
+    `#!/bin/sh
+if [ "$1" = "status" ] && [ "$2" = "--porcelain" ] && [ "$#" -eq 2 ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 1
+fi
+exec "${realGit}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", [shimDir, process.env.PATH ?? ""].join(":"));
+  return async () => {
+    vi.unstubAllEnvs();
+    await rm(shimDir, { recursive: true, force: true });
+  };
 };
 
 describe("createWorktree", () => {
@@ -261,6 +286,100 @@ describe("createWorktree", () => {
     await rm(hostDir, { recursive: true, force: true });
   });
 
+  it("removes a fresh worktree when setup fails", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    try {
+      await expect(
+        createWorktree({
+          branchStrategy: { type: "branch", branch: "fresh-setup-fails" },
+          cwd: hostDir,
+          hooks: {
+            host: {
+              onWorktreeReady: [{ command: 'node -e "process.exit(1)"' }],
+            },
+          },
+        }),
+      ).rejects.toThrow("Host hook failed");
+
+      expect(
+        existsSync(
+          join(hostDir, ".sandcastle", "worktrees", "fresh-setup-fails"),
+        ),
+      ).toBe(false);
+    } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves a reused worktree when setup fails", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const ws = await createWorktree({
+      branchStrategy: { type: "branch", branch: "reused-setup-fails" },
+      cwd: hostDir,
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(
+        createWorktree({
+          branchStrategy: { type: "branch", branch: "reused-setup-fails" },
+          cwd: hostDir,
+          hooks: {
+            host: {
+              onWorktreeReady: [{ command: 'node -e "process.exit(1)"' }],
+            },
+          },
+        }),
+      ).rejects.toThrow("Host hook failed");
+
+      expect(existsSync(ws.worktreePath)).toBe(true);
+      expect(
+        errors.mock.calls.some((call) =>
+          String(call[0]).includes(
+            `Reused worktree preserved at ${ws.worktreePath}`,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      errors.mockRestore();
+      await ws.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("close() on a reused handle leaves the worktree for the original handle", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const ws1 = await createWorktree({
+      branchStrategy: { type: "branch", branch: "shared-handle-close" },
+      cwd: hostDir,
+    });
+    const ws2 = await createWorktree({
+      branchStrategy: { type: "branch", branch: "shared-handle-close" },
+      cwd: hostDir,
+    });
+
+    try {
+      const close2 = await ws2.close();
+      expect(close2.preservedWorktreePath).toBe(ws1.worktreePath);
+      expect(existsSync(ws1.worktreePath)).toBe(true);
+
+      const close1 = await ws1.close();
+      expect(close1.preservedWorktreePath).toBeUndefined();
+      expect(existsSync(ws1.worktreePath)).toBe(false);
+    } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
   it("reuses dirty worktree with a warning", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
     await initRepo(hostDir);
@@ -328,6 +447,42 @@ describe("createWorktree", () => {
     await execAsync("git worktree prune", { cwd: hostDir });
     await rm(hostDir, { recursive: true, force: true });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "close() preserves the worktree and reports the failure when git status fails",
+    async () => {
+      const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));
+      await initRepo(hostDir);
+      await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+      const ws = await createWorktree({
+        branchStrategy: { type: "branch", branch: "status-fail-close" },
+        cwd: hostDir,
+      });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const restore = await stubGitStatusFailure();
+
+      try {
+        const result = await ws.close();
+
+        expect(result.preservedWorktreePath).toBe(ws.worktreePath);
+        expect(existsSync(ws.worktreePath)).toBe(true);
+        expect(
+          errors.mock.calls.some((call) =>
+            String(call[0]).includes(
+              `Could not check worktree ${ws.worktreePath}: fatal: simulated git status failure. Preserving it.`,
+            ),
+          ),
+        ).toBe(true);
+      } finally {
+        errors.mockRestore();
+        await restore();
+        await rm(ws.worktreePath, { recursive: true, force: true });
+        await execAsync("git worktree prune", { cwd: hostDir });
+        await rm(hostDir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("Symbol.asyncDispose works via await using", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "ws-test-"));

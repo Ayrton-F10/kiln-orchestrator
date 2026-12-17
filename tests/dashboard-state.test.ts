@@ -35,6 +35,13 @@ afterEach(async () => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const present = <T>(value: T | undefined): T => {
+  if (value === undefined) {
+    throw new Error("expected a value");
+  }
+  return value;
+};
+
 interface World {
   readonly root: string;
   readonly dataHome: string;
@@ -255,6 +262,66 @@ test("restores runs and plans after a restart from SQLite", async () => {
   const state = await readState(restarted);
   expect(runIds(state)).toContain("run-a");
   expect(planIds(state)).toContain("orch");
+});
+
+test("recovers a persisted standalone running run after restart", async () => {
+  const input = world();
+  const first = await start(input.root);
+  first.createStandaloneBridge("standalone-run", "Standalone run");
+  const firstRun = present(first.runs.get("standalone-run"));
+  const lastActivity = new Date(firstRun.startedAt.getTime() + 60_000);
+  first.publish({
+    type: "iteration_completed",
+    runId: "standalone-run",
+    iteration: 1,
+    timestamp: lastActivity,
+  });
+  await first.close();
+
+  const restarted = await start(input.root);
+  expect(runStatus(await readState(restarted), "standalone-run")).toBe(
+    "aborted",
+  );
+  expect(restarted.runs.get("standalone-run")).toMatchObject({
+    status: "aborted",
+    error: "Kiln stopped before recording a final result.",
+    finishedAt: lastActivity,
+  });
+
+  const abort = await fetch(
+    new URL("/api/runs/standalone-run/abort", restarted.url),
+    { method: "POST" },
+  );
+  expect(abort.status).toBe(409);
+  await expect(abort.json()).resolves.toStrictEqual({
+    error: "This run is no longer active.",
+  });
+  expect(runStatus(await readState(restarted), "standalone-run")).toBe(
+    "aborted",
+  );
+});
+
+test("aborting a live standalone run updates its row", async () => {
+  const input = world();
+  const dashboard = await start(input.root);
+  dashboard.createStandaloneBridge("standalone-run", "Standalone run");
+  const response = await fetch(
+    new URL("/api/runs/standalone-run/abort", dashboard.url),
+    { method: "POST" },
+  );
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toStrictEqual({ ok: true });
+
+  const entry = dashboard.runs.get("standalone-run");
+  expect(entry).toMatchObject({
+    status: "aborted",
+    error: "Aborted from dashboard",
+  });
+  expect(entry?.finishedAt).toBeInstanceOf(Date);
+  expect(entry?.abortController.signal.aborted).toBe(true);
+  expect(runStatus(await readState(dashboard), "standalone-run")).toBe(
+    "aborted",
+  );
 });
 
 test("quarantines a corrupt store and reports it in the dashboard", async () => {

@@ -240,6 +240,8 @@ describe("WorktreeManager.create", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const second = await run(create(repoDir, { branch: "my-branch" }));
 
+    expect(first.reused).toBeUndefined();
+    expect(second.reused).toBe(true);
     expect(second.path).toBe(first.path);
     expect(second.branch).toBe("my-branch");
     // No origin to refresh from: the reuse says so and carries on.
@@ -933,6 +935,21 @@ describe("WorktreeManager.hasUncommittedChanges", () => {
 
     const result = await run(hasUncommittedChanges(path));
     expect(result).toBe(true);
+
+    await run(remove(path));
+  });
+
+  it("returns false when only gitignored files are present", async () => {
+    const repoDir = await setupRepo();
+    await writeFile(join(repoDir, ".gitignore"), "ignored.log\n");
+    await execAsync('git add ".gitignore"', { cwd: repoDir });
+    await execAsync('git commit -m "ignore ignored.log"', { cwd: repoDir });
+    const { path } = await run(create(repoDir));
+
+    await writeFile(join(path, "ignored.log"), "generated output");
+
+    const result = await run(hasUncommittedChanges(path));
+    expect(result).toBe(false);
 
     await run(remove(path));
   });

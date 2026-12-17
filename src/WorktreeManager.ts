@@ -477,6 +477,22 @@ export const hasUncommittedChanges = (
   );
 
 /**
+ * Cleanup check: returns true when the worktree has uncommitted changes or
+ * when the check fails. A failed check is reported and counts as dirty so
+ * cleanup does not force-remove a worktree it could not verify.
+ */
+export const hasUncommittedChangesOrFailedCheck = (
+  worktreePath: string,
+): Effect.Effect<boolean> =>
+  hasUncommittedChanges(worktreePath).pipe(
+    Effect.catchAll((error) =>
+      Console.error(
+        `Could not check worktree ${worktreePath}: ${error.message}. Preserving it.`,
+      ).pipe(Effect.as(true)),
+    ),
+  );
+
+/**
  * Removes a worktree and its git metadata.
  *
  * The `worktreePath` must be a path inside `.sandcastle/worktrees/` so that

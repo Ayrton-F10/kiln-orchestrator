@@ -32,6 +32,68 @@ export interface DashboardWorkspace {
   ) => Promise<RunResult>;
 }
 
+/** What happened when a workspace removal was requested. */
+export type RemoveWorkspaceResult =
+  | { readonly status: "removed" }
+  | { readonly status: "not-found" }
+  | { readonly status: "default" }
+  | { readonly status: "conflict"; readonly error: string }
+  | { readonly status: "failed"; readonly error: string };
+
+const removalConflict = (
+  registry: DashboardWorkspace["registry"],
+): string | undefined => {
+  if (registry.activeOrchestrations.size > 0) {
+    return "An orchestration is running in this workspace. Abort it before removing the workspace.";
+  }
+  const running = [...registry.runs.values()].some(
+    (run) => run.status === "running",
+  );
+  return running
+    ? "A run is running in this workspace. Abort it before removing the workspace."
+    : undefined;
+};
+
+const stopWorkspace = (workspace: DashboardWorkspace): void => {
+  workspace.registry.shutdown();
+  for (const client of workspace.registry.clients) {
+    client.end();
+  }
+};
+
+/** Remove one workspace after checking for active work and saving its state. */
+export const removeWorkspace = (input: {
+  readonly cwd: string;
+  readonly defaultCwd: string;
+  readonly workspaces: Map<string, DashboardWorkspace>;
+  readonly knownWorkspaces: Map<string, DashboardWorkspace>;
+}): Promise<RemoveWorkspaceResult> => {
+  const { cwd, defaultCwd, workspaces, knownWorkspaces } = input;
+  if (cwd === defaultCwd) {
+    return Promise.resolve({ status: "default" });
+  }
+  const workspace = workspaces.get(cwd);
+  if (workspace === undefined) {
+    return Promise.resolve({ status: "not-found" });
+  }
+  const conflict = removalConflict(workspace.registry);
+  if (conflict !== undefined) {
+    return Promise.resolve({ status: "conflict", error: conflict });
+  }
+  if (!workspace.registry.flush()) {
+    return Promise.resolve({
+      status: "failed",
+      error: "Could not save workspace state before removal.",
+    });
+  }
+  stopWorkspace(workspace);
+  workspaces.delete(cwd);
+  knownWorkspaces.delete(cwd);
+  return workspace.registry.displayIds
+    .ready()
+    .then(() => ({ status: "removed" as const }));
+};
+
 const detectVcs = (
   options: DashboardStartOptions,
   cwd: string,

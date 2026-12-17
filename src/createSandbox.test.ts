@@ -1,4 +1,4 @@
-import { exec } from "node:child_process";
+import { exec, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import {
   copyFile,
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { Effect } from "effect";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { claudeCode, codex, copilot, cursor, pi } from "./AgentProvider.js";
 import { ForkNotSupportedError } from "./errors.js";
 import type { ExecError } from "./errors.js";
@@ -160,6 +160,31 @@ const commitFile = async (
   await writeFile(join(dir, name), content);
   await execAsync(`git add "${name}"`, { cwd: dir });
   await execAsync(`git commit -m "${message}"`, { cwd: dir });
+};
+
+/**
+ * Put a git shim on PATH that fails the `git status --porcelain` call used by
+ * WorktreeManager.hasUncommittedChanges. Other git commands pass through.
+ */
+const stubGitStatusFailure = async (): Promise<() => Promise<void>> => {
+  const realGit = execSync("command -v git", { encoding: "utf8" }).trim();
+  const shimDir = await mkdtemp(join(tmpdir(), "git-status-fail-"));
+  await writeFile(
+    join(shimDir, "git"),
+    `#!/bin/sh
+if [ "$1" = "status" ] && [ "$2" = "--porcelain" ] && [ "$#" -eq 2 ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 1
+fi
+exec "${realGit}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", [shimDir, process.env.PATH ?? ""].join(":"));
+  return async () => {
+    vi.unstubAllEnvs();
+    await rm(shimDir, { recursive: true, force: true });
+  };
 };
 
 /** Format a mock agent result as stream-json lines (mimicking Claude's output) */
@@ -1337,6 +1362,46 @@ describe("createSandbox", () => {
     await rm(hostDir, { recursive: true, force: true });
   });
 
+  it.skipIf(process.platform === "win32")(
+    "sandbox.close() preserves the worktree and reports the failure when git status fails",
+    async () => {
+      const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+      await initRepo(hostDir);
+      await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+      const sandbox = await createSandbox({
+        branch: "status-fail-close",
+        sandbox: testSandbox,
+        cwd: hostDir,
+        _test: {
+          buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+        },
+      });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const restore = await stubGitStatusFailure();
+
+      try {
+        const closeResult = await sandbox.close();
+
+        expect(closeResult.preservedWorktreePath).toBe(sandbox.worktreePath);
+        expect(existsSync(sandbox.worktreePath)).toBe(true);
+        expect(
+          errors.mock.calls.some((call) =>
+            String(call[0]).includes(
+              `Could not check worktree ${sandbox.worktreePath}: fatal: simulated git status failure. Preserving it.`,
+            ),
+          ),
+        ).toBe(true);
+      } finally {
+        errors.mockRestore();
+        await restore();
+        await rm(sandbox.worktreePath, { recursive: true, force: true });
+        await execAsync("git worktree prune", { cwd: hostDir });
+        await rm(hostDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("Symbol.asyncDispose works via await using", async () => {
     const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
     await initRepo(hostDir);
@@ -1388,6 +1453,42 @@ describe("createSandbox", () => {
       expect(sandbox2.worktreePath).toBe(sandbox1.worktreePath);
       expect(sandbox2.branch).toBe("collision-branch");
       await sandbox2.close();
+    } finally {
+      await sandbox1.close();
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("sandbox.close() on a reused handle leaves the worktree for the original handle", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const sandbox1 = await createSandbox({
+      branch: "shared-handle-close",
+      sandbox: testSandbox,
+      cwd: hostDir,
+      _test: {
+        buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+      },
+    });
+    try {
+      const sandbox2 = await createSandbox({
+        branch: "shared-handle-close",
+        sandbox: testSandbox,
+        cwd: hostDir,
+        _test: {
+          buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+        },
+      });
+
+      const close2 = await sandbox2.close();
+      expect(close2.preservedWorktreePath).toBe(sandbox1.worktreePath);
+      expect(existsSync(sandbox1.worktreePath)).toBe(true);
+
+      const close1 = await sandbox1.close();
+      expect(close1.preservedWorktreePath).toBeUndefined();
+      expect(existsSync(sandbox1.worktreePath)).toBe(false);
     } finally {
       await sandbox1.close();
       await rm(hostDir, { recursive: true, force: true });
@@ -2613,6 +2714,51 @@ describe("createSandbox", () => {
       const { stdout } = await execAsync("git worktree list", { cwd: hostDir });
       expect(stdout).not.toContain(".sandcastle/worktrees");
     } finally {
+      await rm(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves a reused worktree when sandbox start fails", async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), "sandbox-test-"));
+    await initRepo(hostDir);
+    await commitFile(hostDir, "init.txt", "init", "initial commit");
+
+    const first = await createSandbox({
+      branch: "reused-start-fails",
+      sandbox: testSandbox,
+      cwd: hostDir,
+      _test: {
+        buildSandbox: (sandboxDir) => makeLocalSandbox(sandboxDir),
+      },
+    });
+    const failingProvider = createBindMountSandboxProvider({
+      name: "failing-create",
+      create: async () => {
+        throw new Error("Image 'sandcastle:test' not found locally");
+      },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(
+        createSandbox({
+          branch: "reused-start-fails",
+          sandbox: failingProvider,
+          cwd: hostDir,
+        }),
+      ).rejects.toThrow("Image 'sandcastle:test' not found locally");
+
+      expect(existsSync(first.worktreePath)).toBe(true);
+      expect(
+        errors.mock.calls.some((call) =>
+          String(call[0]).includes(
+            `Reused worktree preserved at ${first.worktreePath}`,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      errors.mockRestore();
+      await first.close();
       await rm(hostDir, { recursive: true, force: true });
     }
   });

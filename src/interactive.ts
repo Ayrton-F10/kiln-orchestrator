@@ -2,7 +2,7 @@ import { NodeContext, NodeFileSystem } from "@effect/platform-node";
 import { join } from "node:path";
 import { assertInteractiveSupported } from "./nativeSandboxProvider.js";
 import * as clack from "@clack/prompts";
-import { Effect, Layer } from "effect";
+import { Console, Effect, Layer } from "effect";
 import type { AgentProvider } from "./AgentProvider.js";
 import { ClackDisplay, Display } from "./Display.js";
 import { preprocessPrompt } from "./PromptPreprocessor.js";
@@ -111,6 +111,23 @@ export interface InteractiveResult {
  *
  * All three branch strategies are supported: head, merge-to-head, branch.
  */
+/** On error, remove a worktree this call created; always keep a reused one. */
+const cleanupWorktreeOnError = (
+  worktreeInfo: WorktreeManager.WorktreeInfo | undefined,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    if (worktreeInfo === undefined) {
+      return;
+    }
+    if (worktreeInfo.reused === true) {
+      yield* Console.error(`Reused worktree preserved at ${worktreeInfo.path}`);
+      return;
+    }
+    yield* WorktreeManager.remove(worktreeInfo.path).pipe(
+      Effect.catchAll(() => Effect.void),
+    );
+  });
+
 export const interactive = async (
   options: InteractiveOptions,
 ): Promise<InteractiveResult> => {
@@ -352,13 +369,7 @@ export const interactive = async (
       );
       return startResult.handle;
     }).pipe(
-      Effect.tapError(() =>
-        worktreeInfo && worktreeInfo.reused !== true
-          ? WorktreeManager.remove(worktreeInfo.path).pipe(
-              Effect.catchAll(() => Effect.void),
-            )
-          : Effect.void,
-      ),
+      Effect.tapError(() => cleanupWorktreeOnError(worktreeInfo)),
       Effect.onError(() => removeMountTempDirs(mountsToClean)),
     );
 
@@ -438,18 +449,10 @@ export const interactive = async (
         if (worktreeInfo.reused === true) {
           preservedWorktreePath = worktreeInfo.path;
         } else {
-          const hasUncommitted = yield* WorktreeManager.hasUncommittedChanges(
-            worktreeInfo.path,
-          ).pipe(
-            Effect.catchAll((error) =>
-              Effect.sync(() => {
-                process.stderr.write(
-                  `Could not check worktree ${worktreeInfo.path}: ${error.message}. Preserving it.\n`,
-                );
-                return true;
-              }),
-            ),
-          );
+          const hasUncommitted =
+            yield* WorktreeManager.hasUncommittedChangesOrFailedCheck(
+              worktreeInfo.path,
+            );
           if (hasUncommitted) {
             preservedWorktreePath = worktreeInfo.path;
           }
@@ -482,13 +485,7 @@ export const interactive = async (
     }).pipe(
       // On error, clean up a worktree this call created (on success, handled
       // above with the preserve check). Never remove a reused worktree.
-      Effect.tapError(() =>
-        worktreeInfo && worktreeInfo.reused !== true
-          ? WorktreeManager.remove(worktreeInfo.path).pipe(
-              Effect.catchAll(() => Effect.void),
-            )
-          : Effect.void,
-      ),
+      Effect.tapError(() => cleanupWorktreeOnError(worktreeInfo)),
       // Always close sandbox handle
       Effect.ensuring(
         Effect.promise(async () => handle.close().catch(() => {})).pipe(
