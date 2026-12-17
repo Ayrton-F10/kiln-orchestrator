@@ -4,6 +4,7 @@
 
 ```ts
 
+import { AgentStreamEvent } from '@ai-hero/sandcastle';
 import { StandardSchemaV1 } from '@standard-schema/spec';
 
 // @public (undocumented)
