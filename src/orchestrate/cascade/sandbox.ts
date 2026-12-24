@@ -49,10 +49,13 @@ export const blockedCascadeEnvNames: readonly string[] = [
 const blockedSandboxEnv = new Set(blockedCascadeEnvNames);
 
 export const withoutProviderCredentials = (
-  env: Record<string, string>,
+  env: NodeJS.ProcessEnv,
 ): Record<string, string> =>
   Object.fromEntries(
-    Object.entries(env).filter(([name]) => !blockedSandboxEnv.has(name)),
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && !blockedSandboxEnv.has(entry[0]),
+    ),
   );
 
 /**

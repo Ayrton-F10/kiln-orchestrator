@@ -685,6 +685,67 @@ process.stdout.write(JSON.stringify({
   return { binDir, dumpDir, env };
 };
 
+interface FakeNodeDump {
+  readonly binDir: string;
+  readonly dumpDir: string;
+}
+
+/** A fake `node` that records the env of a plain command and exits cleanly. */
+const fakeNodeDump = (): FakeNodeDump => {
+  const binDir = tempDir("kiln-fake-node-bin-");
+  const dumpDir = tempDir("kiln-fake-node-dump-");
+  const scriptPath = path.join(binDir, "fake-node.mjs");
+  writeFileSync(
+    scriptPath,
+    `import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const names = [
+  "KILN_CASCADE_PROVISIONING_KEY",
+  "KILN_CASCADE_CONTROL_URL",
+  "KILN_CASCADE_AGENT_URL",
+  "KILN_CASCADE_RUN_KEY",
+  "CASCADE_ADMIN_TOKEN",
+  "OPENAI_API_KEY",
+  "OPENAI__KEY",
+  "OPENAI_BASE_URL",
+  "OPENAI_API_BASE",
+  "OPENAI__API_BASE",
+  "OPENCODE_API_KEY",
+  "TOKENHARBOR_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "GH_TOKEN",
+  "KILN_UNRELATED_HOST_VALUE",
+];
+const env = {};
+for (const name of names) {
+  env[name] = process.env[name] ?? null;
+}
+const dumpDir = ${JSON.stringify(dumpDir)};
+mkdirSync(dumpDir, { recursive: true });
+writeFileSync(
+  join(dumpDir, "node-" + Date.now() + "-" + Math.random().toString(16).slice(2) + ".json"),
+  JSON.stringify(env),
+);
+`,
+  );
+  const wrapperPath = path.join(binDir, "node");
+  writeFileSync(
+    wrapperPath,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} "$@"\n`,
+  );
+  chmodSync(wrapperPath, 0o755);
+  return { binDir, dumpDir };
+};
+
+const prependPath = (
+  dir: string,
+  env: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv => ({
+  ...env,
+  PATH: `${dir}${path.delimiter}${env.PATH ?? ""}`,
+});
+
 const directEnv = (
   fake: FakeOpenCode,
   cascade: FakeCascade,
@@ -1188,6 +1249,50 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
+  it("removes blocked host credentials from plain gateway no-sandbox commands and keeps unrelated host variables", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const nodeDump = fakeNodeDump();
+    const repo = projectWithCascade({ cascade: cascadeConfig });
+    const baseEnv = fake.env(cascade, {
+      CASCADE_ADMIN_TOKEN: "host-admin-secret-should-not-reach",
+      OPENAI_API_KEY: "host-openai-secret-should-not-reach",
+      OPENAI__KEY: "host-openai-key-should-not-reach",
+      OPENAI_BASE_URL: "http://127.0.0.1:9/host-openai",
+      OPENAI_API_BASE: "http://127.0.0.1:9/host-openai",
+      OPENAI__API_BASE: "http://127.0.0.1:9/host-openai",
+      OPENCODE_API_KEY: "host-opencode-secret-should-not-reach",
+      TOKENHARBOR_API_KEY: "host-tokenharbor-secret-should-not-reach",
+      ANTHROPIC_API_KEY: "host-anthropic-secret-should-not-reach",
+      GH_TOKEN: "keep-gh-token",
+      KILN_UNRELATED_HOST_VALUE: "keep-unrelated-host-value",
+    });
+    const env = prependPath(nodeDump.binDir, baseEnv);
+    const result = await runCli({
+      args: ["doctor"],
+      cwd: repo,
+      env,
+    });
+
+    expect(result.exitCode).toBe(0);
+    const dump = singleDump(nodeDump.dumpDir);
+    expect(dump.KILN_CASCADE_PROVISIONING_KEY).toBeNull();
+    expect(dump.KILN_CASCADE_CONTROL_URL).toBeNull();
+    expect(dump.KILN_CASCADE_AGENT_URL).toBeNull();
+    expect(dump.CASCADE_ADMIN_TOKEN).toBeNull();
+    expect(dump.OPENAI_API_KEY).toBeNull();
+    expect(dump.OPENAI__KEY).toBeNull();
+    expect(dump.OPENAI_BASE_URL).toBeNull();
+    expect(dump.OPENAI_API_BASE).toBeNull();
+    expect(dump.OPENAI__API_BASE).toBeNull();
+    expect(dump.OPENCODE_API_KEY).toBeNull();
+    expect(dump.TOKENHARBOR_API_KEY).toBeNull();
+    expect(dump.ANTHROPIC_API_KEY).toBeNull();
+    expect(dump.KILN_CASCADE_RUN_KEY).toBeTypeOf("string");
+    expect(dump.GH_TOKEN).toBe("keep-gh-token");
+    expect(dump.KILN_UNRELATED_HOST_VALUE).toBe("keep-unrelated-host-value");
+  }, 45_000);
+
   it("checks control authentication and the agent listener from the sandbox in kiln doctor", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
@@ -1355,7 +1460,10 @@ describe("Cascade gateway integration", () => {
       const repo = projectWithoutCascade([
         `FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`,
       ]);
-      const env = directEnv(fake, cascade, cascadeEnv);
+      const env = {
+        ...directEnv(fake, cascade, cascadeEnv),
+        OPENAI_API_KEY: "host-direct-openai-key",
+      };
       const result = await runCli({
         args: [
           "orchestrate",
@@ -1388,6 +1496,7 @@ describe("Cascade gateway integration", () => {
         const dumpEnv = recordAt(dump, "env");
         expect(dumpEnv.KILN_CASCADE_RUN_KEY).toBeNull();
         expect(dumpEnv.OPENCODE_CONFIG).toBeNull();
+        expect(dumpEnv.OPENAI_API_KEY).toBe("host-direct-openai-key");
         expect(String(dump.config)).toBe("");
       }
     },

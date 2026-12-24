@@ -17,7 +17,10 @@ import {
   getSandboxProvider,
 } from "../kiln/adapters/projectCatalog.js";
 import type { PackageCacheSetting } from "../kiln/adapters/projectDependencies.js";
-import { filterCascadeSandboxEnv } from "./cascade/sandbox.js";
+import {
+  filterCascadeSandboxEnv,
+  withoutProviderCredentials,
+} from "./cascade/sandbox.js";
 
 const availableAgents = (): string => listAgentNames().join(", ");
 
@@ -123,13 +126,17 @@ export const makeCascadeSandboxProvider = (
   name: string,
   cascadeEnabled: boolean,
 ): SandboxProvider => {
-  const provider = makeSandboxProvider(name);
+  const provider = makeSandboxProvider(name, { cascade: cascadeEnabled });
   return cascadeEnabled ? filterCascadeSandboxEnv(provider) : provider;
 };
 
 export const makeSandboxProvider = (
   name: string,
-  options: { readonly packageCaches?: PackageCacheSetting } = {},
+  options: {
+    readonly packageCaches?: PackageCacheSetting;
+    /** Strip blocked host credentials from a no-sandbox base environment. */
+    readonly cascade?: boolean;
+  } = {},
 ): SandboxProvider => {
   if (name !== "no-sandbox" && getSandboxProvider(name) === undefined) {
     throw new Error(
@@ -151,7 +158,9 @@ export const makeSandboxProvider = (
       return podman({ packageCaches });
     }
     case "no-sandbox": {
-      return noSandbox();
+      return options.cascade === true
+        ? noSandbox({ baseEnv: withoutProviderCredentials(process.env) })
+        : noSandbox();
     }
     default: {
       throw new Error(`Unsupported sandbox provider "${name}".`);
