@@ -24,7 +24,10 @@ import type {
 } from "@f10-io/kiln-supervision";
 import { latest, runsFor, toRun } from "./kiln/supervision/live.js";
 import { superviseFailure } from "@f10-io/kiln-supervision";
-import type { OrchestrateTaskResult } from "./orchestrate/index.js";
+import type {
+  CascadeGateway,
+  OrchestrateTaskResult,
+} from "./orchestrate/index.js";
 import { runSupervisorInSandbox } from "./OrchestrateServiceSupervisionModel.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";
 
@@ -38,6 +41,7 @@ export interface SupervisionRequest {
   readonly workerModel: string;
   readonly supervisor: boolean;
   readonly supervisorModel: string;
+  readonly cascade: CascadeGateway | undefined;
   readonly sandbox: SandboxHandle;
   readonly now: Date;
 }
@@ -91,6 +95,9 @@ const inputFor = (params: {
       agentName: request.agentName,
       supervisorModel: request.supervisorModel,
       workerModel: request.workerModel,
+      orchestrationId: request.plan.orchestrationId,
+      taskKey: planTask.key,
+      cascade: request.cascade,
     }),
   };
 };

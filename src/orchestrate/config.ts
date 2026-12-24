@@ -13,6 +13,8 @@ import type { Vcs } from "../kiln/adapters/hostEnvironment.js";
 import { hostGit } from "../kiln/adapters/hostGit.js";
 
 import { jjCommandRunnerService } from "../kiln/jj/service.js";
+import { cascadeProjectConfigSchema } from "./cascade/config.js";
+import type { CascadeConfig } from "./cascade/config.js";
 
 /** A failure that stops the orchestration before it can finish. */
 export class OrchestrateError extends Data.TaggedError("OrchestrateError")<{
@@ -59,6 +61,8 @@ export interface OrchestrateFileConfig {
   readonly supervisorModel?: string;
   /** The package caches the project shares with its sandboxes. */
   readonly packageCaches?: PackageCacheSetting;
+  /** Route agent calls through a Cascade gateway when set. */
+  readonly cascade?: CascadeConfig;
 }
 
 /** A fully resolved configuration: flags beat file, file beats defaults. */
@@ -79,6 +83,8 @@ export interface OrchestrateConfig {
   readonly supervisorModel: string;
   /** The package caches the project's sandboxes share with the host. */
   readonly packageCaches: PackageCacheSetting | undefined;
+  /** Route agent calls through a Cascade gateway when set. */
+  readonly cascade: CascadeConfig | undefined;
   /** Use the embedded dashboard instead of the local Kiln server. */
   readonly local: boolean;
 }
@@ -124,6 +130,7 @@ const configFileSchema = z.object({
   supervisor: z.boolean().optional(),
   supervisorModel: z.string().optional(),
   packageCaches: z.union([z.boolean(), z.array(z.string())]).optional(),
+  cascade: cascadeProjectConfigSchema.optional(),
 });
 
 export const describeError = (error: unknown): string =>
@@ -236,6 +243,7 @@ export const resolveOrchestrateConfig = (params: {
     supervisor: flags.supervisor ?? file.supervisor ?? true,
     supervisorModel: first(flags.supervisorModel, file.supervisorModel) ?? "",
     packageCaches: file.packageCaches,
+    cascade: file.cascade,
     local: flags.local ?? false,
   };
 };

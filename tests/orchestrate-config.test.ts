@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveOrchestrateConfig } from "@f10-io/kiln-orchestrator";
+import type { CascadeConfig } from "@f10-io/kiln-orchestrator";
 import { defaultSandboxProvider } from "@kiln/engine";
 
 const DEFAULTS = {
@@ -12,6 +13,8 @@ const DEFAULTS = {
   reviewAgent: "pr-agent" as const,
   supervisor: true,
   supervisorModel: "",
+  packageCaches: undefined,
+  cascade: undefined,
   local: false,
 };
 
@@ -52,6 +55,7 @@ describe("resolveOrchestrateConfig", () => {
       supervisor: true,
       supervisorModel: "",
       packageCaches: undefined,
+      cascade: undefined,
       local: false,
     });
   });
@@ -90,6 +94,7 @@ describe("resolveOrchestrateConfig", () => {
       supervisor: true,
       supervisorModel: "",
       packageCaches: undefined,
+      cascade: undefined,
       local: false,
     });
   });
@@ -102,6 +107,32 @@ describe("resolveOrchestrateConfig", () => {
 
     expect(config.agent).toBe("opencode");
     expect(config.model).toBe("opencode/big-pickle");
+  });
+
+  it("keeps a complete Cascade gateway role map", () => {
+    const role = (profile: string) => ({
+      profile,
+      capabilities: {
+        contextWindow: 1_000_000,
+        maxOutputTokens: 8192,
+        tools: true,
+        vision: false,
+      },
+    });
+    const cascade = {
+      roles: {
+        plan: role("kiln-plan"),
+        implement: role("kiln-code"),
+        review: role("kiln-review"),
+        fix: role("kiln-code"),
+        supervisor: role("kiln-plan"),
+      },
+    } satisfies CascadeConfig;
+
+    expect(
+      resolveOrchestrateConfig({ file: { cascade } }).cascade,
+    ).toStrictEqual(cascade);
+    expect(resolveOrchestrateConfig({}).cascade).toBeUndefined();
   });
 
   it("uses a file model that has no file agent", () => {

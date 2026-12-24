@@ -4,21 +4,22 @@ import type { SandcastleDashboard } from "./dashboard/types.js";
 import { Display } from "./kiln/display/Display.js";
 import type { DisplayService } from "./kiln/display/Display.js";
 import { canonicalIssueRef } from "./kiln/adapters/issueReferences.js";
-
 import {
   openDashboard,
   installInterrupts,
 } from "./OrchestrateServiceDashboard.js";
 import type { InterruptHooks } from "./OrchestrateServiceDashboard.js";
-
 import {
   describeError,
   hostGit,
   makeAgentProvider,
-  makeSandboxProvider,
+  makeOrchestrationSandboxProvider,
+  openCascadeGateway,
   OrchestrateError,
 } from "./orchestrate/index.js";
 import type {
+  CascadeGateway,
+  makeSandboxProvider,
   OrchestrateConfig,
   OrchestrateTask,
 } from "./orchestrate/index.js";
@@ -48,6 +49,7 @@ interface Runtime {
   readonly orchestrationName: string;
   readonly baseRef: string;
   readonly agent: Agent;
+  readonly cascade: CascadeGateway | undefined;
   readonly makeSandbox: MakeSandbox;
   readonly controller: AbortController;
   readonly signal: AbortSignal;
@@ -90,10 +92,7 @@ const makeSandboxFactory =
   (config: OrchestrateConfig): MakeSandbox =>
   () =>
     Effect.try({
-      try: () =>
-        makeSandboxProvider(config.sandbox, {
-          packageCaches: config.packageCaches,
-        }),
+      try: () => makeOrchestrationSandboxProvider(config),
       catch: (error) => new OrchestrateError({ message: describeError(error) }),
     });
 
@@ -108,6 +107,7 @@ const createRuntime = (
       prepared.directTask,
     );
     const baseRef = yield* resolveBaseRef(options, prepared.config);
+    const cascade = yield* openCascadeGateway(prepared.config);
     const agent = yield* Effect.try({
       try: () =>
         makeAgentProvider(prepared.config.agent, prepared.config.model),
@@ -123,6 +123,7 @@ const createRuntime = (
       orchestrationName,
       baseRef,
       agent,
+      cascade,
       makeSandbox: makeSandboxFactory(prepared.config),
       controller,
       signal,
@@ -202,6 +203,7 @@ const phasesParams = (params: {
     dashboard,
     display,
     agent: runtime.agent,
+    cascade: runtime.cascade,
     makeSandbox: runtime.makeSandbox,
     orchestrationId: runtime.orchestrationId,
     orchestrationName: runtime.orchestrationName,

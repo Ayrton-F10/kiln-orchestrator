@@ -4,12 +4,18 @@
 // `src/kiln/adapters/`.
 
 export {
+  cascadeRoles,
   expandPlan,
   parsePlan,
   planOrchestrationWaves,
   resolveOrchestrateConfig,
 } from "./OrchestrateService.js";
 export type {
+  CascadeCapabilities,
+  CascadeConfig,
+  CascadeLimits,
+  CascadeRole,
+  CascadeRoleConfig,
   OrchestrateConfig,
   OrchestrateFileConfig,
   OrchestrateFlags,

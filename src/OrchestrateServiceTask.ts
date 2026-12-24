@@ -126,6 +126,17 @@ const lastPhase = (context: TaskContext): string =>
  * work's. A supervision failure is reported and otherwise ignored; it must never
  * replace the failure the deliverable already produced.
  */
+const reportSupervisionError = (
+  context: TaskContext,
+  error: { readonly message: string },
+): Effect.Effect<undefined> =>
+  context.display
+    .status(
+      `Supervisor could not run for ${context.task.key}: ${error.message}`,
+      "warn",
+    )
+    .pipe(Effect.as(undefined));
+
 const withoutRetry = (result: OrchestrateTaskResult): TaskOutcome => ({
   result,
   resume: undefined,
@@ -151,18 +162,10 @@ const superviseResult = (
       workerModel: context.workerModel,
       supervisor: context.supervisor,
       supervisorModel: context.supervisorModel,
+      cascade: context.cascade,
       sandbox,
       now: yield* nowDate,
-    }).pipe(
-      Effect.catchAll((error) =>
-        context.display
-          .status(
-            `Supervisor could not run for ${context.task.key}: ${error.message}`,
-            "warn",
-          )
-          .pipe(Effect.as(undefined)),
-      ),
-    );
+    }).pipe(Effect.catchAll((error) => reportSupervisionError(context, error)));
     if (supervised === undefined) {
       return withoutRetry(result);
     }

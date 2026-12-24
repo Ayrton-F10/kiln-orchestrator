@@ -19,9 +19,18 @@ const isSetInHostEnv = (name: string): boolean => {
  */
 export const declaredEnvCheck = (params: {
   readonly declared: Record<string, string>;
+  readonly gatewayEnabled?: boolean;
 }): DoctorCheck => {
   const names = Object.keys(params.declared);
   if (names.length === 0) {
+    if (params.gatewayEnabled === true) {
+      return {
+        title: "declared env vars",
+        status: "skip",
+        detail:
+          "Cascade gateway mode supplies run keys. No direct provider credential is declared.",
+      };
+    }
     return {
       title: "declared env vars",
       status: "fail",

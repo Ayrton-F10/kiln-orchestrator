@@ -22,6 +22,7 @@ import {
 import { isImageProvider } from "./doctorReport.js";
 import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 import { credentialCheck, declaredEnvCheck } from "./doctorEnv.js";
+import { cascadeHostCheck } from "./orchestrate/cascade/doctor.js";
 
 /** The project's `.sandcastle/` directory, and what it says. */
 const projectCheck = (params: {
@@ -192,10 +193,14 @@ export const hostChecks = (
       yield* projectCheck({ cwd: setup.cwd, setup }),
       yield* agentCliCheck({ agent: setup.agent, sandbox: setup.sandbox }),
       yield* sandboxRuntimeCheck({ cwd: setup.cwd, sandbox: setup.sandbox }),
-      declaredEnvCheck({ declared }),
+      declaredEnvCheck({
+        declared,
+        gatewayEnabled: context.cascade.enabled,
+      }),
       credentialCheck({ required: credential, declared }),
       piCatalogCheck({ agent: setup.agent, model: setup.model, catalog }),
       ...(yield* piHostChecks(context)),
+      ...(yield* cascadeHostCheck(context.cascade)),
     ];
   });
 

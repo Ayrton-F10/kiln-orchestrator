@@ -16,6 +16,10 @@ import type { AgentEntry } from "./kiln/adapters/projectCatalog.js";
 import type { ScaffoldConfig } from "./kiln/adapters/projectSetup.js";
 
 import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
+import type { CascadeDoctorState } from "./orchestrate/cascade/doctor.js";
+
+export type { CascadeDoctorState } from "./orchestrate/cascade/doctor.js";
+export { cascadeSandboxCheck } from "./orchestrate/cascade/doctor.js";
 
 /** A check's outcome. `skip` is for a check that doesn't apply. */
 export type DoctorStatus = "ok" | "warn" | "fail" | "skip";
@@ -166,6 +170,8 @@ export interface DoctorContext {
   readonly declared: Record<string, string>;
   /** The host's pi catalog, when the agent is pi. */
   readonly catalog: PiCatalog | undefined;
+  /** Cascade gateway depth, when the project configures it. */
+  readonly cascade: CascadeDoctorState;
   /** The credential the agent needs. */
   readonly credential: RequiredCredential;
 }

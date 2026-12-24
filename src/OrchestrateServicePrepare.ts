@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import type { DashboardRun, SandcastleDashboard } from "./dashboard/types.js";
 import {
   assertCleanWorkingTree,
+  createCascadeGateway,
+  describeCascadeError,
   describeError,
   detectVcs,
   OrchestrateError,
@@ -19,6 +21,24 @@ import type {
 import { validateOrchestrationChoices } from "./orchestrate/providers.js";
 import { parseDirectTaskDocument } from "./orchestrate/scheduler.js";
 import { hostGit } from "./kiln/adapters/hostGit.js";
+
+const validateCascadeSetup = (
+  config: OrchestrateConfig,
+): string | undefined => {
+  if (config.cascade === undefined) {
+    return undefined;
+  }
+  try {
+    createCascadeGateway({
+      config: config.cascade,
+      agent: config.agent,
+      sandbox: config.sandbox,
+    });
+    return undefined;
+  } catch (error) {
+    return describeCascadeError(error);
+  }
+};
 
 /** What the CLI passes to the orchestration service. */
 export interface OrchestrateRepoOptions {
@@ -136,6 +156,12 @@ export const validateOrchestrationState = (
     const choiceError = validateOrchestrationChoices(config);
     if (choiceError !== undefined) {
       return yield* new OrchestrateError({ message: choiceError });
+    }
+    if (config.cascade !== undefined) {
+      const cascadeError = validateCascadeSetup(config);
+      if (cascadeError !== undefined) {
+        return yield* new OrchestrateError({ message: cascadeError });
+      }
     }
     if (retryRun === undefined && config.vcs === "git") {
       yield* validateGitHead(cwd);

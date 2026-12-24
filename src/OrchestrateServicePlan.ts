@@ -19,8 +19,10 @@ import {
   parsePlan,
   planOrchestrationWaves,
   planSchema,
+  withCascadeAgent,
 } from "./orchestrate/index.js";
 import type {
+  CascadeGateway,
   OrchestrateConfig,
   OrchestrateTask,
   PlanNode,
@@ -55,6 +57,7 @@ export interface PhasesParams {
   readonly dashboard: SandcastleDashboard;
   readonly display: DisplayService;
   readonly agent: Agent;
+  readonly cascade: CascadeGateway | undefined;
   readonly makeSandbox: MakeSandbox;
   readonly orchestrationId: string;
   readonly orchestrationName: string;
@@ -89,20 +92,29 @@ const plannerRun = (params: {
   readonly prompt: string;
 }) => {
   const { phases, tracking, sandbox, prompt } = params;
-  return attempt("Planner failed", () =>
-    run({
-      agent: phases.agent,
-      sandbox,
-      cwd: phases.cwd,
-      vcs: phases.config.vcs,
-      name: "planner",
-      maxIterations: 1,
-      prompt,
-      signal: phases.signal,
-      output: Output.object({ tag: "plan", schema: planSchema }),
-      ...(tracking.bridge === undefined ? {} : { logging: tracking.bridge }),
-    }),
-  );
+  return withCascadeAgent({
+    gateway: phases.cascade,
+    baseAgent: phases.agent,
+    role: "plan",
+    orchestrationId: phases.orchestrationId,
+    use: (agent) =>
+      attempt("Planner failed", () =>
+        run({
+          agent,
+          sandbox,
+          cwd: phases.cwd,
+          vcs: phases.config.vcs,
+          name: "planner",
+          maxIterations: 1,
+          prompt,
+          signal: phases.signal,
+          output: Output.object({ tag: "plan", schema: planSchema }),
+          ...(tracking.bridge === undefined
+            ? {}
+            : { logging: tracking.bridge }),
+        }),
+      ),
+  });
 };
 
 const runPlanner = (params: {

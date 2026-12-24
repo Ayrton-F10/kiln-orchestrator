@@ -10,7 +10,15 @@
 import { stripVTControlCharacters } from "node:util";
 import { Effect } from "effect";
 import * as Kiln from "@f10-io/kiln-supervision";
-import { describeError, makeAgentProvider } from "./orchestrate/index.js";
+import {
+  cascadeLabel,
+  cascadeSessionId,
+  describeError,
+  makeAgentProvider,
+  withCascadeRunKey,
+} from "./orchestrate/index.js";
+import type { CascadeGateway } from "./orchestrate/index.js";
+import type { AgentProvider } from "./AgentProvider.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";
 
 /** The supervisor must not wedge the run it is diagnosing. */
@@ -19,10 +27,7 @@ const SUPERVISOR_TIMEOUT_SECONDS = 300;
 const modelId = (model: Kiln.SupervisorModel): string =>
   model.variant === undefined ? model.model : `${model.model}#${model.variant}`;
 
-const resolveModel = (params: {
-  readonly supervisorModel: string;
-  readonly workerModel: string;
-}): Kiln.SupervisorModel =>
+const resolveModel = (params: SupervisorParams): Kiln.SupervisorModel =>
   params.supervisorModel === ""
     ? Kiln.defaultSupervisorModel(params.workerModel)
     : Kiln.parseModel(params.supervisorModel);
@@ -45,48 +50,96 @@ const textOf = (
   return text === "" ? stripVTControlCharacters(stdout).trim() : text;
 };
 
+const runSupervisorCommand = (
+  sandbox: SandboxHandle,
+  provider: AgentProvider,
+  prompt: string,
+): Effect.Effect<string, Kiln.SupervisionError> =>
+  Effect.gen(function* () {
+    const command = provider.buildPrintCommand({
+      prompt,
+      dangerouslySkipPermissions: true,
+    });
+    // `timeout` is the bound the supervisor itself lacks: a model CLI that
+    // never returns must fail the supervision, not the deliverable.
+    const bounded = `timeout ${SUPERVISOR_TIMEOUT_SECONDS}s ${command.command}`;
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        sandbox.exec(bounded, {
+          cwd: "/tmp",
+          ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
+        }),
+      catch: (cause) =>
+        new Kiln.SupervisionError({
+          message: `The supervisor could not start: ${describeError(cause)}`,
+        }),
+    });
+    if (result.exitCode !== 0) {
+      return yield* new Kiln.SupervisionError({
+        message: `The supervisor model exited with ${result.exitCode}: ${(result.stderr || result.stdout).slice(-800)}`,
+      });
+    }
+    return textOf(provider, result.stdout);
+  });
+
+interface SupervisorParams {
+  readonly sandbox: SandboxHandle;
+  readonly agentName: string;
+  readonly supervisorModel: string;
+  readonly workerModel: string;
+  readonly cascade: CascadeGateway | undefined;
+  readonly orchestrationId: string;
+  readonly taskKey: string;
+}
+
+const runDirectSupervisor = (
+  params: SupervisorParams,
+  prompt: string,
+): Effect.Effect<string, Kiln.SupervisionError> =>
+  Effect.gen(function* () {
+    const provider = yield* Effect.try({
+      try: () =>
+        makeAgentProvider(params.agentName, modelId(resolveModel(params))),
+      catch: (cause) =>
+        new Kiln.SupervisionError({ message: describeError(cause) }),
+    });
+    return yield* runSupervisorCommand(params.sandbox, provider, prompt);
+  });
+
+const runCascadeSupervisor = (
+  gateway: CascadeGateway,
+  params: SupervisorParams,
+  prompt: string,
+): Effect.Effect<string, Kiln.SupervisionError> => {
+  const ids = {
+    orchestrationId: params.orchestrationId,
+    taskKey: params.taskKey,
+    role: "supervisor" as const,
+  };
+  return withCascadeRunKey(
+    gateway,
+    {
+      role: "supervisor",
+      sessionId: cascadeSessionId(ids),
+      label: cascadeLabel(ids),
+    },
+    (runKey) =>
+      runSupervisorCommand(
+        params.sandbox,
+        gateway.openCodeProvider(params.agentName, "supervisor", runKey),
+        prompt,
+      ),
+  ).pipe(
+    Effect.mapError(
+      (error) => new Kiln.SupervisionError({ message: describeError(error) }),
+    ),
+  );
+};
+
 /** A model call that runs in the task's sandbox, with no repository work to do. */
 export const runSupervisorInSandbox =
-  (params: {
-    readonly sandbox: SandboxHandle;
-    readonly agentName: string;
-    readonly supervisorModel: string;
-    readonly workerModel: string;
-  }) =>
+  (params: SupervisorParams) =>
   (prompt: string): Effect.Effect<string, Kiln.SupervisionError> =>
-    Effect.gen(function* () {
-      const model = yield* Effect.try({
-        try: () => resolveModel(params),
-        catch: (cause) =>
-          new Kiln.SupervisionError({ message: describeError(cause) }),
-      });
-      const provider = yield* Effect.try({
-        try: () => makeAgentProvider(params.agentName, modelId(model)),
-        catch: (cause) =>
-          new Kiln.SupervisionError({ message: describeError(cause) }),
-      });
-      const command = provider.buildPrintCommand({
-        prompt,
-        dangerouslySkipPermissions: true,
-      });
-      // `timeout` is the bound the supervisor itself lacks: a model CLI that
-      // never returns must fail the supervision, not the deliverable.
-      const bounded = `timeout ${SUPERVISOR_TIMEOUT_SECONDS}s ${command.command}`;
-      const result = yield* Effect.tryPromise({
-        try: () =>
-          params.sandbox.exec(bounded, {
-            cwd: "/tmp",
-            ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
-          }),
-        catch: (cause) =>
-          new Kiln.SupervisionError({
-            message: `The supervisor could not start: ${describeError(cause)}`,
-          }),
-      });
-      if (result.exitCode !== 0) {
-        return yield* new Kiln.SupervisionError({
-          message: `The supervisor model exited with ${result.exitCode}: ${(result.stderr || result.stdout).slice(-800)}`,
-        });
-      }
-      return textOf(provider, result.stdout);
-    });
+    params.cascade === undefined
+      ? runDirectSupervisor(params, prompt)
+      : runCascadeSupervisor(params.cascade, params, prompt);

@@ -10,6 +10,52 @@ import { StandardSchemaV1 } from '@standard-schema/spec';
 // @public
 export const canonicalIssueRef: (ref: string) => string;
 
+// @public (undocumented)
+export interface CascadeCapabilities {
+    // (undocumented)
+    readonly contextWindow: number;
+    // (undocumented)
+    readonly maxOutputTokens: number;
+    // (undocumented)
+    readonly tools: boolean;
+    // (undocumented)
+    readonly vision: boolean;
+}
+
+// @public (undocumented)
+export interface CascadeConfig {
+    // (undocumented)
+    readonly roles: Record<CascadeRole, CascadeRoleConfig>;
+}
+
+// @public (undocumented)
+export interface CascadeLimits {
+    // (undocumented)
+    readonly daily: number;
+    // (undocumented)
+    readonly rpm: number;
+    // (undocumented)
+    readonly tpm: number;
+}
+
+// @public (undocumented)
+export type CascadeRole = (typeof cascadeRoles)[number];
+
+// @public (undocumented)
+export interface CascadeRoleConfig {
+    // (undocumented)
+    readonly capabilities: CascadeCapabilities;
+    // (undocumented)
+    readonly limits?: CascadeLimits;
+    // (undocumented)
+    readonly profile: string;
+    // (undocumented)
+    readonly ttlSeconds?: number;
+}
+
+// @public
+export const cascadeRoles: readonly ["plan", "implement", "review", "fix", "supervisor"];
+
 // @public
 export const clearServerDiscovery: () => Promise<void>;
 
@@ -123,6 +169,7 @@ export interface OrchestrateConfig {
     readonly agent: string;
     // (undocumented)
     readonly agents: number;
+    readonly cascade: CascadeConfig | undefined;
     // (undocumented)
     readonly issueTracker: string | undefined;
     readonly local: boolean;
@@ -150,6 +197,7 @@ export interface OrchestrateConfig {
 export interface OrchestrateFileConfig {
     // (undocumented)
     readonly agent?: string;
+    readonly cascade?: CascadeConfig;
     // (undocumented)
     readonly issueTracker?: string;
     // (undocumented)
@@ -524,7 +572,7 @@ export const writeServerDiscovery: (entry: ServerEntry) => Promise<void>;
 
 // Warnings were encountered during analysis:
 //
-// dist/types-DSsH8we7.d.ts:835:5 - (ae-forgotten-export) The symbol "VcsChange" needs to be exported by the entry point index.d.ts
+// dist/types-BN-2ELOb.d.ts:835:5 - (ae-forgotten-export) The symbol "VcsChange" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

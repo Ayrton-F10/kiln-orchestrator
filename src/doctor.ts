@@ -36,6 +36,7 @@ import type {
 
 import { readPiCatalog } from "./kiln/provision/pi/piConfig.js";
 import type { PiCatalog } from "./kiln/provision/pi/piConfig.js";
+import { resolveCascadeDoctorState } from "./orchestrate/cascade/doctor.js";
 
 export {
   doctorSeverity,
@@ -77,15 +78,23 @@ export const resolveDoctorContext = (
       setup.agent.name === "pi"
         ? yield* Effect.promise(() => readPiCatalog())
         : undefined;
+    const cascade = resolveCascadeDoctorState({
+      projectConfig: options.config,
+      agent: setup.agent.name,
+      sandbox: setup.sandbox,
+    });
     return {
       setup,
       declared,
       catalog,
-      credential: requiredCredential({
-        agent: setup.agent,
-        model: setup.model,
-        catalog,
-      }),
+      cascade,
+      credential: cascade.enabled
+        ? { vars: [] }
+        : requiredCredential({
+            agent: setup.agent,
+            model: setup.model,
+            catalog,
+          }),
     };
   });
 

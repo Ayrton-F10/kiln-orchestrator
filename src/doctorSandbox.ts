@@ -17,12 +17,12 @@ import type {
 
 import {
   makeAgentProvider,
-  makeSandboxProvider,
+  makeCascadeSandboxProvider,
 } from "./orchestrate/providers.js";
 import { piAuthCheck } from "./doctorCatalog.js";
 import type { CommandRunner } from "./doctorCatalog.js";
 import { provisionSandbox } from "./doctorProvisioner.js";
-import { isImageProvider } from "./doctorReport.js";
+import { cascadeSandboxCheck, isImageProvider } from "./doctorReport.js";
 import type { DoctorCheck, DoctorContext } from "./doctorReport.js";
 
 type ExecInSandbox = (command: string) => Effect.Effect<ExecResult>;
@@ -142,10 +142,10 @@ const skippedSandbox = (detail: string): DoctorCheck => ({
 });
 
 /** The provider the run would use, or a finding when the host can't run it. */
-const providerFor = (name: string) =>
+const providerFor = (name: string, cascadeEnabled: boolean) =>
   Effect.gen(function* () {
     const provider = yield* Effect.try({
-      try: () => makeSandboxProvider(name),
+      try: () => makeCascadeSandboxProvider(name, cascadeEnabled),
       catch: () => new DoctorSetupError(),
     }).pipe(Effect.orElseSucceed(() => undefined));
     if (provider === undefined) {
@@ -172,7 +172,7 @@ const startDoctorSandbox = (
   Effect.gen(function* () {
     const { setup } = context;
     const { cwd } = setup;
-    const provider = yield* providerFor(setup.sandbox);
+    const provider = yield* providerFor(setup.sandbox, context.cascade.enabled);
     const resolvedEnv = yield* resolveEnv(cwd);
     const env = mergeProviderEnv({
       resolvedEnv,
@@ -250,6 +250,7 @@ const runChecksInSandbox = (
           credentialCheck(context, exec),
           piCheck(context, runInSandbox),
         ])),
+        ...(yield* cascadeSandboxCheck(context.cascade, exec)),
       ];
     } finally {
       yield* Effect.promise(() => handle.close()).pipe(

@@ -10,14 +10,19 @@ import type {
   SandcastleDashboard,
 } from "./dashboard/types.js";
 import type { DisplayService } from "./kiln/display/Display.js";
-import { describeError, OrchestrateError } from "./orchestrate/index.js";
+import {
+  describeError,
+  OrchestrateError,
+  withCascadeAgent,
+} from "./orchestrate/index.js";
 import type {
+  CascadeGateway,
+  CascadeRole,
   makeAgentProvider,
   makeSandboxProvider,
   OrchestrateTask,
   ReviewAgent,
 } from "./orchestrate/index.js";
-
 import {
   attempt,
   finishPhase,
@@ -42,6 +47,7 @@ export interface TaskContext {
   readonly cwd: string;
   readonly vcs: "git" | "jj";
   readonly agent: Agent;
+  readonly cascade: CascadeGateway | undefined;
   readonly makeSandbox: MakeSandbox;
   readonly maxIterations: number;
   readonly reviewAgent: ReviewAgent;
@@ -152,6 +158,29 @@ export const trackerFor =
     return tracking;
   };
 
+type SandboxRunOptions = Parameters<SandboxHandle["run"]>[0];
+type SandboxRunResult = Awaited<ReturnType<SandboxHandle["run"]>>;
+
+/** Run an agent in an existing sandbox, with a Cascade run key when enabled. */
+export const runSandboxAgent = (params: {
+  readonly context: TaskContext;
+  readonly sandbox: SandboxHandle;
+  readonly role: CascadeRole;
+  readonly label: string;
+  readonly options: Omit<SandboxRunOptions, "agent">;
+}): Effect.Effect<SandboxRunResult, OrchestrateError> =>
+  withCascadeAgent({
+    gateway: params.context.cascade,
+    baseAgent: params.context.agent,
+    role: params.role,
+    orchestrationId: params.context.orchestrationId,
+    taskKey: params.context.task.key,
+    use: (agent) =>
+      attempt(params.label, () =>
+        params.sandbox.run({ ...params.options, agent }),
+      ),
+  });
+
 export const runTrackedRun = (params: {
   readonly context: TaskContext;
   readonly sandbox: SandboxHandle;
@@ -163,16 +192,19 @@ export const runTrackedRun = (params: {
 }): Effect.Effect<void, OrchestrateError, FileSystem.FileSystem> => {
   const { context, sandbox, tracking, name, prompt, maxIterations, label } =
     params;
-  return attempt(`${context.task.key}: ${label}`, () =>
-    sandbox.run({
+  return runSandboxAgent({
+    context,
+    sandbox,
+    role: name === "fixer" ? "fix" : "implement",
+    label: `${context.task.key}: ${label}`,
+    options: {
       name,
       maxIterations,
-      agent: context.agent,
       prompt,
       signal: context.signal,
       ...(tracking.bridge === undefined ? {} : { logging: tracking.bridge }),
-    }),
-  ).pipe(
+    },
+  }).pipe(
     Effect.tap(() =>
       finishPhase({
         dashboard: context.dashboard,

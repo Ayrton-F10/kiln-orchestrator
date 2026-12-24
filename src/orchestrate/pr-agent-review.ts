@@ -202,20 +202,31 @@ const ensureReportFile = (
     Effect.catchAll(() => writeEmptyReport(paths.reportPath)),
   );
 
-const reviewWithPrAgent = (
-  request: PrAgentReviewRequest,
-  paths: PrAgentReviewPaths,
-): Effect.Effect<PrAgentReviewResult, OrchestrateError> =>
+const reviewWithPrAgent = (params: {
+  readonly request: PrAgentReviewRequest;
+  readonly paths: PrAgentReviewPaths;
+  readonly envOverrides: Readonly<Record<string, string>>;
+  readonly omitEnvNames: readonly string[];
+}): Effect.Effect<PrAgentReviewResult, OrchestrateError> =>
   Effect.gen(function* () {
+    const { request, paths, envOverrides, omitEnvNames } = params;
     const resolvedEnv = yield* Effect.promise(() =>
       resolvePrAgentEnv(request.cwd),
     );
     const configPath = yield* writeHostConfig();
+    const omitted = new Set(
+      omitEnvNames.filter((name) => !Object.hasOwn(envOverrides, name)),
+    );
+    const env = Object.fromEntries(
+      Object.entries(prAgentEnv({ ...resolvedEnv, ...envOverrides })).filter(
+        ([name]) => !omitted.has(name),
+      ),
+    );
     const output = yield* runProcess({
       bin: prAgentBinary(),
       args: reviewArgs(request, paths, configPath),
       cwd: request.worktreePath,
-      env: prAgentEnv(resolvedEnv),
+      env,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });
     yield* requireJsonArtifact(paths, output);
@@ -239,6 +250,10 @@ const reviewWithPrAgent = (
  */
 export const runPrAgentReview = (
   request: PrAgentReviewRequest,
+  options?: {
+    readonly env?: Readonly<Record<string, string>>;
+    readonly omitEnvNames?: readonly string[];
+  },
 ): Effect.Effect<PrAgentReviewResult, OrchestrateError> =>
   Effect.gen(function* () {
     const paths = prAgentReviewPaths({
@@ -258,5 +273,10 @@ export const runPrAgentReview = (
     if (diff.trim() === "") {
       return yield* writeSkippedReview(paths);
     }
-    return yield* reviewWithPrAgent(request, paths);
+    return yield* reviewWithPrAgent({
+      request,
+      paths,
+      envOverrides: options?.env ?? {},
+      omitEnvNames: options?.omitEnvNames ?? [],
+    });
   });
