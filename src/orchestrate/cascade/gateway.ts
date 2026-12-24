@@ -165,7 +165,12 @@ export class CascadeGateway {
       Effect.flatMap((response) =>
         isSuccess(response)
           ? Effect.void
-          : Effect.fail(agentListenerFailure(response.status)),
+          : Effect.fail(
+              agentListenerFailure({
+                status: response.status,
+                body: response.body,
+              }),
+            ),
       ),
     );
   }

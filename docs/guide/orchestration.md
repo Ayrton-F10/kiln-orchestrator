@@ -129,7 +129,7 @@ export KILN_CASCADE_AGENT_URL=http://127.0.0.1:8081/v1
 export KILN_CASCADE_PROVISIONING_KEY=...
 ```
 
-The provisioning key needs permission to mint and manage run keys. It does not need inference permission. A non-loopback URL must use HTTPS. When a local server runs the [job](./glossary.md#job), give these variables to the server process and restart it, because the worker inherits the server environment.
+The provisioning key needs permission to mint and manage run keys. It does not need inference permission. A non-loopback URL must use HTTPS. `KILN_CASCADE_AGENT_URL` must include the `/v1` path, such as `http://127.0.0.1:8081/v1`. Kiln rejects an agent URL without `/v1` when the run starts. When a local server runs the [job](./glossary.md#job), give these variables to the server process and restart it, because the worker inherits the server environment.
 
 Kiln mints one short-lived run key for each agent invocation. The key is pinned to one profile and session ID, is revoked after the invocation, and expires if the worker cannot revoke it. The generated OpenCode configuration points at the agent listener and contains an environment reference, not the key. Provider credential variables and direct OpenCode configuration variables from `.sandcastle/.env` and the host are removed from gateway sandboxes before commands run. Gateway mode never sends the provisioning key to the sandbox.
 

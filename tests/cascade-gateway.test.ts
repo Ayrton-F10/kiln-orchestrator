@@ -103,7 +103,7 @@ interface MintError {
 
 interface FakeCascadeState {
   mintError: MintError | undefined;
-  agentStatus: number;
+  agentError: MintError | undefined;
 }
 
 interface FakeCascade {
@@ -182,6 +182,15 @@ const sendControlError = (
   sendJson(response, status, { error: { code } });
 };
 
+const cascadeWireError = (
+  status: number,
+  code: string,
+  message: string,
+): MintError => ({
+  status,
+  body: { error: { code, message } },
+});
+
 const handleMint = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -194,7 +203,12 @@ const handleMint = async (
   }
   const parsed: unknown = JSON.parse(await readBody(request));
   if (!isRecord(parsed)) {
-    sendControlError(response, 400, "invalid_request");
+    sendJson(response, 422, {
+      error: {
+        code: "invalid_request",
+        message: "invalid run-key request body",
+      },
+    });
     return;
   }
   const limits = isRecord(parsed.limits) ? parsed.limits : {};
@@ -214,7 +228,7 @@ const handleMint = async (
     revoked: false,
   };
   mints.push(minted);
-  sendJson(response, 200, {
+  sendJson(response, 201, {
     id: minted.id,
     secret: minted.secret,
     profile: minted.profile,
@@ -283,8 +297,12 @@ const handleModels = (
     return;
   }
   context.agentRequests.push({ keyId: active.id, pathname: "/v1/models" });
-  if (context.state.agentStatus !== 200) {
-    sendControlError(response, context.state.agentStatus, "listener_error");
+  if (context.state.agentError !== undefined) {
+    sendJson(
+      response,
+      context.state.agentError.status,
+      context.state.agentError.body,
+    );
     return;
   }
   sendJson(response, 200, {
@@ -298,7 +316,7 @@ const startFakeCascade = async (): Promise<FakeCascade> => {
   const agentRequests: AgentRequest[] = [];
   const state: FakeCascadeState = {
     mintError: undefined,
-    agentStatus: 200,
+    agentError: undefined,
   };
   let next = 0;
   const context: FakeContext = {
@@ -1122,23 +1140,133 @@ const assertNoSecrets = (params: {
 const doctorFailureCases = [
   {
     name: "authentication",
-    error: { status: 401, body: { error: { code: "unauthorized" } } },
+    error: cascadeWireError(
+      401,
+      "unauthorized",
+      "invalid or missing lifecycle credential",
+    ),
     expected: "Cascade rejected the host provisioning key",
   },
   {
-    name: "scope",
-    error: { status: 403, body: { error: { code: "key_scope_denied" } } },
-    expected: "Cascade rejected the run-key mint scope or limits",
+    name: "inactive parent",
+    error: cascadeWireError(
+      403,
+      "inactive_parent",
+      "parent key is revoked or expired",
+    ),
+    expected: "provisioning key is revoked or expired",
   },
   {
-    name: "profile",
-    error: { status: 404, body: { error: { code: "profile_not_found" } } },
+    name: "capability",
+    error: cascadeWireError(
+      403,
+      "unauthorized",
+      "key lacks the mint capability",
+    ),
+    expected: "lacks the required capability",
+  },
+  {
+    name: "scope",
+    error: cascadeWireError(
+      403,
+      "invalid_scope",
+      "requested profile or provider is out of scope",
+    ),
+    expected: "outside the provisioning key scope",
+  },
+  {
+    name: "missing profile",
+    error: cascadeWireError(
+      404,
+      "profile_not_found",
+      "unknown model or profile `kiln-plan`",
+    ),
     expected: "Cascade did not find profile",
   },
   {
-    name: "quota",
-    error: { status: 429, body: { error: { code: "quota_exceeded" } } },
-    expected: "quota or active-child limit reached",
+    name: "TTL",
+    error: cascadeWireError(
+      422,
+      "ttl_exceeded",
+      "requested TTL exceeds the configured ceiling",
+    ),
+    expected: "requested TTL exceeds Cascade's limit",
+  },
+  {
+    name: "limits",
+    error: cascadeWireError(
+      422,
+      "limits_exceeded",
+      "requested limits exceed the configured ceilings",
+    ),
+    expected: "requested limits exceed Cascade's ceilings",
+  },
+  {
+    name: "invalid request",
+    error: cascadeWireError(422, "invalid_request", "invalid run-key request"),
+    expected: "request is invalid",
+  },
+  {
+    name: "active child limit",
+    error: cascadeWireError(
+      429,
+      "too_many_active_children",
+      "too many active child run keys",
+    ),
+    expected: "maximum number of active run keys",
+  },
+  {
+    name: "rate limit",
+    error: cascadeWireError(429, "rate_limited", "too many mint requests"),
+    expected: "Cascade rate-limited the run-key mint",
+  },
+  {
+    name: "storage",
+    error: cascadeWireError(
+      500,
+      "storage_error",
+      "run-key storage operation failed",
+    ),
+    expected: "could not access run-key storage",
+  },
+];
+
+const agentListenerFailureCases = [
+  {
+    name: "authentication",
+    error: cascadeWireError(
+      401,
+      "invalid_api_key",
+      "unknown, revoked or expired run key",
+    ),
+    expected: "rejected a minted run key",
+  },
+  {
+    name: "scope",
+    error: cascadeWireError(
+      403,
+      "unauthorized_scope",
+      "key lacks the inference capability",
+    ),
+    expected: "lacks the inference capability",
+  },
+  {
+    name: "agent profile",
+    error: cascadeWireError(
+      404,
+      "profile_not_found",
+      "unknown model or profile `kiln-plan`",
+    ),
+    expected: "did not find the run key's pinned profile",
+  },
+  {
+    name: "rate limit",
+    error: cascadeWireError(
+      429,
+      "invalid_api_key",
+      "too many failed authentication attempts",
+    ),
+    expected: "rate-limited requests for the run key",
   },
 ];
 
@@ -1352,6 +1480,60 @@ describe("Cascade gateway integration", () => {
     15_000,
   );
 
+  it.each(agentListenerFailureCases)(
+    "reports the agent listener $name error before a run starts",
+    async ({ error, expected }) => {
+      const cascade = await startFakeCascade();
+      const fake = fakeOpenCode();
+      const repo = projectWithCascade({
+        cascade: cascadeConfig,
+        envLines: [`FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`],
+      });
+      cascade.state.agentError = error;
+      const result = await runCli({
+        args: [
+          "orchestrate",
+          taskFile(),
+          "--local",
+          "--direct",
+          "--vcs",
+          "git",
+          "--sandbox",
+          "no-sandbox",
+          "--agent",
+          "opencode",
+          "--review-agent",
+          "builtin",
+          "--no-supervisor",
+        ],
+        cwd: repo,
+        env: fake.env(cascade),
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain(expected);
+      expect(cascade.mints.every((item) => item.revoked)).toBe(true);
+      expect(cascade.agentRequests[0]?.pathname).toBe("/v1/models");
+      expect(dumpsIn(fake.dumpDir)).toHaveLength(0);
+    },
+    45_000,
+  );
+
+  it("rejects KILN_CASCADE_AGENT_URL without the /v1 path before the run starts", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const repo = projectWithCascade({ cascade: cascadeConfig });
+    const result = await runCli({
+      args: ["doctor", "--host-only"],
+      cwd: repo,
+      env: fake.env(cascade, { KILN_CASCADE_AGENT_URL: cascade.controlUrl }),
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(
+      "KILN_CASCADE_AGENT_URL must include the /v1 path",
+    );
+    expect(cascade.mints).toHaveLength(0);
+  }, 45_000);
+
   it("stops before sandbox creation when the control listener or the agent listener fails", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
@@ -1375,7 +1557,11 @@ describe("Cascade gateway integration", () => {
       "--no-supervisor",
     ];
 
-    cascade.state.agentStatus = 500;
+    cascade.state.agentError = cascadeWireError(
+      404,
+      "profile_not_found",
+      "unknown model or profile `kiln-plan`",
+    );
     const listenerFailure = await runCli({
       args: common,
       cwd: repo,
@@ -1383,11 +1569,11 @@ describe("Cascade gateway integration", () => {
     });
     expect(listenerFailure.exitCode).not.toBe(0);
     expect(listenerFailure.output).toContain(
-      "Cascade's agent listener returned HTTP 500 for /v1/models.",
+      "did not find the run key's pinned profile",
     );
     expect(cascade.mints.every((item) => item.revoked)).toBe(true);
     expect(dumpsIn(fake.dumpDir)).toHaveLength(0);
-    cascade.state.agentStatus = 200;
+    cascade.state.agentError = undefined;
 
     const closedUrl = await unusedLocalUrl();
     const refused = await runCli({
