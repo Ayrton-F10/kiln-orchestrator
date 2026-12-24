@@ -160,6 +160,30 @@ export const finishPhase = (params: {
     });
   });
 
+/** Mark a review phase completed or failed and return its verdict. */
+export const finishReview = <R>(params: {
+  readonly dashboard: SandcastleDashboard | undefined;
+  readonly runId: string;
+  readonly effect: Effect.Effect<ReviewVerdict, OrchestrateError, R>;
+}): Effect.Effect<ReviewVerdict, OrchestrateError, R> =>
+  params.effect.pipe(
+    Effect.tap(() =>
+      finishPhase({
+        dashboard: params.dashboard,
+        runId: params.runId,
+        status: "completed",
+      }),
+    ),
+    Effect.tapError((error) =>
+      finishPhase({
+        dashboard: params.dashboard,
+        runId: params.runId,
+        status: "failed",
+        error: describeError(error),
+      }),
+    ),
+  );
+
 /** Record that an orchestration finished, failed, or was aborted. */
 export const finishOrchestration = (params: {
   readonly dashboard: SandcastleDashboard;

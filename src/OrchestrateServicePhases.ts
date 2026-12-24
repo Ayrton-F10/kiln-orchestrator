@@ -32,6 +32,7 @@ const runMerger = (params: {
       dashboard: phases.dashboard,
       display: phases.display,
       agent: phases.agent,
+      cascade: phases.cascade,
       makeSandbox: phases.makeSandbox,
       orchestrationId: phases.orchestrationId,
       orchestrationName: phases.orchestrationName,

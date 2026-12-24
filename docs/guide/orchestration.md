@@ -59,6 +59,82 @@ The supervisor separates two kinds of failure. A **deliverable** failure (a fail
 
 The supervisor runs inside the task's sandbox, in a private temporary directory, with a five-minute bound, and never edits the repository. Pass `--no-supervisor` to turn it off, or `--supervisor-model` to choose the model. Cases are local to the project and safe to delete.
 
+## Route agents through a Cascade gateway
+
+Set a `cascade` block in `.sandcastle/config.json` to send every agent invocation through a Cascade gateway. Gateway mode supports the `opencode` agent and the native sandboxes (`bwrap`, `seatbelt`, and `no-sandbox`). It does not fall back to direct provider configuration when a route is invalid.
+
+```json
+{
+  "agent": "opencode",
+  "sandboxProvider": "bwrap",
+  "cascade": {
+    "roles": {
+      "plan": {
+        "profile": "kiln-plan",
+        "capabilities": {
+          "contextWindow": 1000000,
+          "maxOutputTokens": 8192,
+          "tools": true,
+          "vision": false
+        }
+      },
+      "implement": {
+        "profile": "kiln-code",
+        "capabilities": {
+          "contextWindow": 1000000,
+          "maxOutputTokens": 8192,
+          "tools": true,
+          "vision": false
+        }
+      },
+      "review": {
+        "profile": "kiln-review",
+        "capabilities": {
+          "contextWindow": 1000000,
+          "maxOutputTokens": 8192,
+          "tools": true,
+          "vision": false
+        }
+      },
+      "fix": {
+        "profile": "kiln-code",
+        "capabilities": {
+          "contextWindow": 1000000,
+          "maxOutputTokens": 8192,
+          "tools": true,
+          "vision": false
+        }
+      },
+      "supervisor": {
+        "profile": "kiln-plan",
+        "capabilities": {
+          "contextWindow": 1000000,
+          "maxOutputTokens": 8192,
+          "tools": true,
+          "vision": false
+        }
+      }
+    }
+  }
+}
+```
+
+The five roles are required. Each role sets its Cascade profile and the model capabilities OpenCode uses for that profile. A role can also set `ttlSeconds` (default 1800) and `limits` (`rpm`, `tpm`, and `daily`, default `60`, `120000`, and `5000000`). The `model` setting is ignored in gateway mode.
+
+Put the deployment settings in the host environment, not in `.sandcastle/.env`:
+
+```bash
+export KILN_CASCADE_CONTROL_URL=http://127.0.0.1:8080
+export KILN_CASCADE_AGENT_URL=http://127.0.0.1:8081/v1
+export KILN_CASCADE_PROVISIONING_KEY=...
+```
+
+The provisioning key needs permission to mint and manage run keys. It does not need inference permission. A non-loopback URL must use HTTPS. When a local server runs the [job](./glossary.md#job), give these variables to the server process and restart it, because the worker inherits the server environment.
+
+Kiln mints one short-lived run key for each agent invocation. The key is pinned to one profile and session ID, is revoked after the invocation, and expires if the worker cannot revoke it. The generated OpenCode configuration points at the agent listener and contains an environment reference, not the key. Provider credential variables from `.sandcastle/.env` and the host are removed before the agent runs. Gateway mode never sends the provisioning key to the sandbox.
+
+`kiln doctor` checks the control listener by minting and revoking a short-lived key. It also reads `/v1/models` from the selected sandbox with a run key.
+
 ## Watching it run
 
 Select an orchestration title in **Runs** to see its duration and each deliverable’s implementation, review, and integration outcomes. Deliverables that need attention appear first, with a reason and a link to the relevant phase when available. Each deliverable lists its own phases — the implementer that wrote it, the reviewer that judged it, the fixer that answered the review, and its integration — with the phases still to come greyed out, and the headline says which phase it is in now. The orchestration’s own phases, the planner and the merger, head the list. Select a phase to open its activity. Add tags such as `Epic A` or `Wave 2` from the overview, then use the tag filter to find them. Use **Archive** to move an entry out of the default history. Open **Archived** in the sidebar to find or restore it, then select **Runs** to return to the active list. Unnamed entries use the first deliverable as their title once planning finishes. Search by title or display ID, or select multiple status badges to filter the list. Runs are grouped by status. Open **Filters** to change grouping or filter by status. Select a phase to see when it started, how long it ran, and its activity. Use the activity filter to inspect tool calls or raw output. Review reports open with their associated review phase. Full transcripts are written to [run logs](./glossary.md#run-log).

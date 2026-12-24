@@ -4,7 +4,13 @@ export {
   planOrchestrationWaves,
   resolveOrchestrateConfig,
 } from "./orchestrate/index.js";
+export { cascadeRoles } from "./orchestrate/index.js";
 export type {
+  CascadeCapabilities,
+  CascadeConfig,
+  CascadeLimits,
+  CascadeRole,
+  CascadeRoleConfig,
   OrchestrateConfig,
   OrchestrateFileConfig,
   OrchestrateFlags,

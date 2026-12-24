@@ -9,8 +9,10 @@ import {
   describeError,
   loadAndRenderPrompt,
   OrchestrateError,
+  withCascadeAgent,
 } from "./orchestrate/index.js";
 import type {
+  CascadeGateway,
   OrchestrateTask,
   OrchestrateTaskResult,
 } from "./orchestrate/index.js";
@@ -49,6 +51,7 @@ export interface IntegrationParams {
   readonly dashboard: SandcastleDashboard;
   readonly display: DisplayService;
   readonly agent: Agent;
+  readonly cascade: CascadeGateway | undefined;
   readonly makeSandbox: MakeSandbox;
   readonly orchestrationId: string;
   readonly orchestrationName: string;
@@ -101,19 +104,28 @@ const runMergerAgent = (
     if (params.signal.aborted) {
       return;
     }
-    yield* attempt("Integration failed", () =>
-      run({
-        agent: params.agent,
-        sandbox: mergerSandbox,
-        cwd,
-        vcs: config.vcs,
-        name: "merger",
-        maxIterations: 1,
-        prompt: mergePrompt,
-        signal: params.signal,
-        ...(tracking.bridge === undefined ? {} : { logging: tracking.bridge }),
-      }),
-    );
+    yield* withCascadeAgent({
+      gateway: params.cascade,
+      baseAgent: params.agent,
+      role: "implement",
+      orchestrationId: params.orchestrationId,
+      use: (agent) =>
+        attempt("Integration failed", () =>
+          run({
+            agent,
+            sandbox: mergerSandbox,
+            cwd,
+            vcs: config.vcs,
+            name: "merger",
+            maxIterations: 1,
+            prompt: mergePrompt,
+            signal: params.signal,
+            ...(tracking.bridge === undefined
+              ? {}
+              : { logging: tracking.bridge }),
+          }),
+        ),
+    });
   });
 
 const integrate = (

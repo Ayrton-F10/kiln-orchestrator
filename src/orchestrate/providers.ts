@@ -17,6 +17,7 @@ import {
   getSandboxProvider,
 } from "../kiln/adapters/projectCatalog.js";
 import type { PackageCacheSetting } from "../kiln/adapters/projectDependencies.js";
+import { filterCascadeSandboxEnv } from "./cascade/sandbox.js";
 
 const availableAgents = (): string => listAgentNames().join(", ");
 
@@ -117,6 +118,15 @@ export const validateOrchestrationChoices = (choices: {
  * host's caches so an install inside the sandbox reuses what the host
  * already has.
  */
+/** Build a sandbox provider for the doctor, filtering provider keys in gateway mode. */
+export const makeCascadeSandboxProvider = (
+  name: string,
+  cascadeEnabled: boolean,
+): SandboxProvider => {
+  const provider = makeSandboxProvider(name);
+  return cascadeEnabled ? filterCascadeSandboxEnv(provider) : provider;
+};
+
 export const makeSandboxProvider = (
   name: string,
   options: { readonly packageCaches?: PackageCacheSetting } = {},

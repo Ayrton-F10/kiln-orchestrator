@@ -7,12 +7,14 @@ import {
   OrchestrateError,
   parseReview,
   runPrAgentReview,
+  runPrAgentReviewWithCascade,
 } from "./orchestrate/index.js";
 import type { OrchestrateTaskResult } from "./orchestrate/index.js";
 import { readJjRevision } from "./orchestrate/jj.js";
-import { attempt, finishPhase } from "./OrchestrateServiceShared.js";
-import type { ReviewVerdict } from "./OrchestrateServiceShared.js";
+import { finishPhase, finishReview } from "./OrchestrateServiceShared.js";
+import type { ReviewVerdict, Tracking } from "./OrchestrateServiceShared.js";
 import {
+  runSandboxAgent,
   runTrackedRun,
   sharedPromptVars,
   trackerFor,
@@ -21,6 +23,21 @@ import type {
   SandboxHandle,
   TaskContext,
 } from "./OrchestrateServiceSandbox.js";
+
+const reviewAgentOptions = (params: {
+  readonly context: TaskContext;
+  readonly phase: "reviewer" | "re-reviewer";
+  readonly prompt: string;
+  readonly tracking: Tracking;
+}) => ({
+  name: params.phase,
+  maxIterations: 1,
+  prompt: params.prompt,
+  signal: params.context.signal,
+  ...(params.tracking.bridge === undefined
+    ? {}
+    : { logging: params.tracking.bridge }),
+});
 
 export const runBuiltinReview = (params: {
   readonly context: TaskContext;
@@ -32,18 +49,13 @@ export const runBuiltinReview = (params: {
     loadAndRenderPrompt("review", sharedPromptVars(context)),
     (prompt) => {
       const tracking = trackerFor(context, sandbox)(phase);
-      return attempt(`${context.task.key}: reviewer failed`, () =>
-        sandbox.run({
-          name: phase,
-          maxIterations: 1,
-          agent: context.agent,
-          prompt,
-          signal: context.signal,
-          ...(tracking.bridge === undefined
-            ? {}
-            : { logging: tracking.bridge }),
-        }),
-      ).pipe(
+      return runSandboxAgent({
+        context,
+        sandbox,
+        role: "review",
+        label: `${context.task.key}: reviewer failed`,
+        options: reviewAgentOptions({ context, phase, prompt, tracking }),
+      }).pipe(
         Effect.map((result) => {
           const parsed = parseReview(result.stdout);
           return {
@@ -133,10 +145,22 @@ const runPrAgentReviewPhase = (params: {
 }): Effect.Effect<ReviewVerdict, OrchestrateError> => {
   const { context, sandbox, phase, attemptNumber, reviewedRevision } = params;
   const tracking = trackerFor(context, sandbox)(phase);
-  return Effect.gen(function* () {
-    const result = yield* runPrAgentReview(
-      prAgentRequest({ context, sandbox, attemptNumber, reviewedRevision }),
-    );
+  const run = Effect.gen(function* () {
+    const request = prAgentRequest({
+      context,
+      sandbox,
+      attemptNumber,
+      reviewedRevision,
+    });
+    const result =
+      context.cascade === undefined
+        ? yield* runPrAgentReview(request)
+        : yield* runPrAgentReviewWithCascade({
+            gateway: context.cascade,
+            orchestrationId: context.orchestrationId,
+            taskKey: context.task.key,
+            request,
+          });
     const entry = context.dashboard?.runs.get(tracking.runId);
     if (entry !== undefined) {
       entry.reportPath = result.reportPath;
@@ -147,23 +171,12 @@ const runPrAgentReviewPhase = (params: {
       skipped: result.skipped,
       feedback: result.feedback,
     };
-  }).pipe(
-    Effect.tap(() =>
-      finishPhase({
-        dashboard: context.dashboard,
-        runId: tracking.runId,
-        status: "completed",
-      }),
-    ),
-    Effect.tapError((error) =>
-      finishPhase({
-        dashboard: context.dashboard,
-        runId: tracking.runId,
-        status: "failed",
-        error: describeError(error),
-      }),
-    ),
-  );
+  });
+  return finishReview({
+    dashboard: context.dashboard,
+    runId: tracking.runId,
+    effect: run,
+  });
 };
 
 const reviewAttempt = (params: {

@@ -64,6 +64,7 @@ const taskContext = (params: {
     cwd: phases.cwd,
     vcs: phases.config.vcs,
     agent: phases.agent,
+    cascade: phases.cascade,
     makeSandbox: phases.makeSandbox,
     maxIterations: phases.config.maxIterations,
     reviewAgent: phases.config.reviewAgent,
