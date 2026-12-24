@@ -131,7 +131,7 @@ export KILN_CASCADE_PROVISIONING_KEY=...
 
 The provisioning key needs permission to mint and manage run keys. It does not need inference permission. A non-loopback URL must use HTTPS. When a local server runs the [job](./glossary.md#job), give these variables to the server process and restart it, because the worker inherits the server environment.
 
-Kiln mints one short-lived run key for each agent invocation. The key is pinned to one profile and session ID, is revoked after the invocation, and expires if the worker cannot revoke it. The generated OpenCode configuration points at the agent listener and contains an environment reference, not the key. Provider credential variables from `.sandcastle/.env` and the host are removed before the agent runs. Gateway mode never sends the provisioning key to the sandbox.
+Kiln mints one short-lived run key for each agent invocation. The key is pinned to one profile and session ID, is revoked after the invocation, and expires if the worker cannot revoke it. The generated OpenCode configuration points at the agent listener and contains an environment reference, not the key. Provider credential variables and direct OpenCode configuration variables from `.sandcastle/.env` and the host are removed before the agent runs. Gateway mode never sends the provisioning key to the sandbox.
 
 `kiln doctor` checks the control listener by minting and revoking a short-lived key. It also reads `/v1/models` from the selected sandbox with a run key.
 

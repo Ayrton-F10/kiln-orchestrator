@@ -579,6 +579,7 @@ if (dumpDir) {
     "GH_TOKEN",
     "OPENCODE_CONFIG_DIR",
     "OPENCODE_CONFIG",
+    "OPENCODE_CONFIG_CONTENT",
     "OPENCODE_DISABLE_PROJECT_CONFIG",
   ]) {
     env[name] = process.env[name] ?? null;
@@ -1007,6 +1008,7 @@ const assertDump = (params: {
   expect(dumpEnv.KILN_CASCADE_CONTROL_URL).toBeNull();
   expect(dumpEnv.KILN_CASCADE_AGENT_URL).toBeNull();
   expect(dumpEnv.CASCADE_ADMIN_TOKEN).toBeNull();
+  expect(dumpEnv.OPENCODE_CONFIG_CONTENT).toBeNull();
   expect(dumpEnv.GH_TOKEN).toBe("keep-gh-token");
   expect(dumpEnv.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
   const runKey = dumpEnv.KILN_CASCADE_RUN_KEY;
@@ -1092,6 +1094,7 @@ describe("Cascade gateway integration", () => {
         "TOKENHARBOR_API_KEY=tokenharbor-secret-should-not-reach",
         "KILN_CASCADE_PROVISIONING_KEY=declared-provisioning-secret-should-not-reach",
         "CASCADE_ADMIN_TOKEN=admin-secret-should-not-reach",
+        `OPENCODE_CONFIG_CONTENT='{"provider":{"direct":{"options":{"apiKey":"openai-secret-should-not-reach"}}}}'`,
         "GH_TOKEN=keep-gh-token",
       ],
     });
