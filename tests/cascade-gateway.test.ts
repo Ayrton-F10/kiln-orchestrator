@@ -688,6 +688,13 @@ process.stdout.write(JSON.stringify({
     `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} "$@"\n`,
   );
   chmodSync(wrapperPath, 0o755);
+  // `--local` opens the dashboard in the host browser. Shadow the launchers on
+  // PATH so the tests never open browser tabs.
+  for (const launcher of ["xdg-open", "open"]) {
+    const launcherPath = path.join(binDir, launcher);
+    writeFileSync(launcherPath, "#!/bin/sh\nexit 0\n");
+    chmodSync(launcherPath, 0o755);
+  }
   const env = (
     cascade: FakeCascade,
     extra: NodeJS.ProcessEnv = {},
