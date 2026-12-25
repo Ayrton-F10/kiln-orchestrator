@@ -68,10 +68,29 @@ const hintFor = (error: unknown): string => {
     case "auth": {
       return "Check KILN_CASCADE_PROVISIONING_KEY and that it belongs to the control listener.";
     }
-    case "scope":
+    case "inactive-parent": {
+      return "Use an active Cascade provisioning key or restart Cascade with a new key.";
+    }
+    case "capability":
+    case "scope": {
+      return "Check the Cascade provisioning key capabilities, scope, and role profiles.";
+    }
     case "profile":
-    case "quota": {
-      return "Check the Cascade role profiles, provisioning key permissions, and limits.";
+    case "agent-profile": {
+      return "Check the Cascade role profile names and that each profile exists on the listeners.";
+    }
+    case "ttl": {
+      return "Lower ttlSeconds for the Cascade role.";
+    }
+    case "limits":
+    case "active-child": {
+      return "Check the Cascade role limits and revoke unused run keys.";
+    }
+    case "rate-limit": {
+      return "Wait for the Cascade rate limit to clear, then retry.";
+    }
+    case "storage": {
+      return "Check the Cascade storage backend and logs.";
     }
     case "unsupported-agent":
     case "unsupported-sandbox": {

@@ -110,9 +110,16 @@ export type CascadeErrorCode =
   | "config"
   | "network"
   | "auth"
+  | "inactive-parent"
+  | "capability"
   | "scope"
   | "profile"
-  | "quota"
+  | "agent-profile"
+  | "ttl"
+  | "limits"
+  | "active-child"
+  | "rate-limit"
+  | "storage"
   | "request"
   | "unsupported-agent"
   | "unsupported-sandbox"
@@ -147,7 +154,10 @@ const isLoopbackHost = (hostname: string): boolean => {
 const parseCascadeUrl = (
   name: "KILN_CASCADE_CONTROL_URL" | "KILN_CASCADE_AGENT_URL",
   value: string | undefined,
-  options: { readonly requireLoopbackHttp: boolean },
+  options: {
+    readonly requireLoopbackHttp: boolean;
+    readonly requireV1Path: boolean;
+  },
 ): string => {
   if (value === undefined || value.trim() === "") {
     throw cascadeError(
@@ -180,6 +190,15 @@ const parseCascadeUrl = (
       `${name} must use HTTPS unless it points to the local host.`,
     );
   }
+  if (options.requireV1Path) {
+    const pathname = url.pathname.replace(/\/+$/u, "");
+    if (pathname !== "/v1" && !pathname.endsWith("/v1")) {
+      throw cascadeError(
+        "config",
+        `${name} must include the /v1 path, for example http://127.0.0.1:8081/v1.`,
+      );
+    }
+  }
   return url.toString().replace(/\/+$/u, "");
 };
 
@@ -203,12 +222,12 @@ export const resolveCascadeHostSettings = (
     controlUrl: parseCascadeUrl(
       "KILN_CASCADE_CONTROL_URL",
       env.KILN_CASCADE_CONTROL_URL,
-      { requireLoopbackHttp: true },
+      { requireLoopbackHttp: true, requireV1Path: false },
     ),
     agentUrl: parseCascadeUrl(
       "KILN_CASCADE_AGENT_URL",
       env.KILN_CASCADE_AGENT_URL,
-      { requireLoopbackHttp: true },
+      { requireLoopbackHttp: true, requireV1Path: true },
     ),
     provisioningKey,
   };

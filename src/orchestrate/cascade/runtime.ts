@@ -42,10 +42,10 @@ export const openCascadeGateway = (
 export const makeOrchestrationSandboxProvider = (
   config: OrchestrateConfig,
 ): SandboxProvider => {
+  const cascadeEnabled = config.cascade !== undefined;
   const provider = makeSandboxProvider(config.sandbox, {
     packageCaches: config.packageCaches,
+    cascade: cascadeEnabled,
   });
-  return config.cascade === undefined
-    ? provider
-    : filterCascadeSandboxEnv(provider);
+  return cascadeEnabled ? filterCascadeSandboxEnv(provider) : provider;
 };

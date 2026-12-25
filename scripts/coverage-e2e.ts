@@ -129,18 +129,29 @@ const readDist = async (): Promise<Map<string, string>> => {
 };
 
 /** Covered src/ lines per process that wrote a report into `dir`. */
+const readSubprocessReport = async (
+  file: string,
+  dist: Map<string, string>,
+  perProcess: Lines[],
+): Promise<Lines[]> => {
+  const json: unknown = JSON.parse(await readFile(file, "utf8"));
+  const lines = linesFromV8(json, ROOT, (name) => dist.get(name));
+  if (lines.size > 0) {
+    perProcess.push(lines);
+  }
+  return perProcess;
+};
+
 const subprocessLines = async (dir: string): Promise<Lines[]> => {
   const dist = await readDist();
   const reports = await readdir(dir);
-  const perProcess = await Promise.all(
-    reports.map(async (name) => {
-      const json: unknown = JSON.parse(
-        await readFile(path.join(dir, name), "utf8"),
-      );
-      return linesFromV8(json, ROOT, (file) => dist.get(file));
-    }),
+  // Read one report at a time: a report from a tsx CLI process can be large,
+  // and parsing all of them together exhausts the heap on CI.
+  return reports.reduce(
+    async (chain, name) =>
+      readSubprocessReport(path.join(dir, name), dist, await chain),
+    Promise.resolve<Lines[]>([]),
   );
-  return perProcess.filter((lines) => lines.size > 0);
 };
 
 /** The e2e run plus the CLI subprocesses it spawned, and a line per source. */

@@ -34,6 +34,10 @@ export const blockedCascadeEnvNames: readonly string[] = [
   "OPENAI__API_BASE",
   "OPENAI__KEY",
   "OPENCODE_API_KEY",
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_CONTENT",
+  "OPENCODE_CONFIG_DIR",
+  "OPENCODE_DISABLE_PROJECT_CONFIG",
   "OPENCODE_GO_API_KEY",
   "OPENROUTER_API_KEY",
   "PERPLEXITY_API_KEY",
@@ -45,10 +49,13 @@ export const blockedCascadeEnvNames: readonly string[] = [
 const blockedSandboxEnv = new Set(blockedCascadeEnvNames);
 
 export const withoutProviderCredentials = (
-  env: Record<string, string>,
+  env: NodeJS.ProcessEnv,
 ): Record<string, string> =>
   Object.fromEntries(
-    Object.entries(env).filter(([name]) => !blockedSandboxEnv.has(name)),
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && !blockedSandboxEnv.has(entry[0]),
+    ),
   );
 
 /**

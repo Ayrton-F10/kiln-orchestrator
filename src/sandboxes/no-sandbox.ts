@@ -30,6 +30,8 @@ import type { SpawnPlan } from "./windowsCommand.js";
 export interface NoSandboxOptions {
   /** Environment variables injected by this provider. Merged at launch time. */
   readonly env?: Record<string, string>;
+  /** Base environment inherited by commands. Defaults to `process.env`. */
+  readonly baseEnv?: NodeJS.ProcessEnv;
   /**
    * Maximum number of characters of streamed `exec` output retained per stream
    * (stdout and stderr) when an `onLine` callback is supplied (default: 64KiB).
@@ -40,7 +42,6 @@ export interface NoSandboxOptions {
    */
   readonly maxOutputTailChars?: number;
 }
-
 type ProcessEnv = Record<string, string | undefined>;
 
 /** A spawn plan for `exec`, with the env the command runs under. */
@@ -273,10 +274,10 @@ export const noSandbox = (options?: NoSandboxOptions): NoSandboxProvider => ({
   name: "no-sandbox",
   env: options?.env ?? {},
   create: async (createOptions): Promise<NoSandboxHandle> => {
-    const { worktreePath } = createOptions;
+    const { worktreePath, env } = createOptions;
     const context: HostContext = {
       worktreePath,
-      processEnv: { ...process.env, ...createOptions.env },
+      processEnv: { ...(options?.baseEnv ?? process.env), ...env },
       maxOutputTailChars: options?.maxOutputTailChars ?? MAX_TAIL_CHARS,
     };
 

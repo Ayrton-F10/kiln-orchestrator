@@ -18,6 +18,7 @@ import {
   withCascadeRunKey,
 } from "./orchestrate/index.js";
 import type { CascadeGateway } from "./orchestrate/index.js";
+import { shellEscape } from "./AgentProvider.js";
 import type { AgentProvider } from "./AgentProvider.js";
 import type { SandboxHandle } from "./OrchestrateServiceSandbox.js";
 
@@ -60,9 +61,26 @@ const runSupervisorCommand = (
       prompt,
       dangerouslySkipPermissions: true,
     });
-    // `timeout` is the bound the supervisor itself lacks: a model CLI that
-    // never returns must fail the supervision, not the deliverable.
-    const bounded = `timeout ${SUPERVISOR_TIMEOUT_SECONDS}s ${command.command}`;
+    // The bound must work in every sandbox: macOS has no `timeout` command.
+    // Poll the supervisor process and kill it when the bound expires.
+    const timeoutScript = `
+t=$1; shift
+"$@" <&0 &
+p=$!
+n=0
+while kill -0 "$p" 2>/dev/null; do
+  if [ "$n" -ge $((t * 5)) ]; then
+    kill -TERM "$p" 2>/dev/null
+    wait "$p" 2>/dev/null
+    exit 124
+  fi
+  sleep 0.2
+  n=$((n + 1))
+done
+wait "$p"
+exit $?
+`;
+    const bounded = `sh -c ${shellEscape(timeoutScript)} sh ${SUPERVISOR_TIMEOUT_SECONDS} ${command.command}`;
     const result = yield* Effect.tryPromise({
       try: () =>
         sandbox.exec(bounded, {

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import type { CascadeConfig } from "@f10-io/kiln-orchestrator";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -103,7 +103,7 @@ interface MintError {
 
 interface FakeCascadeState {
   mintError: MintError | undefined;
-  agentStatus: number;
+  agentError: MintError | undefined;
 }
 
 interface FakeCascade {
@@ -182,6 +182,15 @@ const sendControlError = (
   sendJson(response, status, { error: { code } });
 };
 
+const cascadeWireError = (
+  status: number,
+  code: string,
+  message: string,
+): MintError => ({
+  status,
+  body: { error: { code, message } },
+});
+
 const handleMint = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -194,7 +203,12 @@ const handleMint = async (
   }
   const parsed: unknown = JSON.parse(await readBody(request));
   if (!isRecord(parsed)) {
-    sendControlError(response, 400, "invalid_request");
+    sendJson(response, 422, {
+      error: {
+        code: "invalid_request",
+        message: "invalid run-key request body",
+      },
+    });
     return;
   }
   const limits = isRecord(parsed.limits) ? parsed.limits : {};
@@ -214,7 +228,7 @@ const handleMint = async (
     revoked: false,
   };
   mints.push(minted);
-  sendJson(response, 200, {
+  sendJson(response, 201, {
     id: minted.id,
     secret: minted.secret,
     profile: minted.profile,
@@ -283,8 +297,12 @@ const handleModels = (
     return;
   }
   context.agentRequests.push({ keyId: active.id, pathname: "/v1/models" });
-  if (context.state.agentStatus !== 200) {
-    sendControlError(response, context.state.agentStatus, "listener_error");
+  if (context.state.agentError !== undefined) {
+    sendJson(
+      response,
+      context.state.agentError.status,
+      context.state.agentError.body,
+    );
     return;
   }
   sendJson(response, 200, {
@@ -298,7 +316,7 @@ const startFakeCascade = async (): Promise<FakeCascade> => {
   const agentRequests: AgentRequest[] = [];
   const state: FakeCascadeState = {
     mintError: undefined,
-    agentStatus: 200,
+    agentError: undefined,
   };
   let next = 0;
   const context: FakeContext = {
@@ -513,12 +531,16 @@ const fakeOpenCode = (): FakeOpenCode => {
   const dumpDir = tempDir("kiln-fake-dump-");
   const scriptPath = path.join(binDir, "fake-opencode.mjs");
   const script = `
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const argv = process.argv.slice(2);
 const modelIndex = argv.indexOf("--model");
 const model = modelIndex === -1 ? "" : argv[modelIndex + 1] ?? "";
+const separator = argv.indexOf("--");
+const prompt =
+  separator === -1 ? (argv.at(-1) ?? "") : argv.slice(separator + 1).join(" ");
 if (process.env.FAKE_OPENCODE_FAIL === "1") {
   console.error("fake opencode failed");
   process.exit(1);
@@ -538,7 +560,10 @@ if (typeof baseURL === "string" && typeof runKey === "string") {
     process.exit(1);
   }
   await models.text();
-  const profile = model.startsWith("cascade/") ? model.slice("cascade/".length) : "";
+  const configuredProfile = Object.keys(config?.provider?.cascade?.models ?? {})[0] ?? "";
+  const profile = model.startsWith("cascade/")
+    ? model.slice("cascade/".length)
+    : configuredProfile;
   const chat = await fetch(baseURL + "/chat/completions", {
     method: "POST",
     headers: {
@@ -565,11 +590,14 @@ if (dumpDir) {
     "OPENAI_API_KEY",
     "TOKENHARBOR_API_KEY",
     "KILN_CASCADE_PROVISIONING_KEY",
+    "KILN_CASCADE_CONTROL_URL",
+    "KILN_CASCADE_AGENT_URL",
     "CASCADE_ADMIN_TOKEN",
     "KILN_CASCADE_RUN_KEY",
     "GH_TOKEN",
     "OPENCODE_CONFIG_DIR",
     "OPENCODE_CONFIG",
+    "OPENCODE_CONFIG_CONTENT",
     "OPENCODE_DISABLE_PROJECT_CONFIG",
   ]) {
     env[name] = process.env[name] ?? null;
@@ -578,17 +606,79 @@ if (dumpDir) {
   writeFileSync(join(dumpDir, name), JSON.stringify({
     argv,
     model,
+    prompt,
     config: configText,
     env,
   }));
 }
+let text = '<review>{"approved":true,"comments":""}</review>\\n<promise>COMPLETE</promise>';
+if (prompt.includes("# TASK DOCUMENT")) {
+  const plan = {
+    tasks: [
+      {
+        key: "demo",
+        title: "Demo task",
+        body: "Make changes and report completion.",
+        acceptance: ["The task completes."],
+        dependsOn: [],
+        branch: "sandcastle/task-demo",
+      },
+    ],
+  };
+  text = "<plan>" + JSON.stringify(plan) + "</plan>";
+} else if (prompt.includes("You are the supervisor")) {
+  text = "<supervision>" + JSON.stringify({
+    class: "deliverable",
+    confidence: "high",
+    diagnosis: "The deliverable did not meet the review criteria.",
+    evidence: ["Add the missing change."],
+    recommendation: "stand-down",
+  }) + "</supervision>";
+} else if (prompt.includes("# REVIEW")) {
+  const rejections = Number(process.env.FAKE_OPENCODE_REVIEW_REJECTIONS ?? "0");
+  const reviewFile = process.env.FAKE_OPENCODE_REVIEW_FILE;
+  let seen = 0;
+  if (reviewFile) {
+    try { seen = Number(readFileSync(reviewFile, "utf8")) || 0; } catch {}
+    writeFileSync(reviewFile, String(seen + 1));
+  }
+  const approved = seen >= rejections;
+  text =
+    "<review>" +
+    JSON.stringify({
+      approved,
+      comments: approved ? "" : "Add the missing change.",
+    }) +
+    "</review>\\n<promise>COMPLETE</promise>";
+} else if (prompt.includes("# DELIVERABLE")) {
+  if (process.env.FAKE_OPENCODE_WRITE_FILE === "1") {
+    writeFileSync(
+      "fake-change.txt",
+      Date.now() + "-" + Math.random().toString(16).slice(2) + "\\n",
+    );
+    execFileSync("git", ["add", "fake-change.txt"], { stdio: "ignore" });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Kiln Test",
+        "-c",
+        "user.email=kiln@example.test",
+        "commit",
+        "-m",
+        "Fake change",
+      ],
+      { stdio: "ignore" },
+    );
+  }
+  text = "<promise>COMPLETE</promise>";
+} else if (prompt.includes("# INTEGRATION")) {
+  text = "<promise>COMPLETE</promise>";
+}
 process.stdout.write(JSON.stringify({ type: "step_start", sessionID: "fake-" + Date.now() }) + "\\n");
 process.stdout.write(JSON.stringify({
   type: "text",
-  part: {
-    type: "text",
-    text: '<review>{"approved":true,"comments":""}</review>\\n<promise>COMPLETE</promise>',
-  },
+  part: { type: "text", text },
 }) + "\\n");
 `;
   writeFileSync(scriptPath, script);
@@ -598,6 +688,13 @@ process.stdout.write(JSON.stringify({
     `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} "$@"\n`,
   );
   chmodSync(wrapperPath, 0o755);
+  // `--local` opens the dashboard in the host browser. Shadow the launchers on
+  // PATH so the tests never open browser tabs.
+  for (const launcher of ["xdg-open", "open"]) {
+    const launcherPath = path.join(binDir, launcher);
+    writeFileSync(launcherPath, "#!/bin/sh\nexit 0\n");
+    chmodSync(launcherPath, 0o755);
+  }
   const env = (
     cascade: FakeCascade,
     extra: NodeJS.ProcessEnv = {},
@@ -613,10 +710,206 @@ process.stdout.write(JSON.stringify({
   return { binDir, dumpDir, env };
 };
 
+interface FakeNodeDump {
+  readonly binDir: string;
+  readonly dumpDir: string;
+}
+
+/** A fake `node` that records the env of a plain command and exits cleanly. */
+const fakeNodeDump = (): FakeNodeDump => {
+  const binDir = tempDir("kiln-fake-node-bin-");
+  const dumpDir = tempDir("kiln-fake-node-dump-");
+  const scriptPath = path.join(binDir, "fake-node.mjs");
+  writeFileSync(
+    scriptPath,
+    `import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const names = [
+  "KILN_CASCADE_PROVISIONING_KEY",
+  "KILN_CASCADE_CONTROL_URL",
+  "KILN_CASCADE_AGENT_URL",
+  "KILN_CASCADE_RUN_KEY",
+  "CASCADE_ADMIN_TOKEN",
+  "OPENAI_API_KEY",
+  "OPENAI__KEY",
+  "OPENAI_BASE_URL",
+  "OPENAI_API_BASE",
+  "OPENAI__API_BASE",
+  "OPENCODE_API_KEY",
+  "TOKENHARBOR_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "GH_TOKEN",
+  "KILN_UNRELATED_HOST_VALUE",
+];
+const env = {};
+for (const name of names) {
+  env[name] = process.env[name] ?? null;
+}
+const dumpDir = ${JSON.stringify(dumpDir)};
+mkdirSync(dumpDir, { recursive: true });
+writeFileSync(
+  join(dumpDir, "node-" + Date.now() + "-" + Math.random().toString(16).slice(2) + ".json"),
+  JSON.stringify(env),
+);
+`,
+  );
+  const wrapperPath = path.join(binDir, "node");
+  writeFileSync(
+    wrapperPath,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} "$@"\n`,
+  );
+  chmodSync(wrapperPath, 0o755);
+  return { binDir, dumpDir };
+};
+
+const prependPath = (
+  dir: string,
+  env: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv => ({
+  ...env,
+  PATH: `${dir}${path.delimiter}${env.PATH ?? ""}`,
+});
+
+const directEnv = (
+  fake: FakeOpenCode,
+  cascade: FakeCascade,
+  includeCascadeEnv: boolean,
+): NodeJS.ProcessEnv => {
+  const env = fake.env(cascade, { GH_TOKEN: "keep-gh-token" });
+  if (!includeCascadeEnv) {
+    delete env.KILN_CASCADE_CONTROL_URL;
+    delete env.KILN_CASCADE_AGENT_URL;
+    delete env.KILN_CASCADE_PROVISIONING_KEY;
+  }
+  return env;
+};
+
+interface FakePrAgent {
+  readonly binPath: string;
+  readonly dumpDir: string;
+}
+
+const fakePrAgent = (): FakePrAgent => {
+  const binDir = tempDir("kiln-fake-pr-agent-bin-");
+  const dumpDir = tempDir("kiln-fake-pr-agent-dump-");
+  const scriptPath = path.join(binDir, "fake-pr-agent.mjs");
+  const script = `
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+const argv = process.argv.slice(2);
+const jsonIndex = argv.indexOf("--json-output");
+const jsonPath = jsonIndex === -1 ? "" : argv[jsonIndex + 1] ?? "";
+const reportIndex = argv.indexOf("--output");
+const reportPath = reportIndex === -1 ? "" : argv[reportIndex + 1] ?? "";
+const apiBase = process.env.OPENAI__API_BASE ?? process.env.OPENAI_BASE_URL ?? "";
+const apiKey = process.env.OPENAI__KEY ?? process.env.OPENAI_API_KEY ?? "";
+const model = (process.env.CONFIG__MODEL ?? "").replace(/^openai\\//u, "");
+const dumpDir = process.env.FAKE_PR_AGENT_DUMP_DIR;
+if (dumpDir) {
+  mkdirSync(dumpDir, { recursive: true });
+  const env = {};
+  for (const name of [
+    "OPENAI__KEY",
+    "OPENAI_API_KEY",
+    "OPENAI__API_BASE",
+    "OPENAI_BASE_URL",
+    "OPENAI_API_BASE",
+    "CONFIG__MODEL",
+    "CONFIG__CUSTOM_MODEL_MAX_TOKENS",
+    "KILN_CASCADE_PROVISIONING_KEY",
+    "KILN_CASCADE_CONTROL_URL",
+    "KILN_CASCADE_AGENT_URL",
+    "KILN_CASCADE_RUN_KEY",
+    "CASCADE_ADMIN_TOKEN",
+    "OPENCODE_API_KEY",
+    "TOKENHARBOR_API_KEY",
+    "GH_TOKEN",
+  ]) {
+    env[name] = process.env[name] ?? null;
+  }
+  const name =
+    "pr-agent-" + Date.now() + "-" + Math.random().toString(16).slice(2) + ".json";
+  writeFileSync(join(dumpDir, name), JSON.stringify({ argv, env }));
+}
+if (process.env.FAKE_PR_AGENT_FAIL === "1") {
+  console.error("fake pr-agent failed");
+  process.exit(1);
+}
+if (
+  process.env.FAKE_PR_AGENT_CALL_CASCADE === "1" &&
+  apiBase !== "" &&
+  apiKey !== "" &&
+  model !== ""
+) {
+  const response = await fetch(apiBase.replace(/\\/+$/u, "") + "/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: "review" }],
+    }),
+  });
+  if (!response.ok) {
+    console.error("fake pr-agent chat failed: " + response.status);
+    process.exit(1);
+  }
+  await response.text();
+}
+const report = {
+  key_issues_to_review: [],
+  security_concerns: "No",
+  score: 9,
+  risk_level: "low",
+  relevant_tests: "pass",
+};
+if (jsonPath !== "") {
+  mkdirSync(dirname(jsonPath), { recursive: true });
+  writeFileSync(jsonPath, JSON.stringify(report));
+}
+if (reportPath !== "") {
+  writeFileSync(reportPath, "# Review\\n");
+}
+`;
+  writeFileSync(scriptPath, script);
+  const binPath = path.join(binDir, "pr-agent");
+  writeFileSync(
+    binPath,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)} "$@"\n`,
+  );
+  chmodSync(binPath, 0o755);
+  return { binPath, dumpDir };
+};
+
 const projectWithCascade = (params: {
   readonly cascade: CascadeConfig;
   readonly envLines?: readonly string[];
+  readonly reviewAgent?: "builtin" | "pr-agent";
+  readonly supervisor?: boolean;
 }): string => {
+  const repo = gitRepo({
+    agent: "opencode",
+    model: "opencode/big-pickle",
+    sandboxProvider: "no-sandbox",
+    vcs: "git",
+    reviewAgent: params.reviewAgent ?? "builtin",
+    supervisor: params.supervisor ?? false,
+    cascade: params.cascade,
+  });
+  if (params.envLines !== undefined) {
+    writeFileSync(
+      path.join(repo, ".sandcastle", ".env"),
+      `${params.envLines.join("\n")}\n`,
+    );
+  }
+  return repo;
+};
+
+const projectWithoutCascade = (envLines?: readonly string[]): string => {
   const repo = gitRepo({
     agent: "opencode",
     model: "opencode/big-pickle",
@@ -624,12 +917,11 @@ const projectWithCascade = (params: {
     vcs: "git",
     reviewAgent: "builtin",
     supervisor: false,
-    cascade: params.cascade,
   });
-  if (params.envLines !== undefined) {
+  if (envLines !== undefined) {
     writeFileSync(
       path.join(repo, ".sandcastle", ".env"),
-      `${params.envLines.join("\n")}\n`,
+      `${envLines.join("\n")}\n`,
     );
   }
   return repo;
@@ -688,6 +980,27 @@ const dumpsIn = (dir: string): Record<string, unknown>[] =>
       return parsed;
     });
 
+const roleMint = (
+  runMints: readonly MintedKey[],
+  roleName: string,
+): MintedKey => {
+  const found = runMints.find((item) => item.label.endsWith(`:${roleName}`));
+  if (found === undefined) {
+    throw new Error(`The run did not mint a ${roleName} key.`);
+  }
+  return found;
+};
+
+const singleDump = (dir: string): Record<string, unknown> => {
+  const dumps = dumpsIn(dir);
+  expect(dumps).toHaveLength(1);
+  const [dump] = dumps;
+  if (dump === undefined) {
+    throw new Error("The directory has no dump.");
+  }
+  return dump;
+};
+
 const recordAt = (value: unknown, name: string): Record<string, unknown> => {
   const child = isRecord(value) ? value[name] : undefined;
   if (!isRecord(child)) {
@@ -726,6 +1039,47 @@ const assertRunKeyLifecycle = (cascade: FakeCascade): MintedKey[] => {
   return runMints;
 };
 
+interface ExpectedRoleMint {
+  readonly role: string;
+  readonly profile: string;
+}
+
+const assertRoleMints = (
+  cascade: FakeCascade,
+  expected: readonly ExpectedRoleMint[],
+): MintedKey[] => {
+  const preflightMints = cascade.mints.filter((item) =>
+    item.label.startsWith("kiln:preflight:"),
+  );
+  const runMints = cascade.mints.filter(
+    (item) => !item.label.startsWith("kiln:preflight:"),
+  );
+  expect(preflightMints).toHaveLength(5);
+  expect(
+    preflightMints.every((item) => item.revoked && item.ttlSeconds === 30),
+  ).toBe(true);
+  expect(
+    runMints.map((item) => ({
+      role: item.label.split(":").at(-1),
+      profile: item.profile,
+    })),
+  ).toStrictEqual(expected);
+  expect(runMints.every((item) => item.revoked)).toBe(true);
+  expect(new Set(runMints.map((item) => item.sessionId)).size).toBe(
+    expected.length,
+  );
+  expect(runMints.every((item) => item.ttlSeconds === 1800)).toBe(true);
+  expect(
+    runMints.every(
+      (item) =>
+        item.limits.rpm === 60 &&
+        item.limits.tpm === 120_000 &&
+        item.limits.daily === 5_000_000,
+    ),
+  ).toBe(true);
+  return runMints;
+};
+
 const assertDump = (params: {
   readonly dump: Record<string, unknown>;
   readonly runMints: readonly MintedKey[];
@@ -737,7 +1091,10 @@ const assertDump = (params: {
   expect(dumpEnv.OPENAI_API_KEY).toBeNull();
   expect(dumpEnv.TOKENHARBOR_API_KEY).toBeNull();
   expect(dumpEnv.KILN_CASCADE_PROVISIONING_KEY).toBeNull();
+  expect(dumpEnv.KILN_CASCADE_CONTROL_URL).toBeNull();
+  expect(dumpEnv.KILN_CASCADE_AGENT_URL).toBeNull();
   expect(dumpEnv.CASCADE_ADMIN_TOKEN).toBeNull();
+  expect(dumpEnv.OPENCODE_CONFIG_CONTENT).toBeNull();
   expect(dumpEnv.GH_TOKEN).toBe("keep-gh-token");
   expect(dumpEnv.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
   const runKey = dumpEnv.KILN_CASCADE_RUN_KEY;
@@ -790,28 +1147,142 @@ const assertNoSecrets = (params: {
 const doctorFailureCases = [
   {
     name: "authentication",
-    error: { status: 401, body: { error: { code: "unauthorized" } } },
+    error: cascadeWireError(
+      401,
+      "unauthorized",
+      "invalid or missing lifecycle credential",
+    ),
     expected: "Cascade rejected the host provisioning key",
   },
   {
-    name: "scope",
-    error: { status: 403, body: { error: { code: "key_scope_denied" } } },
-    expected: "Cascade rejected the run-key mint scope or limits",
+    name: "inactive parent",
+    error: cascadeWireError(
+      403,
+      "inactive_parent",
+      "parent key is revoked or expired",
+    ),
+    expected: "provisioning key is revoked or expired",
   },
   {
-    name: "profile",
-    error: { status: 404, body: { error: { code: "profile_not_found" } } },
+    name: "capability",
+    error: cascadeWireError(
+      403,
+      "unauthorized",
+      "key lacks the mint capability",
+    ),
+    expected: "lacks the required capability",
+  },
+  {
+    name: "scope",
+    error: cascadeWireError(
+      403,
+      "invalid_scope",
+      "requested profile or provider is out of scope",
+    ),
+    expected: "outside the provisioning key scope",
+  },
+  {
+    name: "missing profile",
+    error: cascadeWireError(
+      404,
+      "profile_not_found",
+      "unknown model or profile `kiln-plan`",
+    ),
     expected: "Cascade did not find profile",
   },
   {
-    name: "quota",
-    error: { status: 429, body: { error: { code: "quota_exceeded" } } },
-    expected: "quota or active-child limit reached",
+    name: "TTL",
+    error: cascadeWireError(
+      422,
+      "ttl_exceeded",
+      "requested TTL exceeds the configured ceiling",
+    ),
+    expected: "requested TTL exceeds Cascade's limit",
+  },
+  {
+    name: "limits",
+    error: cascadeWireError(
+      422,
+      "limits_exceeded",
+      "requested limits exceed the configured ceilings",
+    ),
+    expected: "requested limits exceed Cascade's ceilings",
+  },
+  {
+    name: "invalid request",
+    error: cascadeWireError(422, "invalid_request", "invalid run-key request"),
+    expected: "request is invalid",
+  },
+  {
+    name: "active child limit",
+    error: cascadeWireError(
+      429,
+      "too_many_active_children",
+      "too many active child run keys",
+    ),
+    expected: "maximum number of active run keys",
+  },
+  {
+    name: "rate limit",
+    error: cascadeWireError(429, "rate_limited", "too many mint requests"),
+    expected: "Cascade rate-limited the run-key mint",
+  },
+  {
+    name: "storage",
+    error: cascadeWireError(
+      500,
+      "storage_error",
+      "run-key storage operation failed",
+    ),
+    expected: "could not access run-key storage",
   },
 ];
 
-describe("Cascade gateway integration", () => {
-  it("mints and revokes one run key per invocation and keeps provider secrets out of the agent", async () => {
+const agentListenerFailureCases = [
+  {
+    name: "authentication",
+    error: cascadeWireError(
+      401,
+      "invalid_api_key",
+      "unknown, revoked or expired run key",
+    ),
+    expected: "rejected a minted run key",
+  },
+  {
+    name: "scope",
+    error: cascadeWireError(
+      403,
+      "unauthorized_scope",
+      "key lacks the inference capability",
+    ),
+    expected: "lacks the inference capability",
+  },
+  {
+    name: "agent profile",
+    error: cascadeWireError(
+      404,
+      "profile_not_found",
+      "unknown model or profile `kiln-plan`",
+    ),
+    expected: "did not find the run key's pinned profile",
+  },
+  {
+    name: "rate limit",
+    error: cascadeWireError(
+      429,
+      "invalid_api_key",
+      "too many failed authentication attempts",
+    ),
+    expected: "rate-limited requests for the run key",
+  },
+];
+
+// These tests use POSIX shell wrappers for fake agents and `SIGINT` to close
+// the local dashboard. Windows no-sandbox behavior has its own test file.
+const describeGateway = process.platform === "win32" ? describe.skip : describe;
+
+describeGateway("Cascade gateway integration", () => {
+  test("mints and revokes one run key per invocation and keeps provider secrets out of the agent", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({
@@ -823,6 +1294,7 @@ describe("Cascade gateway integration", () => {
         "TOKENHARBOR_API_KEY=tokenharbor-secret-should-not-reach",
         "KILN_CASCADE_PROVISIONING_KEY=declared-provisioning-secret-should-not-reach",
         "CASCADE_ADMIN_TOKEN=admin-secret-should-not-reach",
+        `OPENCODE_CONFIG_CONTENT='{"provider":{"direct":{"options":{"apiKey":"openai-secret-should-not-reach"}}}}'`,
         "GH_TOKEN=keep-gh-token",
       ],
     });
@@ -871,7 +1343,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("revokes the run key when the agent fails", async () => {
+  test("revokes the run key when the agent fails", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -916,7 +1388,51 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("checks control authentication and the agent listener from the sandbox in kiln doctor", async () => {
+  test("removes blocked host credentials from plain gateway no-sandbox commands and keeps unrelated host variables", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const nodeDump = fakeNodeDump();
+    const repo = projectWithCascade({ cascade: cascadeConfig });
+    const baseEnv = fake.env(cascade, {
+      CASCADE_ADMIN_TOKEN: "host-admin-secret-should-not-reach",
+      OPENAI_API_KEY: "host-openai-secret-should-not-reach",
+      OPENAI__KEY: "host-openai-key-should-not-reach",
+      OPENAI_BASE_URL: "http://127.0.0.1:9/host-openai",
+      OPENAI_API_BASE: "http://127.0.0.1:9/host-openai",
+      OPENAI__API_BASE: "http://127.0.0.1:9/host-openai",
+      OPENCODE_API_KEY: "host-opencode-secret-should-not-reach",
+      TOKENHARBOR_API_KEY: "host-tokenharbor-secret-should-not-reach",
+      ANTHROPIC_API_KEY: "host-anthropic-secret-should-not-reach",
+      GH_TOKEN: "keep-gh-token",
+      KILN_UNRELATED_HOST_VALUE: "keep-unrelated-host-value",
+    });
+    const env = prependPath(nodeDump.binDir, baseEnv);
+    const result = await runCli({
+      args: ["doctor"],
+      cwd: repo,
+      env,
+    });
+
+    expect(result.exitCode).toBe(0);
+    const dump = singleDump(nodeDump.dumpDir);
+    expect(dump.KILN_CASCADE_PROVISIONING_KEY).toBeNull();
+    expect(dump.KILN_CASCADE_CONTROL_URL).toBeNull();
+    expect(dump.KILN_CASCADE_AGENT_URL).toBeNull();
+    expect(dump.CASCADE_ADMIN_TOKEN).toBeNull();
+    expect(dump.OPENAI_API_KEY).toBeNull();
+    expect(dump.OPENAI__KEY).toBeNull();
+    expect(dump.OPENAI_BASE_URL).toBeNull();
+    expect(dump.OPENAI_API_BASE).toBeNull();
+    expect(dump.OPENAI__API_BASE).toBeNull();
+    expect(dump.OPENCODE_API_KEY).toBeNull();
+    expect(dump.TOKENHARBOR_API_KEY).toBeNull();
+    expect(dump.ANTHROPIC_API_KEY).toBeNull();
+    expect(dump.KILN_CASCADE_RUN_KEY).toBeTypeOf("string");
+    expect(dump.GH_TOKEN).toBe("keep-gh-token");
+    expect(dump.KILN_UNRELATED_HOST_VALUE).toBe("keep-unrelated-host-value");
+  }, 45_000);
+
+  test("checks control authentication and the agent listener from the sandbox in kiln doctor", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -951,7 +1467,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it.each(doctorFailureCases)(
+  test.each(doctorFailureCases)(
     "reports the $name error with its own message",
     async ({ error, expected }) => {
       const cascade = await startFakeCascade();
@@ -975,7 +1491,61 @@ describe("Cascade gateway integration", () => {
     15_000,
   );
 
-  it("stops before sandbox creation when the control listener or the agent listener fails", async () => {
+  test.each(agentListenerFailureCases)(
+    "reports the agent listener $name error before a run starts",
+    async ({ error, expected }) => {
+      const cascade = await startFakeCascade();
+      const fake = fakeOpenCode();
+      const repo = projectWithCascade({
+        cascade: cascadeConfig,
+        envLines: [`FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`],
+      });
+      cascade.state.agentError = error;
+      const result = await runCli({
+        args: [
+          "orchestrate",
+          taskFile(),
+          "--local",
+          "--direct",
+          "--vcs",
+          "git",
+          "--sandbox",
+          "no-sandbox",
+          "--agent",
+          "opencode",
+          "--review-agent",
+          "builtin",
+          "--no-supervisor",
+        ],
+        cwd: repo,
+        env: fake.env(cascade),
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.output).toContain(expected);
+      expect(cascade.mints.every((item) => item.revoked)).toBe(true);
+      expect(cascade.agentRequests[0]?.pathname).toBe("/v1/models");
+      expect(dumpsIn(fake.dumpDir)).toHaveLength(0);
+    },
+    45_000,
+  );
+
+  test("rejects KILN_CASCADE_AGENT_URL without the /v1 path before the run starts", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const repo = projectWithCascade({ cascade: cascadeConfig });
+    const result = await runCli({
+      args: ["doctor", "--host-only"],
+      cwd: repo,
+      env: fake.env(cascade, { KILN_CASCADE_AGENT_URL: cascade.controlUrl }),
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(
+      "KILN_CASCADE_AGENT_URL must include the /v1 path",
+    );
+    expect(cascade.mints).toHaveLength(0);
+  }, 45_000);
+
+  test("stops before sandbox creation when the control listener or the agent listener fails", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({
@@ -998,7 +1568,11 @@ describe("Cascade gateway integration", () => {
       "--no-supervisor",
     ];
 
-    cascade.state.agentStatus = 500;
+    cascade.state.agentError = cascadeWireError(
+      404,
+      "profile_not_found",
+      "unknown model or profile `kiln-plan`",
+    );
     const listenerFailure = await runCli({
       args: common,
       cwd: repo,
@@ -1006,11 +1580,11 @@ describe("Cascade gateway integration", () => {
     });
     expect(listenerFailure.exitCode).not.toBe(0);
     expect(listenerFailure.output).toContain(
-      "Cascade's agent listener returned HTTP 500 for /v1/models.",
+      "did not find the run key's pinned profile",
     );
     expect(cascade.mints.every((item) => item.revoked)).toBe(true);
     expect(dumpsIn(fake.dumpDir)).toHaveLength(0);
-    cascade.state.agentStatus = 200;
+    cascade.state.agentError = undefined;
 
     const closedUrl = await unusedLocalUrl();
     const refused = await runCli({
@@ -1036,7 +1610,7 @@ describe("Cascade gateway integration", () => {
     expect(dumpsIn(fake.dumpDir)).toHaveLength(0);
   }, 45_000);
 
-  it("rejects unsupported agents and sandboxes before the run starts", async () => {
+  test("rejects unsupported agents and sandboxes before the run starts", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -1070,5 +1644,392 @@ describe("Cascade gateway integration", () => {
       "Cascade gateway mode currently supports only the opencode agent",
     );
     expect(cascade.mints).toHaveLength(0);
+  }, 45_000);
+
+  test.each([
+    { label: "with host Cascade variables", cascadeEnv: true },
+    { label: "without host Cascade variables", cascadeEnv: false },
+  ])(
+    "runs the direct path $label and makes no Cascade calls",
+    async ({ cascadeEnv }) => {
+      const cascade = await startFakeCascade();
+      const fake = fakeOpenCode();
+      const repo = projectWithoutCascade([
+        `FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`,
+      ]);
+      const env = {
+        ...directEnv(fake, cascade, cascadeEnv),
+        OPENAI_API_KEY: "host-direct-openai-key",
+      };
+      const result = await runCli({
+        args: [
+          "orchestrate",
+          taskFile(),
+          "--local",
+          "--direct",
+          "--vcs",
+          "git",
+          "--sandbox",
+          "no-sandbox",
+          "--agent",
+          "opencode",
+          "--review-agent",
+          "builtin",
+          "--max-iterations",
+          "1",
+          "--no-supervisor",
+        ],
+        cwd: repo,
+        env,
+        interruptOn: "Press Ctrl+C",
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(cascade.mints).toStrictEqual([]);
+      expect(cascade.agentRequests).toStrictEqual([]);
+      const dumps = dumpsIn(fake.dumpDir);
+      expect(dumps).toHaveLength(3);
+      for (const dump of dumps) {
+        const dumpEnv = recordAt(dump, "env");
+        expect(dumpEnv.KILN_CASCADE_RUN_KEY).toBeNull();
+        expect(dumpEnv.OPENCODE_CONFIG).toBeNull();
+        expect(dumpEnv.OPENAI_API_KEY).toBe("host-direct-openai-key");
+        expect(String(dump.config)).toBe("");
+      }
+    },
+    45_000,
+  );
+
+  test("uses host Cascade settings when .sandcastle/.env declares false values", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const falseControlUrl = "http://127.0.0.1:9/false-control";
+    const falseAgentUrl = "http://127.0.0.1:9/false-agent/v1";
+    const falseProvisioningKey = "false-provisioning-key-should-not-reach";
+    const repo = projectWithCascade({
+      cascade: cascadeConfig,
+      envLines: [
+        `FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`,
+        `KILN_CASCADE_CONTROL_URL=${falseControlUrl}`,
+        `KILN_CASCADE_AGENT_URL=${falseAgentUrl}`,
+        `KILN_CASCADE_PROVISIONING_KEY=${falseProvisioningKey}`,
+        "OPENCODE_API_KEY=upstream-secret-should-not-reach",
+        "OPENAI_API_KEY=openai-secret-should-not-reach",
+        "TOKENHARBOR_API_KEY=tokenharbor-secret-should-not-reach",
+        "CASCADE_ADMIN_TOKEN=admin-secret-should-not-reach",
+        "GH_TOKEN=keep-gh-token",
+      ],
+    });
+    const result = await runCli({
+      args: [
+        "orchestrate",
+        taskFile(),
+        "--local",
+        "--direct",
+        "--vcs",
+        "git",
+        "--sandbox",
+        "no-sandbox",
+        "--agent",
+        "opencode",
+        "--review-agent",
+        "builtin",
+        "--max-iterations",
+        "1",
+        "--no-supervisor",
+      ],
+      cwd: repo,
+      env: fake.env(cascade),
+      interruptOn: "Press Ctrl+C",
+    });
+
+    expect(result.exitCode).toBe(0);
+    const runMints = assertRoleMints(cascade, [
+      { role: "implement", profile: "kiln-code" },
+      { role: "review", profile: "kiln-review" },
+      { role: "implement", profile: "kiln-code" },
+    ]);
+    const dumps = dumpsIn(fake.dumpDir);
+    expect(dumps).toHaveLength(3);
+    for (const dump of dumps) {
+      assertDump({ dump, runMints, agentUrl: cascade.agentUrl });
+    }
+    assertNoSecrets({
+      output: result.output,
+      repo,
+      inputEnv: path.join(repo, ".sandcastle", ".env"),
+      secrets: [
+        cascade.provisioningKey,
+        falseProvisioningKey,
+        falseControlUrl,
+        falseAgentUrl,
+        ...UPSTREAM_SECRETS,
+        ...cascade.mints.map((item) => item.secret),
+      ],
+    });
+  }, 45_000);
+
+  test("mints a plan key for the planner and a merger key for integration", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const repo = projectWithCascade({
+      cascade: cascadeConfig,
+      envLines: [
+        `FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`,
+        "GH_TOKEN=keep-gh-token",
+      ],
+    });
+    const result = await runCli({
+      args: [
+        "orchestrate",
+        taskFile(),
+        "--local",
+        "--vcs",
+        "git",
+        "--sandbox",
+        "no-sandbox",
+        "--agent",
+        "opencode",
+        "--review-agent",
+        "builtin",
+        "--max-iterations",
+        "1",
+        "--no-supervisor",
+      ],
+      cwd: repo,
+      env: fake.env(cascade),
+      interruptOn: "Press Ctrl+C",
+    });
+
+    expect(result.exitCode).toBe(0);
+    const runMints = assertRoleMints(cascade, [
+      { role: "plan", profile: "kiln-plan" },
+      { role: "implement", profile: "kiln-code" },
+      { role: "review", profile: "kiln-review" },
+      { role: "implement", profile: "kiln-code" },
+    ]);
+    const dumps = dumpsIn(fake.dumpDir);
+    expect(dumps).toHaveLength(4);
+    for (const dump of dumps) {
+      assertDump({ dump, runMints, agentUrl: cascade.agentUrl });
+    }
+    assertNoSecrets({
+      output: result.output,
+      repo,
+      inputEnv: path.join(repo, ".sandcastle", ".env"),
+      secrets: [
+        cascade.provisioningKey,
+        ...UPSTREAM_SECRETS,
+        ...cascade.mints.map((item) => item.secret),
+      ],
+    });
+  }, 45_000);
+
+  test("mints fix and supervisor keys and revokes them on a failed review", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const reviewDir = tempDir("kiln-cascade-review-");
+    const reviewFile = path.join(reviewDir, "count");
+    const repo = projectWithCascade({
+      cascade: cascadeConfig,
+      supervisor: true,
+      envLines: [
+        `FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`,
+        "FAKE_OPENCODE_REVIEW_REJECTIONS=2",
+        `FAKE_OPENCODE_REVIEW_FILE=${reviewFile}`,
+        "GH_TOKEN=keep-gh-token",
+      ],
+    });
+    const result = await runCli({
+      args: [
+        "orchestrate",
+        taskFile(),
+        "--local",
+        "--direct",
+        "--vcs",
+        "git",
+        "--sandbox",
+        "no-sandbox",
+        "--agent",
+        "opencode",
+        "--review-agent",
+        "builtin",
+        "--max-iterations",
+        "1",
+      ],
+      cwd: repo,
+      env: fake.env(cascade),
+      interruptOn: "Press Ctrl+C",
+    });
+
+    expect(result.exitCode).toBe(0);
+    const runMints = assertRoleMints(cascade, [
+      { role: "implement", profile: "kiln-code" },
+      { role: "review", profile: "kiln-review" },
+      { role: "fix", profile: "kiln-code" },
+      { role: "review", profile: "kiln-review" },
+      { role: "supervisor", profile: "kiln-plan" },
+    ]);
+    const dumps = dumpsIn(fake.dumpDir);
+    expect(dumps).toHaveLength(5);
+    for (const dump of dumps) {
+      assertDump({ dump, runMints, agentUrl: cascade.agentUrl });
+    }
+    assertNoSecrets({
+      output: result.output,
+      repo,
+      inputEnv: path.join(repo, ".sandcastle", ".env"),
+      secrets: [
+        cascade.provisioningKey,
+        ...UPSTREAM_SECRETS,
+        ...cascade.mints.map((item) => item.secret),
+      ],
+    });
+  }, 45_000);
+
+  test("mints a review key for PR-Agent and strips host Cascade and provider credentials", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const prAgent = fakePrAgent();
+    const repo = projectWithCascade({
+      cascade: cascadeConfig,
+      reviewAgent: "pr-agent",
+      envLines: [
+        `FAKE_OPENCODE_DUMP_DIR=${fake.dumpDir}`,
+        "OPENCODE_API_KEY=upstream-secret-should-not-reach",
+        "OPENAI_API_KEY=openai-secret-should-not-reach",
+        "TOKENHARBOR_API_KEY=tokenharbor-secret-should-not-reach",
+        "KILN_CASCADE_PROVISIONING_KEY=declared-provisioning-secret-should-not-reach",
+        "CASCADE_ADMIN_TOKEN=admin-secret-should-not-reach",
+        "GH_TOKEN=keep-gh-token",
+      ],
+    });
+    const env = fake.env(cascade, {
+      PR_AGENT_BIN: prAgent.binPath,
+      FAKE_PR_AGENT_DUMP_DIR: prAgent.dumpDir,
+      FAKE_PR_AGENT_CALL_CASCADE: "1",
+      FAKE_OPENCODE_WRITE_FILE: "1",
+      OPENCODE_API_KEY: "host-upstream-secret-should-not-reach",
+      OPENAI_API_KEY: "host-openai-secret-should-not-reach",
+      TOKENHARBOR_API_KEY: "host-tokenharbor-secret-should-not-reach",
+    });
+    const result = await runCli({
+      args: [
+        "orchestrate",
+        taskFile(),
+        "--local",
+        "--direct",
+        "--vcs",
+        "git",
+        "--sandbox",
+        "no-sandbox",
+        "--agent",
+        "opencode",
+        "--review-agent",
+        "pr-agent",
+        "--max-iterations",
+        "1",
+        "--no-supervisor",
+      ],
+      cwd: repo,
+      env,
+      interruptOn: "Press Ctrl+C",
+    });
+
+    expect(result.exitCode).toBe(0);
+    const runMints = assertRoleMints(cascade, [
+      { role: "implement", profile: "kiln-code" },
+      { role: "review", profile: "kiln-review" },
+      { role: "implement", profile: "kiln-code" },
+    ]);
+    const reviewMint = roleMint(runMints, "review");
+    const prEnv = recordAt(singleDump(prAgent.dumpDir), "env");
+    expect(prEnv.OPENAI__KEY).toBe(reviewMint.secret);
+    expect(prEnv.OPENAI_API_KEY).toBe(reviewMint.secret);
+    expect(prEnv.OPENAI__API_BASE).toBe(cascade.agentUrl);
+    expect(prEnv.OPENAI_BASE_URL).toBe(cascade.agentUrl);
+    expect(prEnv.OPENAI_API_BASE).toBe(cascade.agentUrl);
+    expect(prEnv.CONFIG__MODEL).toBe(`openai/${reviewMint.profile}`);
+    expect(prEnv.CONFIG__CUSTOM_MODEL_MAX_TOKENS).toBe("8192");
+    expect(prEnv.KILN_CASCADE_PROVISIONING_KEY).toBeNull();
+    expect(prEnv.KILN_CASCADE_CONTROL_URL).toBeNull();
+    expect(prEnv.KILN_CASCADE_AGENT_URL).toBeNull();
+    expect(prEnv.KILN_CASCADE_RUN_KEY).toBeNull();
+    expect(prEnv.CASCADE_ADMIN_TOKEN).toBeNull();
+    expect(prEnv.OPENCODE_API_KEY).toBeNull();
+    expect(prEnv.TOKENHARBOR_API_KEY).toBeNull();
+    expect(cascade.agentRequests).toContainEqual({
+      keyId: reviewMint.id,
+      pathname: "/v1/chat/completions",
+    });
+    const openCodeDumps = dumpsIn(fake.dumpDir);
+    expect(openCodeDumps).toHaveLength(2);
+    for (const dump of openCodeDumps) {
+      assertDump({ dump, runMints, agentUrl: cascade.agentUrl });
+    }
+    assertNoSecrets({
+      output: result.output,
+      repo,
+      inputEnv: path.join(repo, ".sandcastle", ".env"),
+      secrets: [
+        cascade.provisioningKey,
+        ...UPSTREAM_SECRETS,
+        ...cascade.mints.map((item) => item.secret),
+      ],
+    });
+  }, 45_000);
+
+  test("revokes the PR-Agent review key when PR-Agent fails", async () => {
+    const cascade = await startFakeCascade();
+    const fake = fakeOpenCode();
+    const prAgent = fakePrAgent();
+    const repo = projectWithCascade({
+      cascade: cascadeConfig,
+      reviewAgent: "pr-agent",
+    });
+    const result = await runCli({
+      args: [
+        "orchestrate",
+        taskFile(),
+        "--local",
+        "--direct",
+        "--vcs",
+        "git",
+        "--sandbox",
+        "no-sandbox",
+        "--agent",
+        "opencode",
+        "--review-agent",
+        "pr-agent",
+        "--max-iterations",
+        "1",
+        "--no-supervisor",
+      ],
+      cwd: repo,
+      env: fake.env(cascade, {
+        FAKE_OPENCODE_DUMP_DIR: fake.dumpDir,
+        FAKE_OPENCODE_WRITE_FILE: "1",
+        PR_AGENT_BIN: prAgent.binPath,
+        FAKE_PR_AGENT_DUMP_DIR: prAgent.dumpDir,
+        FAKE_PR_AGENT_FAIL: "1",
+      }),
+      interruptOn: "Press Ctrl+C",
+    });
+
+    expect(result.exitCode).toBe(0);
+    assertRoleMints(cascade, [
+      { role: "implement", profile: "kiln-code" },
+      { role: "review", profile: "kiln-review" },
+    ]);
+    assertNoSecrets({
+      output: result.output,
+      repo,
+      inputEnv: path.join(repo, ".sandcastle", ".env"),
+      secrets: [
+        cascade.provisioningKey,
+        ...UPSTREAM_SECRETS,
+        ...cascade.mints.map((item) => item.secret),
+      ],
+    });
   }, 45_000);
 });
