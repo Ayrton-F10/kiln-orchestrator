@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import type { CascadeConfig } from "@f10-io/kiln-orchestrator";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -1277,8 +1277,12 @@ const agentListenerFailureCases = [
   },
 ];
 
-describe("Cascade gateway integration", () => {
-  it("mints and revokes one run key per invocation and keeps provider secrets out of the agent", async () => {
+// These tests use POSIX shell wrappers for fake agents and `SIGINT` to close
+// the local dashboard. Windows no-sandbox behavior has its own test file.
+const describeGateway = process.platform === "win32" ? describe.skip : describe;
+
+describeGateway("Cascade gateway integration", () => {
+  test("mints and revokes one run key per invocation and keeps provider secrets out of the agent", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({
@@ -1339,7 +1343,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("revokes the run key when the agent fails", async () => {
+  test("revokes the run key when the agent fails", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -1384,7 +1388,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("removes blocked host credentials from plain gateway no-sandbox commands and keeps unrelated host variables", async () => {
+  test("removes blocked host credentials from plain gateway no-sandbox commands and keeps unrelated host variables", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const nodeDump = fakeNodeDump();
@@ -1428,7 +1432,7 @@ describe("Cascade gateway integration", () => {
     expect(dump.KILN_UNRELATED_HOST_VALUE).toBe("keep-unrelated-host-value");
   }, 45_000);
 
-  it("checks control authentication and the agent listener from the sandbox in kiln doctor", async () => {
+  test("checks control authentication and the agent listener from the sandbox in kiln doctor", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -1463,7 +1467,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it.each(doctorFailureCases)(
+  test.each(doctorFailureCases)(
     "reports the $name error with its own message",
     async ({ error, expected }) => {
       const cascade = await startFakeCascade();
@@ -1487,7 +1491,7 @@ describe("Cascade gateway integration", () => {
     15_000,
   );
 
-  it.each(agentListenerFailureCases)(
+  test.each(agentListenerFailureCases)(
     "reports the agent listener $name error before a run starts",
     async ({ error, expected }) => {
       const cascade = await startFakeCascade();
@@ -1525,7 +1529,7 @@ describe("Cascade gateway integration", () => {
     45_000,
   );
 
-  it("rejects KILN_CASCADE_AGENT_URL without the /v1 path before the run starts", async () => {
+  test("rejects KILN_CASCADE_AGENT_URL without the /v1 path before the run starts", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -1541,7 +1545,7 @@ describe("Cascade gateway integration", () => {
     expect(cascade.mints).toHaveLength(0);
   }, 45_000);
 
-  it("stops before sandbox creation when the control listener or the agent listener fails", async () => {
+  test("stops before sandbox creation when the control listener or the agent listener fails", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({
@@ -1606,7 +1610,7 @@ describe("Cascade gateway integration", () => {
     expect(dumpsIn(fake.dumpDir)).toHaveLength(0);
   }, 45_000);
 
-  it("rejects unsupported agents and sandboxes before the run starts", async () => {
+  test("rejects unsupported agents and sandboxes before the run starts", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({ cascade: cascadeConfig });
@@ -1642,7 +1646,7 @@ describe("Cascade gateway integration", () => {
     expect(cascade.mints).toHaveLength(0);
   }, 45_000);
 
-  it.each([
+  test.each([
     { label: "with host Cascade variables", cascadeEnv: true },
     { label: "without host Cascade variables", cascadeEnv: false },
   ])(
@@ -1696,7 +1700,7 @@ describe("Cascade gateway integration", () => {
     45_000,
   );
 
-  it("uses host Cascade settings when .sandcastle/.env declares false values", async () => {
+  test("uses host Cascade settings when .sandcastle/.env declares false values", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const falseControlUrl = "http://127.0.0.1:9/false-control";
@@ -1765,7 +1769,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("mints a plan key for the planner and a merger key for integration", async () => {
+  test("mints a plan key for the planner and a merger key for integration", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const repo = projectWithCascade({
@@ -1821,7 +1825,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("mints fix and supervisor keys and revokes them on a failed review", async () => {
+  test("mints fix and supervisor keys and revokes them on a failed review", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const reviewDir = tempDir("kiln-cascade-review-");
@@ -1883,7 +1887,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("mints a review key for PR-Agent and strips host Cascade and provider credentials", async () => {
+  test("mints a review key for PR-Agent and strips host Cascade and provider credentials", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const prAgent = fakePrAgent();
@@ -1975,7 +1979,7 @@ describe("Cascade gateway integration", () => {
     });
   }, 45_000);
 
-  it("revokes the PR-Agent review key when PR-Agent fails", async () => {
+  test("revokes the PR-Agent review key when PR-Agent fails", async () => {
     const cascade = await startFakeCascade();
     const fake = fakeOpenCode();
     const prAgent = fakePrAgent();
